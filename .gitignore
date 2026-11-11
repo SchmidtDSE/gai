@@ -18,3 +18,7 @@ screenlog.*
 # Dependencies and build output
 node_modules/
 build/
+
+# Third party test dependencies (see support/install_deps.sh)
+test/qunit.min.js
+test/qunit.css

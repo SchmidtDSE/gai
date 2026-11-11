@@ -1,0 +1,16 @@
+{
+  "generated": "2026-11-11",
+  "note": "SHA256 hashes for third-party dependencies downloaded by install_deps.sh. To verify: sha256sum test/qunit.* and compare against these values.",
+  "files": {
+    "test/qunit.css": {
+      "url": "https://cdnjs.cloudflare.com/ajax/libs/qunit/2.22.0/qunit.min.css",
+      "version": "2.22.0",
+      "sha256": "f368b5ef8eba815465b3dab13eadc2aaf8b3e69aec6430bb83d2a18b6d507c02"
+    },
+    "test/qunit.min.js": {
+      "url": "https://cdnjs.cloudflare.com/ajax/libs/qunit/2.22.0/qunit.min.js",
+      "version": "2.22.0",
+      "sha256": "7cfd8ad2c052b2d01cbe7be43210f0f1f5872b2a1223c99fc7b1cee63b024ff0"
+    }
+  }
+}

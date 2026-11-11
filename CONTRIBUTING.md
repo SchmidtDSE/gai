@@ -31,6 +31,7 @@ When you submit a pull request, several automated tests and checks will run. Don
 
 ```bash
 # Run QUnit tests
+bash ./support/install_deps.sh  # first time only
 pnpm exec grunt
 
 # Lint production code
@@ -52,7 +53,7 @@ All of these checks are described in detail in [DEVELOPING.md](DEVELOPING.md). I
 There are reasonable differences of opinion in the community about ideal implementations. That in mind, there are a few opinionated choices we've made in the design of this project that we will maintain moving forward. We encourage folks in our community to open issues if they wish to discuss these design choices further but, at this time, we may not merge pull requests that do not conform to these choices.
 
  1. We use vanilla ECMAScript with no required npm, transpilation, or bundler for consumers. The library must be importable as plain ES modules.
- 2. We do not use CDNs for privacy reasons. Third party code is vendored and CDN migration PRs are discouraged.
+ 2. We do not use CDNs at runtime for privacy reasons. Third party code is downloaded at build time by `support/install_deps.sh` (hash-checked, not committed) and runtime CDN PRs are discouraged.
  3. Everything runs in the browser. There is no DSE-hosted server, users choose their own endpoint, and privacy comes first.
  4. Due to recurring security issues, we ask that you please use pnpm and not npm.
  5. Immutability is preferred where possible. Builder patterns are considered compliant.

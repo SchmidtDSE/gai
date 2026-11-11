@@ -8,7 +8,8 @@ This guide is for contributors to Gai, a client-side JS harness for OpenAI API c
 gai/
   .github/       CI workflow (lint and browser tests)
   js/            Production ES modules
-  test/          QUnit tests (test.html loads ES modules from js/), vendored QUnit
+  test/          QUnit tests (test.html loads ES modules from js/), QUnit (downloaded, not committed)
+  support/       install_deps.sh (downloads and verifies QUnit)
   gruntfile.js   Test runner configuration
   package.json
   spec.md        Design specification
@@ -32,9 +33,10 @@ pnpm install
 <br>
 
 ## Testing
-Tests use QUnit (vendored in `test/`, no CDN) run through Grunt and Puppeteer:
+Tests use QUnit, downloaded from cdnjs and hash-checked by `support/install_deps.sh` (the files are git-ignored and never loaded from a CDN at runtime), run through Grunt and Puppeteer:
 
 ```bash
+bash ./support/install_deps.sh
 pnpm exec grunt
 ```
 
@@ -49,7 +51,7 @@ pnpm exec eslint ./test/*.js
 pnpm exec eslint --fix ./js/*.js ./test/*.js
 ```
 
-The test lint prints a harmless warning that the vendored `test/qunit.min.js` is ignored.
+The test lint prints a harmless warning that the downloaded `test/qunit.min.js` is ignored.
 
 Each file is an ES module with a header comment including `@license BSD, see LICENSE.md.`, and uses JSDoc. Style is 2-space indent, double quotes, 100 character lines, trailing commas.
 
