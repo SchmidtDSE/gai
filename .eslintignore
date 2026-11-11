@@ -1,0 +1,5 @@
+node_modules/
+test/qunit.min.js
+test/qunit.css
+*.min.js
+build/
