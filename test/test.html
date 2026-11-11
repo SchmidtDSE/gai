@@ -11,14 +11,18 @@
   <script type="importmap">
     {
       "imports": {
-        "test_scaffold": "./test_scaffold.js"
+        "gai": "../js/gai.js",
+        "test_scaffold": "./test_scaffold.js",
+        "test_model": "./test_model.js"
       }
     }
   </script>
 
   <script type="module">
     import {buildScaffoldTests} from "test_scaffold";
+    import {buildModelTests} from "test_model";
 
     buildScaffoldTests();
+    buildModelTests();
   </script>
 </body>
