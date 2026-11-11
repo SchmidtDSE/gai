@@ -49,12 +49,12 @@ If not specified, OpenRouter is used with DeepSeek v4.1 Flash 1017. Additionally
 Callbacks can also optionally be added for UI:
 
  - `void setOnThinkingStart(callback)` where callback takes argument of Prompt object.
- - `void onThinkingEnd(callback)` where callback takes argument of Prompt object.
- - `void onReasoning(callback)` where callback takes argument of Prompt object.
- - `void onResponse(callback)` where callback takes argument of Prompt object.
- - `void onError(callback)` where callback takes argument of Prompt object.
- - `void onRetry(callback)` where callback takes argument of Prompt object.
- - `void onCheckpoint(callback)` where callback takes argument of Prompt object.
+ - `void setOnThinkingEnd(callback)` where callback takes argument of Prompt object.
+ - `void setOnReasoning(callback)` where callback takes argument of Prompt object.
+ - `void setOnResponse(callback)` where callback takes argument of Prompt object.
+ - `void setOnError(callback)` where callback takes argument of Prompt object.
+ - `void setOnRetry(callback)` where callback takes argument of Prompt object.
+ - `void setOnCheckpoint(callback)` where callback takes argument of Prompt object.
 
 In the built `Model` object there are getters for values provided to the `ModelBuilder` but are made immutable in addition to `Prompt send(string message)`. Exception thrown on invalid parameter. Note that, no matter the tool choice option, no tool calls are interpreted. For that, the agent layer is required.
 
@@ -82,15 +82,15 @@ Note that tools would be required for interacting with a workspace of files or p
 Callbacks can also optionally be added for UI:
 
  - `setOnThinkingStart(callback)` where callback takes argument of Turn object.
- - `onThinkingEnd(callback)` where callback takes argument of Turn object.
- - `onReasoning(callback)` where callback takes argument of Turn object.
- - `onToolProposal(callback)` which has `Turn` and `ToolRequest` as arguments where `ToolRequest` has an `approve` and `deny` mehtod. Not called on auto-approve.
- - `onToolExecuting(callback)` which has `Turn` and `ToolRequest` as arguments.
- - `onToolResults` where callback takes argument of Turn object.
- - `onResponse(callback)` where callback takes argument of Turn object.
- - `onError(callback)` where callback takes argument of Turn object.
- - `onRetry(callback)` where callback takes argument of Turn object.
- - `onCheckpoint(callback)` where callback takes argument of Turn object.
+ - `setOnThinkingEnd(callback)` where callback takes argument of Turn object.
+ - `setOnReasoning(callback)` where callback takes argument of Turn object.
+ - `setOnToolProposal(callback)` which has `Turn` and `ToolRequest` as arguments where `ToolRequest` has an `approve` and `deny` mehtod. Not called on auto-approve.
+ - `setOnToolExecuting(callback)` which has `Turn` and `ToolRequest` as arguments.
+ - `setOnToolResults` where callback takes argument of Turn object.
+ - `setOnResponse(callback)` where callback takes argument of Turn object.
+ - `setOnError(callback)` where callback takes argument of Turn object.
+ - `setOnRetry(callback)` where callback takes argument of Turn object.
+ - `setOnCheckpoint(callback)` where callback takes argument of Turn object.
 
 The resulting `Agent` model has getters for these values made immutable in addition to `Turn send(string message)`.
 
@@ -211,7 +211,7 @@ An agent (coordinating agent) will be assigned a component and it will do the fo
  - **Design**: Use a sub-agent to look at existing code and design a full solution. This agent should not yet modify live code but further clarify the implementation plan, highlighting questions for the user as needed. That plan should be written into this file in the subsection corresponding to the component assigned. It should only work on the component assigned. Please also have this sub-agent check if some of the work that needs to be done is better in or mentioned as assigned to later components and indicate that work as out of scope. Where a design question hinges on documented behavior of a library, API, or platform (for example TeaVM / WASM constraints or a provider request format), have this sub-agent use the `kagi` command for web search to learn more about the problem and confirm assumptions rather than guess (see Notes at the bottom of this file). Check git diff before concluding.
  - **Implement**: Use a sub-agent to implement the component, completing only the component assigned. A description of what was done should be written into this file. This sub-agent should work to implement successfully and pass relevant checks given the sope of the change after adding relevant unit tests but not worry about stylechecks. If anything unexpected emerged that could not be resolved, it should let the coordinating agent know so they can raise it to the user. It should only work on the component assigned. Check git diff before concluding.
  - **Clean**: Use a sub-agent to check the implementation of the component and improve it where appropriate before ensuring style issues are resolved and checking that all automated checks pass. If anything unexpected emerged that could not be resolved, it should let the coordinating agent know so they can raise it to the user. This sub-agent should look for similar pre-existing code in the project and ensure new code follows similar conventions. It should only work on the component assigned. Check git diff before starting and before concluding.
- - **Finalize**: If there are no open questions for the user, use a sub-agent to double check all automated checks relevant to the change pass. It should confirm these first. Next, if and only if the component was implemented successfully, this sub-agent should summarize the whole component just completed in no more than 4-5 sentences and replace that component's design plan and implementation notes in this file with that summary, so that this specification does not grow too long. If the component was not completed successfully, it should leave the plan and details in place so any open work remains visible. Afterwards, it should check if the system context file needs any updates given the changes made in this component (remembering that the LLM will not be able to access the internet). Finally, it should commit. In that commit, `A Samuel Pottinger <sam.pottinger@berkeley.edu>` should be author but the following co-author tag is expected: `Co-authored-by: DeepSeek V4.1 Flash (via OpenRouter) <noreply@deepseek.com>`. It should only work on the component assigned. Check git diff before starting and before concluding.
+ - **Finalize**: If there are no open questions for the user, use a sub-agent to double check all automated checks relevant to the change pass. It should confirm these first. Next, if and only if the component was implemented successfully, this sub-agent should summarize the whole component just completed in no more than 4-5 sentences and replace that component's design plan and implementation notes in this file with that summary, so that this specification does not grow too long. If the component was not completed successfully, it should leave the plan and details in place so any open work remains visible. Afterwards, it should check if the system context file needs any updates given the changes made in this component (remembering that the LLM will not be able to access the internet). Finally, it should commit. In that commit, `A Samuel Pottinger <sam.pottinger@berkeley.edu>` should be author but a co-author tag is expected like `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. It should only work on the component assigned. Check git diff before starting and before concluding.
 
 Before starting work, all agents and sub-agents should read:
 
@@ -260,4 +260,3 @@ The MCP section of this specification should be completed with the example code 
 
 ### Component 9: Documentation
 The github actions should also include steps to build the JSDoc documentation as HTML and include as a build artifact. Additionally, the contents from this specification should be used to build out an `quickstart.md`. Then, let's use [Comrak](https://comrak.ee) to have this converted to `quickstart.html` saved to a build artifact. Finally, let's have a build step pull both the JSDoc and the `quickstart.html` and post both to github pages.
-
