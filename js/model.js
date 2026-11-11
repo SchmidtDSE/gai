@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Prompt, getNextChatId} from "./prompt.js";
+import {Prompt, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
 
 /** Endpoint used if none is given. */
@@ -40,6 +40,15 @@ function requireStrategy(strategy) {
 /**
  * Build the chat completions URL for an endpoint.
  *
+ * @example
+ * // Returns "https://openrouter.ai/api/v1/chat/completions"
+ * getCompletionsUrl("https://openrouter.ai/api/v1");
+ *
+ * @example
+ * // Trailing slashes and an already complete URL are both accepted. Returns the same URL.
+ * getCompletionsUrl("https://openrouter.ai/api/v1/");
+ * getCompletionsUrl("https://openrouter.ai/api/v1/chat/completions");
+ *
  * @param {string} endpoint Base endpoint like https://openrouter.ai/api/v1.
  * @return {string} Full chat completions URL.
  */
@@ -55,19 +64,40 @@ function getCompletionsUrl(endpoint) {
  * @return {string} The content of the first choice.
  */
 function parseResponse(body) {
-  let parsed;
-  try {
-    parsed = JSON.parse(body);
-  } catch (e) {
+  const tryParse = (body) => {
+    try {
+      return JSON.parse(body);
+    } catch (e) {
+      return null;
+    }
+  };
+
+  const getHasChoice = (choices) => {
+    if (Array.isArray(choices)) {
+      return choices[0] !== undefined && choices[0] !== null;
+    } else {
+      return false;
+    }
+  };
+
+  const reportMissingMessage = () => {
+    throw new Error("Malformed response from model: missing choices[0].message.content.");
+  };
+
+  const parsed = tryParse(body);
+  if (parsed === null) {
     throw new Error("Malformed response from model: body is not valid JSON.");
   }
 
-  const choices = parsed === null ? null : parsed.choices;
-  const message = Array.isArray(choices) && choices[0] ? choices[0].message : null;
-  const content = message ? message.content : null;
+  const choices = parsed.choices;
+  if (!getHasChoice(choices)) {
+    reportMissingMessage();
+  }
 
+  const message = choices[0].message;
+  const content = message ? message.content : null;
   if (typeof content !== "string") {
-    throw new Error("Malformed response from model: missing choices[0].message.content.");
+    reportMissingMessage();
   }
 
   return content;
@@ -100,7 +130,8 @@ class Model {
    * @return {string} Base endpoint URL.
    */
   getEndpoint() {
-    return this._endpoint;
+    const self = this;
+    return self._endpoint;
   }
 
   /**
@@ -109,7 +140,8 @@ class Model {
    * @return {string} API key, possibly empty.
    */
   getApiKey() {
-    return this._apiKey;
+    const self = this;
+    return self._apiKey;
   }
 
   /**
@@ -118,7 +150,8 @@ class Model {
    * @return {string} Name of the model requested.
    */
   getModelName() {
-    return this._modelName;
+    const self = this;
+    return self._modelName;
   }
 
   /**
@@ -127,7 +160,8 @@ class Model {
    * @return {TransportStrategy} Strategy used to send requests.
    */
   getTransportStrategy() {
-    return this._transportStrategy;
+    const self = this;
+    return self._transportStrategy;
   }
 
   /**
@@ -154,7 +188,7 @@ class Model {
       .then(() => self._transportStrategy.send(url, body, "POST", headers))
       .then(parseResponse);
 
-    return new Prompt(getNextChatId(), message, responsePromise);
+    return new Prompt(chatIdCounter.getNextChatId(), message, responsePromise);
   }
 }
 
@@ -179,8 +213,9 @@ class ModelBuilder {
    * @param {string} endpoint Non-empty base endpoint URL.
    */
   setEndpoint(endpoint) {
+    const self = this;
     requireNonEmptyString(endpoint, "Endpoint");
-    this._endpoint = endpoint;
+    self._endpoint = endpoint;
   }
 
   /**
@@ -189,10 +224,11 @@ class ModelBuilder {
    * @param {string} apiKey API key which may be blank.
    */
   setApiKey(apiKey) {
+    const self = this;
     if (typeof apiKey !== "string") {
       throw new Error("API key must be a string.");
     }
-    this._apiKey = apiKey;
+    self._apiKey = apiKey;
   }
 
   /**
@@ -201,8 +237,9 @@ class ModelBuilder {
    * @param {string} modelName Non-empty model name.
    */
   setModelName(modelName) {
+    const self = this;
     requireNonEmptyString(modelName, "Model name");
-    this._modelName = modelName;
+    self._modelName = modelName;
   }
 
   /**
@@ -211,8 +248,9 @@ class ModelBuilder {
    * @param {TransportStrategy} strategy Object with a send method.
    */
   setTransportStrategy(strategy) {
+    const self = this;
     requireStrategy(strategy);
-    this._transportStrategy = strategy;
+    self._transportStrategy = strategy;
   }
 
   /**

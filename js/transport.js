@@ -34,6 +34,7 @@ class FetchTransportStrategy {
    *     status property if the response is not ok.
    */
   async send(url, message, method, headers) {
+    const self = this;
     const init = {method: method, headers: headers || {}};
     if (method !== "GET") {
       init.body = message;
@@ -43,13 +44,25 @@ class FetchTransportStrategy {
     const text = await response.text();
 
     if (!response.ok) {
-      const preview = text.substring(0, ERROR_PREVIEW_LENGTH);
-      const error = new Error(`LLM API error (${response.status}): ${preview}`);
-      error.status = response.status;
-      throw error;
+      self._raiseLlmApiError(response.status, text);
     }
 
     return text;
+  }
+
+  /**
+   * Throw an error describing a failed HTTP response.
+   *
+   * @private
+   * @param {number} status The HTTP status code of the response.
+   * @param {string} text The response body, of which a preview is included in the message.
+   * @throws {Error} Always, with a status property set to the HTTP status code.
+   */
+  _raiseLlmApiError(status, text) {
+    const preview = text.substring(0, ERROR_PREVIEW_LENGTH);
+    const error = new Error(`LLM API error (${status}): ${preview}`);
+    error.status = status;
+    throw error;
   }
 }
 

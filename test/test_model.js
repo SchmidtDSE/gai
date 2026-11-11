@@ -140,7 +140,17 @@ function buildModelTests() {
     });
 
     QUnit.test("malformed response rejects", async function (assert) {
-      for (const body of ["not json", "{}", "null", JSON.stringify({choices: []})]) {
+      const bodies = [
+        "not json",
+        "{}",
+        "null",
+        "5",
+        JSON.stringify({choices: []}),
+        JSON.stringify({choices: [null]}),
+        JSON.stringify({choices: [{}]}),
+        JSON.stringify({choices: [{message: {content: 5}}]}),
+      ];
+      for (const body of bodies) {
         const builder = new ModelBuilder();
         builder.setTransportStrategy(makeMock(body));
         const prompt = builder.build().sendMessage("hi");
