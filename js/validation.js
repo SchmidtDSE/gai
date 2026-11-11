@@ -139,6 +139,17 @@ function requireStrategy(strategy) {
   }
 }
 
+/**
+ * Check that a value is a model, meaning an object with a sendMessage function.
+ *
+ * @param {*} model The value to check.
+ */
+function requireModel(model) {
+  if (model === null || typeof model !== "object" || typeof model.sendMessage !== "function") {
+    throw new Error("Model must be an object with a sendMessage function.");
+  }
+}
+
 export {
   requireNonEmptyString,
   requireString,
@@ -150,4 +161,5 @@ export {
   requireOneOf,
   requireStringArray,
   requireStrategy,
+  requireModel,
 };

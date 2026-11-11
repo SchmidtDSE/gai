@@ -51,6 +51,42 @@ function makeMock(handlers) {
 }
 
 /**
+ * Create a mock model which consumes replies in order and records messages.
+ *
+ * Not a Model subclass: it only has the surface Agent uses.
+ *
+ * @example
+ * const model = makeMockModel([{content: "5 + 5 = 10", reasoning: "Add."}]);
+ *
+ * @param {Array<{content: string, reasoning: (string|undefined)}|Error>} replies Replies in
+ *     order (the last repeats). An Error makes the response reject.
+ * @return {Object} Model with sendMessage and a calls array of messages received.
+ */
+function makeMockModel(replies) {
+  const calls = [];
+  return {
+    calls: calls,
+    sendMessage: (message) => {
+      calls.push(message);
+      const reply = replies[Math.min(calls.length - 1, replies.length - 1)];
+      const failed = reply instanceof Error;
+      const promise = failed ? Promise.reject(reply) : Promise.resolve(reply.content);
+      promise.catch(() => {});
+      return {
+        getChatId: () => calls.length,
+        getUserMessage: () => message,
+        getCompleteResponse: () => promise,
+        getReasoning: () => (failed || !reply.reasoning) ? null : reply.reasoning,
+        getError: () => failed ? reply : null,
+        getRetryCount: () => 0,
+        isCancelled: () => false,
+        cancel: () => {},
+      };
+    },
+  };
+}
+
+/**
  * Create a fake timer which fires only when told to.
  *
  * @return {Object} Timer with set, clear, a timers array and fireAll.
@@ -113,4 +149,13 @@ function tick() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-export {makeBody, makeHttpError, makeMock, makeFakeTimer, makeModel, getRejection, tick};
+export {
+  makeBody,
+  makeHttpError,
+  makeMock,
+  makeMockModel,
+  makeFakeTimer,
+  makeModel,
+  getRejection,
+  tick,
+};
