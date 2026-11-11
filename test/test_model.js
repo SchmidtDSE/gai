@@ -79,10 +79,9 @@ function buildModelTests() {
       assert.strictEqual(call.method, "POST");
       assert.strictEqual(call.headers["Authorization"], "Bearer sk-or-test");
       assert.strictEqual(call.headers["Content-Type"], "application/json");
-      assert.deepEqual(JSON.parse(call.message), {
-        model: "deepseek/deepseek-v4.1-flash-1017",
-        messages: [{role: "user", content: "What is 5 + 5?"}],
-      });
+      const sent = JSON.parse(call.message);
+      assert.strictEqual(sent.model, "deepseek/deepseek-v4.1-flash-1017");
+      assert.deepEqual(sent.messages, [{role: "user", content: "What is 5 + 5?"}]);
     });
 
     QUnit.test("defaults", function (assert) {

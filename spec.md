@@ -43,7 +43,7 @@ If not specified, OpenRouter is used with DeepSeek v4.1 Flash 1017. Additionally
 - `setPromptCache(promptCacheFlag)` (default false) where flag must be boolean.
 - `setResponseTimeout(timeoutSeconds)` (default 300) where this must be a positive integer which can be removed with `clearResponseTimeout()`.
 - `setClientHeaderHosts(hosts)` (default is empty array) where hosts is a list of strings like `["nrp-nautilus.io"]` which are host suffixes that receive the X-Client attribution header.
-- `setToolChoice(toolChoice)` (default is "auto") where the choice string needs to be auto, required, or none.
+- `setReasoningType(strategyName)` (default "OpenRouter") where `strategyName` (case-insensitive) is "OpenRouter" or "vLLM" and selects how the reasoning flag is expressed in the request. An exception is thrown for an unknown name.
 - `setSessionId(sessionId)` (default is random) where sessionId must be a positive integer or which can be given a new default by calling `useRandomSessionId()`.
 
 Callbacks can also optionally be added for UI:
@@ -54,13 +54,12 @@ Callbacks can also optionally be added for UI:
  - `void setOnResponse(callback)` where callback takes argument of Prompt object.
  - `void setOnError(callback)` where callback takes argument of Prompt object.
  - `void setOnRetry(callback)` where callback takes argument of Prompt object.
- - `void setOnCheckpoint(callback)` where callback takes argument of Prompt object.
 
-In the built `Model` object there are getters for values provided to the `ModelBuilder` but are made immutable in addition to `Prompt sendMessage(string message)`. Exception thrown on invalid parameter. Note that, no matter the tool choice option, no tool calls are interpreted. For that, the agent layer is required.
+In the built `Model` object there are getters for values provided to the `ModelBuilder` but are made immutable in addition to `Prompt sendMessage(string message)`. Exception thrown on invalid parameter. Note that the model never sends tools or a tool choice and never interprets tool calls. For that, the agent layer is required (tool choice is an Agent option).
 
-The `Prompt` object has `cancel()`, `getChatId(): int`, `getUserMessage(): str`, and `getCompleteResponse(): Promise<str>`.
+The `Prompt` object has `cancel()`, `getChatId(): int`, `getUserMessage(): str`, `getCompleteResponse(): Promise<str>`, `getReasoning(): str|null`, `getError(): Error|null`, `getRetryCount(): int`, and `isCancelled(): bool`.
 
-To support testing, we should also add a `setTransportStrategy(strategy)` where `strategy` is an object with a single method `Promise<string> send(url, message, method)` where all three parameters are strings. We should make a `FetchTransportStrategy` that provides a default implementation.
+To support testing, we should also add a `setTransportStrategy(strategy)` where `strategy` is an object with a single method `Promise<string> send(url, message, method, headers, signal)` where the first three parameters are strings, `headers` is an optional object, and `signal` is an optional `AbortSignal` used for cancel and timeout. We should make a `FetchTransportStrategy` that provides a default implementation.
 
 ### Agent
 We continue with a class that runs the actual agent loop. This takes a model with additional safeguards. Note that the `kalkerTool` example is defined in the next section.
@@ -77,6 +76,7 @@ agentBuilder.send("What is 5 + 5?");
 Note that tools would be required for interacting with a workspace of files or public internet and is project specific. The agent builder also has:
 
  - `setTurnMaxTools(count)` where count is a positive integer of max tool calls allowed in a turn. If a non-positive integer, an exception is thrown. This maximum can be removed via `clearTurnMaxTools()`. Default is no max.
+ - `setToolChoice(toolChoice)` (default "auto") where the choice string needs to be auto, required, or none. It is sent with the tools to the model; the Model layer itself never sends it.
  - `setAutoApprove(flag)` (default is true) where flag is true or false. False means that `onToolProposal` will be called and user will need to respond to requests before the turn can condtinue.
 
 Callbacks can also optionally be added for UI:
@@ -241,7 +241,7 @@ Complete. The repository root now holds the JS-only scaffold adapted from Kigali
 Complete. `js/gai.js` is the public entry point and only re-exports `ModelBuilder`, `Model` (`js/model.js`), `Prompt` (`js/prompt.js`) and `FetchTransportStrategy` (`js/transport.js`); `Model` is immutable and `sendMessage(message)` eagerly returns a `Prompt` (`getChatId()`, `getUserMessage()`, `getCompleteResponse()`), with `Prompt.cancel()` deferred to Component 3. The transport interface is `send(url, message, method, headers)` where `headers` is an optional fourth argument carrying `Content-Type` and `Authorization: Bearer <key>` (omitted for a blank key, which `build()` accepts). Requests are non-streaming POSTs to `<endpoint>/chat/completions` with body `{model, messages: [{role: "user", content}]}` and the reply is read from `choices[0].message.content`; defaults are OpenRouter and `deepseek/deepseek-v4.1-flash-1017`. Tests in `test/test_model.js` run the spec example verbatim against a mocked transport and test `FetchTransportStrategy` with a stubbed `fetch`. The `--no-error-on-unmatched-pattern` lint flag was removed from the workflow, `DEVELOPING.md` and `CONTRIBUTING.md`.
 
 ### Component 3: Model complete
-The rest of the Model section of this specification should be built out with the other methods added that were not included in the example code. See `### Model` in this document. This includes `Prompt.cancel()` (deferred from Component 2), which needs an abort mechanism in the transport strategy, plus retries and timeouts.
+Complete. `ModelBuilder` now has every setter and clearer from the Model section and `Model` is a frozen settings object with getters; `js/validation.js` (`require*` helpers), `js/reasoning.js` (OpenRouter and vLLM strategies chosen by `setReasoningType`, case-insensitive) and `js/request.js` (`buildRequestBody`, `buildRequestHeaders`, `parseResponse` returning `{content, reasoning}`, `isTransientError`, `GAI_VERSION`, checked against `package.json` by a test) are pure helper modules, and `Model` never sends `tools` or `tool_choice` (`setToolChoice` and `setOnCheckpoint` belong to Agent in Component 6). `sendMessage` returns a `Prompt` (with `cancel()`, `getReasoning()`, `getError()`, `getRetryCount()`, `isCancelled()`) and runs on a microtask: each attempt gets its own `AbortController` and timeout (default 300 s), transient failures (timeout, network, 5xx, 429) retry exactly once, cancel rejects with an `AbortError` and fires only `onThinkingEnd`, and `Model` races the transport against the abort signal so transports ignoring `signal` still cancel; the transport signature is `send(url, message, method, headers, signal)`. Callbacks fire in order start, retry, end, reasoning, response or error, and a throwing callback is logged rather than breaking the request. vLLM reasoning sends both `chat_template_kwargs.enable_thinking` and a top-level `enable_thinking` (for GLEN-style proxies) and is best effort per model template; the `X-Client` header is sent only for `clientHeaderHosts` matches. Tests live in `test/test_model_options.js`, `test/test_request.js` and `test/test_prompt_lifecycle.js` with shared `test/test_helpers.js` (mock transport, injectable timers via private `ModelBuilder._setTimer`), and the Component 2 spec-example test now asserts only `model` and `messages` since defaults are always sent.
 
 ### Component 4: Agent minimum
 Only the minimal code required to complete the Agent section's example should be built except that we should not add the Kalker tool in this step. To support testing, a mock `Model` should be created. See `### Agent` in this document. Though other tests may be added, a test should be created that ensures that the example code runs with a mocked model.
@@ -250,7 +250,7 @@ Only the minimal code required to complete the Agent section's example should be
 Only the minimal code required to complete the Tool section's example should be built. See `### Tool` in this document. Additionally, an additional test should be added that uses an `Agent` with Kalker using a mock `Model` to add test coverage for the example in the `### Agent` section. Though other tests may be added, a test should be created that ensures that the example code runs with a mocked agent.
 
 ### Component 6: Agent complete
-The rest of the Agent section of this specification should be built out with the other methods added that were not included in the example code. See `### Agent` in this document.
+The rest of the Agent section of this specification should be built out with the other methods added that were not included in the example code. See `### Agent` in this document. This includes `setToolChoice` and `setOnCheckpoint`, which are Agent-level options (moved out of the Model section).
 
 ### Component 7: Tool complete
 The rest of the Tool section of this specification should be built out with the other methods added that were not included in the example code. See `### Tool` in this document.

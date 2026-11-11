@@ -8,10 +8,12 @@
  * Strategy for sending a request, allowing the network to be replaced in tests.
  *
  * The first three arguments are strings. The optional fourth carries HTTP headers such as
- * Authorization and Content-Type.
+ * Authorization and Content-Type. The optional fifth is an AbortSignal used for cancel and
+ * timeout; strategies which ignore it are still aborted by the Model.
  *
  * @typedef {Object} TransportStrategy
- * @property {function(string, string, string, Object<string, string>=): Promise<string>} send
+ * @property {function(string, string, string, Object<string, string>=, AbortSignal=):
+ *     Promise<string>} send
  *     Sends message to url with the given HTTP method and optional headers, resolving to the raw
  *     response body.
  */
@@ -30,14 +32,18 @@ class FetchTransportStrategy {
    * @param {string} message The request body (ignored for GET).
    * @param {string} method The HTTP method like POST.
    * @param {Object<string, string>=} headers Optional HTTP headers.
+   * @param {AbortSignal=} signal Optional signal which aborts the request when triggered.
    * @return {Promise<string>} Resolves to the response body text. Rejects with an Error having a
    *     status property if the response is not ok.
    */
-  async send(url, message, method, headers) {
+  async send(url, message, method, headers, signal) {
     const self = this;
     const init = {method: method, headers: headers || {}};
     if (method !== "GET") {
       init.body = message;
+    }
+    if (signal) {
+      init.signal = signal;
     }
 
     const response = await fetch(url, init);
