@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Gai Tests</title>
+<link rel="stylesheet" href="./qunit.css" />
+<body>
+  <div id="qunit"></div>
+  <div id="qunit-fixture"></div>
+
+  <script src="./qunit.min.js"></script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "test_scaffold": "./test_scaffold.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import {buildScaffoldTests} from "test_scaffold";
+
+    buildScaffoldTests();
+  </script>
+</body>

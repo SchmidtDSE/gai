@@ -1,0 +1,38 @@
+name: Build
+on: [push]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  lintJs:
+    runs-on: ubuntu-latest
+    name: JS Lint
+    steps:
+      - name: Checkout
+        run: |
+          git clone https://github.com/SchmidtDSE/gai.git .
+          git checkout ${{ github.sha }}
+      - name: Setup pnpm
+        run: npm install -g pnpm@10.20.0
+      - name: Install node deps
+        run: pnpm install
+      - name: Lint production code
+        run: pnpm exec eslint --no-error-on-unmatched-pattern ./js/*.js
+      - name: Lint test code
+        run: pnpm exec eslint ./test/*.js
+  unitTestsBrowser:
+    runs-on: ubuntu-latest
+    name: Web Tests
+    steps:
+      - name: Checkout
+        run: |
+          git clone https://github.com/SchmidtDSE/gai.git .
+          git checkout ${{ github.sha }}
+      - name: Setup pnpm
+        run: npm install -g pnpm@10.20.0
+      - name: Install node deps
+        run: pnpm install
+      - name: Run unit tests
+        run: pnpm exec grunt

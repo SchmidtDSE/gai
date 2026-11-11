@@ -1,0 +1,20 @@
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+# Editor files
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.temp
+
+screenlog.*
+
+.claude
+.pnpm-store/
+
+# Dependencies and build output
+node_modules/
+build/
