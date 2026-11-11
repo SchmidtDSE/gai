@@ -11,9 +11,7 @@ jobs:
     name: JS Lint
     steps:
       - name: Checkout
-        run: |
-          git clone https://github.com/SchmidtDSE/gai.git .
-          git checkout ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Setup pnpm
         run: npm install -g pnpm@10.20.0
       - name: Install node deps
@@ -27,12 +25,12 @@ jobs:
     name: Web Tests
     steps:
       - name: Checkout
-        run: |
-          git clone https://github.com/SchmidtDSE/gai.git .
-          git checkout ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Setup pnpm
         run: npm install -g pnpm@10.20.0
       - name: Install node deps
         run: pnpm install
+      - name: Install test deps
+        run: bash ./support/install_deps.sh
       - name: Run unit tests
         run: pnpm exec grunt
