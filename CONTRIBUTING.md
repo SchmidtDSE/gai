@@ -33,14 +33,14 @@ When you submit a pull request, several automated tests and checks will run. Don
 # Run QUnit tests
 pnpm exec grunt
 
-# Lint production code (the flag avoids an error while js/ has no .js files yet)
-pnpm exec eslint --no-error-on-unmatched-pattern ./js/*.js
+# Lint production code
+pnpm exec eslint ./js/*.js
 
 # Lint test code
 pnpm exec eslint ./test/*.js
 
 # Auto-fix linting issues where possible
-pnpm exec eslint --no-error-on-unmatched-pattern --fix ./js/*.js ./test/*.js
+pnpm exec eslint --fix ./js/*.js ./test/*.js
 ```
 
 All of these checks are described in detail in [DEVELOPING.md](DEVELOPING.md). If you run into issues, please don't hesitate to ask for help in your pull request.

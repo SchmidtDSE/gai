@@ -44,12 +44,12 @@ To add tests, create `test/test_x.js` exporting `buildXTests()`, add it to the i
 
 ## Style
 ```bash
-pnpm exec eslint --no-error-on-unmatched-pattern ./js/*.js
+pnpm exec eslint ./js/*.js
 pnpm exec eslint ./test/*.js
-pnpm exec eslint --no-error-on-unmatched-pattern --fix ./js/*.js ./test/*.js
+pnpm exec eslint --fix ./js/*.js ./test/*.js
 ```
 
-The `--no-error-on-unmatched-pattern` flag is needed only while `js/` contains no `.js` files (eslint 8 otherwise errors on an unmatched glob). The test lint prints a harmless warning that the vendored `test/qunit.min.js` is ignored.
+The test lint prints a harmless warning that the vendored `test/qunit.min.js` is ignored.
 
 Each file is an ES module with a header comment including `@license BSD, see LICENSE.md.`, and uses JSDoc. Style is 2-space indent, double quotes, 100 character lines, trailing commas.
 

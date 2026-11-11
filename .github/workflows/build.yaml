@@ -19,7 +19,7 @@ jobs:
       - name: Install node deps
         run: pnpm install
       - name: Lint production code
-        run: pnpm exec eslint --no-error-on-unmatched-pattern ./js/*.js
+        run: pnpm exec eslint ./js/*.js
       - name: Lint test code
         run: pnpm exec eslint ./test/*.js
   unitTestsBrowser:

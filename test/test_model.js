@@ -1,0 +1,209 @@
+/**
+ * Tests for the minimal Model.
+ *
+ * @license BSD, see LICENSE.md.
+ */
+
+import {ModelBuilder, FetchTransportStrategy} from "gai";
+
+/** Content returned by the mocked model. */
+const CANNED_CONTENT = "5 + 5 = 10";
+
+/**
+ * Create a mock transport strategy which records calls.
+ *
+ * @param {string} body Raw response body to resolve.
+ * @return {Object} Strategy with a calls array.
+ */
+function makeMock(body) {
+  const calls = [];
+  return {
+    calls: calls,
+    send: async (url, message, method, headers) => {
+      calls.push({url, message, method, headers});
+      return body;
+    },
+  };
+}
+
+/**
+ * Create a canned OpenAI style response body.
+ *
+ * @param {string} content Message content.
+ * @return {string} JSON string.
+ */
+function makeBody(content) {
+  return JSON.stringify({choices: [{message: {role: "assistant", content: content}}]});
+}
+
+/**
+ * Check that a promise rejects.
+ *
+ * @param {Promise} promise The promise to check.
+ * @return {Promise<Error|null>} The error or null if it resolved.
+ */
+async function getRejection(promise) {
+  try {
+    await promise;
+    return null;
+  } catch (e) {
+    return e;
+  }
+}
+
+/**
+ * Register the Model tests with QUnit.
+ */
+function buildModelTests() {
+  QUnit.module("Model", function () {
+    QUnit.test("spec example runs with mocked transport", async function (assert) {
+      const mock = makeMock(makeBody(CANNED_CONTENT));
+
+      const modelBuilder = new ModelBuilder();
+      modelBuilder.setEndpoint("https://openrouter.ai/api/v1");
+      modelBuilder.setApiKey("sk-or-test");
+      modelBuilder.setModelName("deepseek/deepseek-v4.1-flash-1017");
+      modelBuilder.setTransportStrategy(mock);
+
+      const model = modelBuilder.build();
+
+      const responsePromise = model.sendMessage("What is 5 + 5?");
+
+      assert.strictEqual(await responsePromise.getCompleteResponse(), CANNED_CONTENT);
+      assert.strictEqual(responsePromise.getUserMessage(), "What is 5 + 5?");
+      assert.ok(Number.isInteger(responsePromise.getChatId()));
+
+      assert.strictEqual(mock.calls.length, 1);
+      const call = mock.calls[0];
+      assert.strictEqual(call.url, "https://openrouter.ai/api/v1/chat/completions");
+      assert.strictEqual(call.method, "POST");
+      assert.strictEqual(call.headers["Authorization"], "Bearer sk-or-test");
+      assert.strictEqual(call.headers["Content-Type"], "application/json");
+      assert.deepEqual(JSON.parse(call.message), {
+        model: "deepseek/deepseek-v4.1-flash-1017",
+        messages: [{role: "user", content: "What is 5 + 5?"}],
+      });
+    });
+
+    QUnit.test("defaults", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(makeMock(makeBody("x")));
+      const model = builder.build();
+      assert.strictEqual(model.getEndpoint(), "https://openrouter.ai/api/v1");
+      assert.strictEqual(model.getModelName(), "deepseek/deepseek-v4.1-flash-1017");
+      assert.strictEqual(model.getApiKey(), "");
+    });
+
+    QUnit.test("blank key omits authorization and does not throw", async function (assert) {
+      const mock = makeMock(makeBody("x"));
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(mock);
+      await builder.build().sendMessage("hi").getCompleteResponse();
+      assert.notOk("Authorization" in mock.calls[0].headers);
+    });
+
+    QUnit.test("endpoint already ending in chat completions", async function (assert) {
+      const mock = makeMock(makeBody("x"));
+      const builder = new ModelBuilder();
+      builder.setEndpoint("https://example.com/v1/chat/completions/");
+      builder.setTransportStrategy(mock);
+      await builder.build().sendMessage("hi").getCompleteResponse();
+      assert.strictEqual(mock.calls[0].url, "https://example.com/v1/chat/completions");
+    });
+
+    QUnit.test("invalid setter input throws", function (assert) {
+      const builder = new ModelBuilder();
+      assert.throws(() => builder.setEndpoint(""));
+      assert.throws(() => builder.setEndpoint(5));
+      assert.throws(() => builder.setApiKey(5));
+      assert.throws(() => builder.setModelName(" "));
+      assert.throws(() => builder.setTransportStrategy({}));
+      assert.throws(() => builder.setTransportStrategy(null));
+    });
+
+    QUnit.test("empty message throws", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(makeMock(makeBody("x")));
+      const model = builder.build();
+      assert.throws(() => model.sendMessage(""));
+      assert.throws(() => model.sendMessage(null));
+    });
+
+    QUnit.test("transport failure rejects", async function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy({send: async () => {
+        throw new Error("boom");
+      }});
+      const prompt = builder.build().sendMessage("hi");
+      const error = await getRejection(prompt.getCompleteResponse());
+      assert.strictEqual(error.message, "boom");
+    });
+
+    QUnit.test("malformed response rejects", async function (assert) {
+      for (const body of ["not json", "{}", "null", JSON.stringify({choices: []})]) {
+        const builder = new ModelBuilder();
+        builder.setTransportStrategy(makeMock(body));
+        const prompt = builder.build().sendMessage("hi");
+        const error = await getRejection(prompt.getCompleteResponse());
+        assert.ok(error !== null && error.message.includes("Malformed"), body);
+      }
+    });
+
+    QUnit.test("built models are immutable and independent", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(makeMock(makeBody("x")));
+      builder.setModelName("first");
+      const model = builder.build();
+      builder.setModelName("second");
+
+      assert.strictEqual(model.getModelName(), "first");
+      assert.ok(Object.isFrozen(model));
+    });
+
+    QUnit.test("chat ids increase", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(makeMock(makeBody("x")));
+      const model = builder.build();
+      const first = model.sendMessage("a");
+      const second = model.sendMessage("b");
+      assert.ok(second.getChatId() > first.getChatId());
+      assert.ok(Object.isFrozen(first));
+    });
+
+    QUnit.test("fetch strategy sends request", async function (assert) {
+      const original = globalThis.fetch;
+      const seen = [];
+      globalThis.fetch = async (url, init) => {
+        seen.push({url, init});
+        return new Response("ok body", {status: 200});
+      };
+      try {
+        const strategy = new FetchTransportStrategy();
+        const headers = {"X-Test": "1"};
+        const result = await strategy.send("https://example.com/x", "{}", "POST", headers);
+        assert.strictEqual(result, "ok body");
+        assert.strictEqual(seen[0].url, "https://example.com/x");
+        assert.strictEqual(seen[0].init.method, "POST");
+        assert.strictEqual(seen[0].init.body, "{}");
+        assert.deepEqual(seen[0].init.headers, headers);
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    QUnit.test("fetch strategy rejects on http error", async function (assert) {
+      const original = globalThis.fetch;
+      globalThis.fetch = async () => new Response("nope", {status: 401});
+      try {
+        const strategy = new FetchTransportStrategy();
+        const error = await getRejection(strategy.send("https://example.com", "{}", "POST"));
+        assert.strictEqual(error.status, 401);
+        assert.strictEqual(error.message, "LLM API error (401): nope");
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  });
+}
+
+export {buildModelTests};

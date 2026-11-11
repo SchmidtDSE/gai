@@ -1,0 +1,9 @@
+/**
+ * Public entry point for Gai.
+ *
+ * @license BSD, see LICENSE.md.
+ */
+
+export {Model, ModelBuilder} from "./model.js";
+export {Prompt} from "./prompt.js";
+export {FetchTransportStrategy} from "./transport.js";
