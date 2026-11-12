@@ -38,16 +38,8 @@ const COMPLETIONS_SUFFIX = "/chat/completions";
 const DEFAULT_TIMEOUT_SECONDS = 300;
 /** Largest random session id (2^31 - 1). */
 const MAX_SESSION_ID = 2147483647;
-
-/** Names of the callbacks, used to build settings keys like onThinkingStart. */
-const CALLBACK_NAMES = Object.freeze([
-  "onThinkingStart",
-  "onThinkingEnd",
-  "onReasoning",
-  "onResponse",
-  "onError",
-  "onRetry",
-]);
+/** Number of distinct Uint32 values (2^32), used to scale a random Uint32 into [0, 1). */
+const UINT32_RANGE = 4294967296;
 
 /**
  * Build the chat completions URL for an endpoint.
@@ -72,17 +64,27 @@ function getCompletionsUrl(endpoint) {
 /**
  * Draw a random session id.
  *
+ * Uses crypto.getRandomValues if available, dividing the random Uint32 by UINT32_RANGE (2^32, the
+ * number of distinct Uint32 values) to scale it into [0, 1), and Math.random otherwise.
+ *
  * @return {number} Integer from 1 to 2^31 - 1.
  */
 function makeRandomSessionId() {
   const getRandom = () => {
     if (globalThis.crypto && globalThis.crypto.getRandomValues) {
-      return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+      return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] / UINT32_RANGE;
+    } else {
+      return Math.random();
     }
-    return Math.random();
   };
   return Math.floor(getRandom() * MAX_SESSION_ID) + 1;
 }
+
+/**
+ * Timer hooks used for response timeouts.
+ *
+ * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
+ */
 
 /**
  * Wrapper around the global timer functions, replaceable in tests.
@@ -97,13 +99,56 @@ const DEFAULT_TIMER = Object.freeze({
  */
 class Model {
   /**
-   * Create a new model. Prefer ModelBuilder.
+   * Create a new model, saving a copy of every value read from the builder. Prefer calling
+   * ModelBuilder.build.
    *
-   * @param {Object} settings Plain settings object, which is copied and frozen.
+   * @param {ModelBuilder} builder Builder whose current values are read through its getters.
    */
-  constructor(settings) {
+  constructor(builder) {
     const self = this;
-    self._settings = Object.freeze({...settings});
+    /** @private {string} Base endpoint URL. */
+    self._endpoint = builder.getEndpoint();
+    /** @private {string} API key, possibly empty. */
+    self._apiKey = builder.getApiKey();
+    /** @private {string} Name of the model requested. */
+    self._modelName = builder.getModelName();
+    /** @private {TransportStrategy} Strategy used to send requests. */
+    self._transportStrategy = builder.getTransportStrategy();
+    /** @private {number} Sampling temperature. */
+    self._temperature = builder.getTemperature();
+    /** @private {number} Nucleus sampling probability. */
+    self._topP = builder.getTopP();
+    /** @private {number|null} Seed or null if unset. */
+    self._seed = builder.getSeed();
+    /** @private {number|null} Maximum tokens or null if unlimited. */
+    self._maxTokens = builder.getMaxTokens();
+    /** @private {boolean} Whether reasoning is requested. */
+    self._reasoning = builder.getReasoning();
+    /** @private {boolean} Whether prompt caching is requested. */
+    self._promptCache = builder.getPromptCache();
+    /** @private {number|null} Timeout in seconds or null if cleared. */
+    self._responseTimeout = builder.getResponseTimeout();
+    /** @private {Array<string>} Frozen array of host suffixes. */
+    self._clientHeaderHosts = builder.getClientHeaderHosts();
+    /** @private {string} Canonical reasoning strategy name. */
+    self._reasoningType = builder.getReasoningType();
+    /** @private {number} Session identifier. */
+    self._sessionId = builder.getSessionId();
+    /** @private {TimerHooks} Timer hooks used for response timeouts. */
+    self._timer = builder.getTimer();
+    /** @private {function(Prompt): void} Callback for onThinkingStart, a no-op by default. */
+    self._onThinkingStart = builder.getOnThinkingStart();
+    /** @private {function(Prompt): void} Callback for onThinkingEnd, a no-op by default. */
+    self._onThinkingEnd = builder.getOnThinkingEnd();
+    /** @private {function(Prompt): void} Callback for onReasoning, a no-op by default. */
+    self._onReasoning = builder.getOnReasoning();
+    /** @private {function(Prompt): void} Callback for onResponse, a no-op by default. */
+    self._onResponse = builder.getOnResponse();
+    /** @private {function(Prompt): void} Callback for onError, a no-op by default. */
+    self._onError = builder.getOnError();
+    /** @private {function(Prompt): void} Callback for onRetry, a no-op by default. */
+    self._onRetry = builder.getOnRetry();
+
     Object.freeze(self);
   }
 
@@ -114,7 +159,7 @@ class Model {
    */
   getEndpoint() {
     const self = this;
-    return self._settings.endpoint;
+    return self._endpoint;
   }
 
   /**
@@ -124,7 +169,7 @@ class Model {
    */
   getApiKey() {
     const self = this;
-    return self._settings.apiKey;
+    return self._apiKey;
   }
 
   /**
@@ -134,7 +179,7 @@ class Model {
    */
   getModelName() {
     const self = this;
-    return self._settings.modelName;
+    return self._modelName;
   }
 
   /**
@@ -144,7 +189,7 @@ class Model {
    */
   getTransportStrategy() {
     const self = this;
-    return self._settings.transportStrategy;
+    return self._transportStrategy;
   }
 
   /**
@@ -154,7 +199,7 @@ class Model {
    */
   getTemperature() {
     const self = this;
-    return self._settings.temperature;
+    return self._temperature;
   }
 
   /**
@@ -164,7 +209,7 @@ class Model {
    */
   getTopP() {
     const self = this;
-    return self._settings.topP;
+    return self._topP;
   }
 
   /**
@@ -174,7 +219,7 @@ class Model {
    */
   getSeed() {
     const self = this;
-    return self._settings.seed;
+    return self._seed;
   }
 
   /**
@@ -184,7 +229,7 @@ class Model {
    */
   getMaxTokens() {
     const self = this;
-    return self._settings.maxTokens;
+    return self._maxTokens;
   }
 
   /**
@@ -194,7 +239,7 @@ class Model {
    */
   getReasoning() {
     const self = this;
-    return self._settings.reasoning;
+    return self._reasoning;
   }
 
   /**
@@ -204,7 +249,7 @@ class Model {
    */
   getPromptCache() {
     const self = this;
-    return self._settings.promptCache;
+    return self._promptCache;
   }
 
   /**
@@ -214,7 +259,7 @@ class Model {
    */
   getResponseTimeout() {
     const self = this;
-    return self._settings.responseTimeout;
+    return self._responseTimeout;
   }
 
   /**
@@ -224,7 +269,7 @@ class Model {
    */
   getClientHeaderHosts() {
     const self = this;
-    return self._settings.clientHeaderHosts;
+    return self._clientHeaderHosts;
   }
 
   /**
@@ -234,7 +279,7 @@ class Model {
    */
   getReasoningType() {
     const self = this;
-    return self._settings.reasoningType;
+    return self._reasoningType;
   }
 
   /**
@@ -244,67 +289,77 @@ class Model {
    */
   getSessionId() {
     const self = this;
-    return self._settings.sessionId;
+    return self._sessionId;
   }
 
   /**
-   * Get the callback for onThinkingStart.
+   * Get the timer.
    *
-   * @return {function(Prompt): void} Callback, a no-op by default.
+   * @return {TimerHooks} Timer hooks used for response timeouts.
+   */
+  getTimer() {
+    const self = this;
+    return self._timer;
+  }
+
+  /**
+   * Get the onThinkingStart.
+   *
+   * @return {function(Prompt): void} Callback for onThinkingStart, a no-op by default.
    */
   getOnThinkingStart() {
     const self = this;
-    return self._settings.onThinkingStart;
+    return self._onThinkingStart;
   }
 
   /**
-   * Get the callback for onThinkingEnd.
+   * Get the onThinkingEnd.
    *
-   * @return {function(Prompt): void} Callback, a no-op by default.
+   * @return {function(Prompt): void} Callback for onThinkingEnd, a no-op by default.
    */
   getOnThinkingEnd() {
     const self = this;
-    return self._settings.onThinkingEnd;
+    return self._onThinkingEnd;
   }
 
   /**
-   * Get the callback for onReasoning.
+   * Get the onReasoning.
    *
-   * @return {function(Prompt): void} Callback, a no-op by default.
+   * @return {function(Prompt): void} Callback for onReasoning, a no-op by default.
    */
   getOnReasoning() {
     const self = this;
-    return self._settings.onReasoning;
+    return self._onReasoning;
   }
 
   /**
-   * Get the callback for onResponse.
+   * Get the onResponse.
    *
-   * @return {function(Prompt): void} Callback, a no-op by default.
+   * @return {function(Prompt): void} Callback for onResponse, a no-op by default.
    */
   getOnResponse() {
     const self = this;
-    return self._settings.onResponse;
+    return self._onResponse;
   }
 
   /**
-   * Get the callback for onError.
+   * Get the onError.
    *
-   * @return {function(Prompt): void} Callback, a no-op by default.
+   * @return {function(Prompt): void} Callback for onError, a no-op by default.
    */
   getOnError() {
     const self = this;
-    return self._settings.onError;
+    return self._onError;
   }
 
   /**
-   * Get the callback for onRetry.
+   * Get the onRetry.
    *
-   * @return {function(Prompt): void} Callback, a no-op by default.
+   * @return {function(Prompt): void} Callback for onRetry, a no-op by default.
    */
   getOnRetry() {
     const self = this;
-    return self._settings.onRetry;
+    return self._onRetry;
   }
 
   /**
@@ -341,10 +396,9 @@ class Model {
    */
   async _run(state, prompt, message) {
     const self = this;
-    const settings = self._settings;
-    const url = getCompletionsUrl(settings.endpoint);
-    const body = buildRequestBody(settings, message);
-    const headers = buildRequestHeaders(settings, url);
+    const url = getCompletionsUrl(self._endpoint);
+    const body = buildRequestBody(self, message);
+    const headers = buildRequestHeaders(self, url);
 
     const attempt = async () => {
       try {
@@ -354,39 +408,46 @@ class Model {
       }
     };
 
-    self._fire(settings.onThinkingStart, prompt);
+    const getShouldRetry = () => {
+      if (outcome.error === null) {
+        return false;
+      } else if (state.isCancelled()) {
+        return false;
+      } else if (!isTransientError(outcome.error)) {
+        return false;
+      } else {
+        return true;
+      }
+    };
+
+    self._fire(self._onThinkingStart, prompt);
     let outcome = await attempt();
 
-    const shouldRetry = outcome.error !== null && !state.isCancelled() &&
-      isTransientError(outcome.error);
-    if (shouldRetry) {
+    if (getShouldRetry()) {
       state.setError(outcome.error);
       state.incrementRetryCount();
-      self._fire(settings.onRetry, prompt);
+      self._fire(self._onRetry, prompt);
       outcome = await attempt();
     }
 
-    self._fire(settings.onThinkingEnd, prompt);
+    self._fire(self._onThinkingEnd, prompt);
 
     if (state.isCancelled()) {
       state.reject(makeAbortError());
-      return;
-    }
-
-    if (outcome.error !== null) {
+    } else if (outcome.error !== null) {
       state.setError(outcome.error);
       state.reject(outcome.error);
-      self._fire(settings.onError, prompt);
-      return;
+      self._fire(self._onError, prompt);
+    } else {
+      const parsed = outcome.result;
+      state.setError(null);
+      state.setReasoning(parsed.getReasoning());
+      if (parsed.getReasoning() !== null) {
+        self._fire(self._onReasoning, prompt);
+      }
+      state.resolve(parsed.getContent());
+      self._fire(self._onResponse, prompt);
     }
-
-    state.setError(null);
-    state.setReasoning(outcome.result.reasoning);
-    if (outcome.result.reasoning !== null) {
-      self._fire(settings.onReasoning, prompt);
-    }
-    state.resolve(outcome.result.content);
-    self._fire(settings.onResponse, prompt);
   }
 
   /**
@@ -397,12 +458,11 @@ class Model {
    * @param {string} url Request URL.
    * @param {string} body JSON request body.
    * @param {Object<string, string>} headers Request headers.
-   * @return {Promise<{content: string, reasoning: (string|null)}>} Parsed response.
+   * @return {Promise<ParsedResponse>} Parsed response.
    */
   async _attempt(state, url, body, headers) {
     const self = this;
-    const settings = self._settings;
-    const timer = settings.timer;
+    const timer = self._timer;
 
     const controller = new AbortController();
     state.setController(controller);
@@ -412,15 +472,15 @@ class Model {
 
     let timedOut = false;
     let timerId = null;
-    if (settings.responseTimeout !== null) {
+    if (self._responseTimeout !== null) {
       timerId = timer.set(() => {
         timedOut = true;
         controller.abort();
-      }, settings.responseTimeout * 1000);
+      }, self._responseTimeout * 1000);
     }
 
     try {
-      const sent = settings.transportStrategy.send(url, body, "POST", headers, controller.signal);
+      const sent = self._transportStrategy.send(url, body, "POST", headers, controller.signal);
       const raw = await raceAbort(Promise.resolve(sent), controller.signal);
       return parseResponse(raw);
     } catch (error) {
@@ -428,7 +488,7 @@ class Model {
         throw makeAbortError();
       }
       if (timedOut) {
-        throw makeTimeoutError(settings.responseTimeout);
+        throw makeTimeoutError(self._responseTimeout);
       }
       throw error;
     } finally {
@@ -469,26 +529,248 @@ class ModelBuilder {
    */
   constructor() {
     const self = this;
-    self._settings = {
-      endpoint: DEFAULT_ENDPOINT,
-      apiKey: "",
-      modelName: DEFAULT_MODEL_NAME,
-      transportStrategy: new FetchTransportStrategy(),
-      temperature: 0,
-      topP: 1,
-      seed: null,
-      maxTokens: 16000,
-      reasoning: true,
-      promptCache: false,
-      responseTimeout: DEFAULT_TIMEOUT_SECONDS,
-      clientHeaderHosts: Object.freeze([]),
-      reasoningType: DEFAULT_REASONING_TYPE,
-      sessionId: makeRandomSessionId(),
-      timer: DEFAULT_TIMER,
-    };
-    CALLBACK_NAMES.forEach((name) => {
-      self._settings[name] = () => {};
-    });
+    /** @private {string} Base endpoint URL. */
+    self._endpoint = DEFAULT_ENDPOINT;
+    /** @private {string} API key, possibly empty. */
+    self._apiKey = "";
+    /** @private {string} Name of the model requested. */
+    self._modelName = DEFAULT_MODEL_NAME;
+    /** @private {TransportStrategy} Strategy used to send requests. */
+    self._transportStrategy = new FetchTransportStrategy();
+    /** @private {number} Sampling temperature. */
+    self._temperature = 0;
+    /** @private {number} Nucleus sampling probability. */
+    self._topP = 1;
+    /** @private {number|null} Seed or null if unset. */
+    self._seed = null;
+    /** @private {number|null} Maximum tokens or null if unlimited. */
+    self._maxTokens = 16000;
+    /** @private {boolean} Whether reasoning is requested. */
+    self._reasoning = true;
+    /** @private {boolean} Whether prompt caching is requested. */
+    self._promptCache = false;
+    /** @private {number|null} Timeout in seconds or null if cleared. */
+    self._responseTimeout = DEFAULT_TIMEOUT_SECONDS;
+    /** @private {Array<string>} Frozen array of host suffixes. */
+    self._clientHeaderHosts = Object.freeze([]);
+    /** @private {string} Canonical reasoning strategy name. */
+    self._reasoningType = DEFAULT_REASONING_TYPE;
+    /** @private {number} Session identifier. */
+    self._sessionId = makeRandomSessionId();
+    /** @private {TimerHooks} Timer hooks used for response timeouts. */
+    self._timer = DEFAULT_TIMER;
+
+    self._setDefaultCallbacks();
+  }
+
+  /**
+   * Get the current endpoint.
+   *
+   * @return {string} Base endpoint URL.
+   */
+  getEndpoint() {
+    const self = this;
+    return self._endpoint;
+  }
+
+  /**
+   * Get the current apiKey.
+   *
+   * @return {string} API key, possibly empty.
+   */
+  getApiKey() {
+    const self = this;
+    return self._apiKey;
+  }
+
+  /**
+   * Get the current modelName.
+   *
+   * @return {string} Name of the model requested.
+   */
+  getModelName() {
+    const self = this;
+    return self._modelName;
+  }
+
+  /**
+   * Get the current transportStrategy.
+   *
+   * @return {TransportStrategy} Strategy used to send requests.
+   */
+  getTransportStrategy() {
+    const self = this;
+    return self._transportStrategy;
+  }
+
+  /**
+   * Get the current temperature.
+   *
+   * @return {number} Sampling temperature.
+   */
+  getTemperature() {
+    const self = this;
+    return self._temperature;
+  }
+
+  /**
+   * Get the current topP.
+   *
+   * @return {number} Nucleus sampling probability.
+   */
+  getTopP() {
+    const self = this;
+    return self._topP;
+  }
+
+  /**
+   * Get the current seed.
+   *
+   * @return {number|null} Seed or null if unset.
+   */
+  getSeed() {
+    const self = this;
+    return self._seed;
+  }
+
+  /**
+   * Get the current maxTokens.
+   *
+   * @return {number|null} Maximum tokens or null if unlimited.
+   */
+  getMaxTokens() {
+    const self = this;
+    return self._maxTokens;
+  }
+
+  /**
+   * Get the current reasoning.
+   *
+   * @return {boolean} Whether reasoning is requested.
+   */
+  getReasoning() {
+    const self = this;
+    return self._reasoning;
+  }
+
+  /**
+   * Get the current promptCache.
+   *
+   * @return {boolean} Whether prompt caching is requested.
+   */
+  getPromptCache() {
+    const self = this;
+    return self._promptCache;
+  }
+
+  /**
+   * Get the current responseTimeout.
+   *
+   * @return {number|null} Timeout in seconds or null if cleared.
+   */
+  getResponseTimeout() {
+    const self = this;
+    return self._responseTimeout;
+  }
+
+  /**
+   * Get the current clientHeaderHosts.
+   *
+   * @return {Array<string>} Frozen array of host suffixes.
+   */
+  getClientHeaderHosts() {
+    const self = this;
+    return self._clientHeaderHosts;
+  }
+
+  /**
+   * Get the current reasoningType.
+   *
+   * @return {string} Canonical reasoning strategy name.
+   */
+  getReasoningType() {
+    const self = this;
+    return self._reasoningType;
+  }
+
+  /**
+   * Get the current sessionId.
+   *
+   * @return {number} Session identifier.
+   */
+  getSessionId() {
+    const self = this;
+    return self._sessionId;
+  }
+
+  /**
+   * Get the current timer.
+   *
+   * @return {TimerHooks} Timer hooks used for response timeouts.
+   */
+  getTimer() {
+    const self = this;
+    return self._timer;
+  }
+
+  /**
+   * Get the current onThinkingStart.
+   *
+   * @return {function(Prompt): void} Callback for onThinkingStart, a no-op by default.
+   */
+  getOnThinkingStart() {
+    const self = this;
+    return self._onThinkingStart;
+  }
+
+  /**
+   * Get the current onThinkingEnd.
+   *
+   * @return {function(Prompt): void} Callback for onThinkingEnd, a no-op by default.
+   */
+  getOnThinkingEnd() {
+    const self = this;
+    return self._onThinkingEnd;
+  }
+
+  /**
+   * Get the current onReasoning.
+   *
+   * @return {function(Prompt): void} Callback for onReasoning, a no-op by default.
+   */
+  getOnReasoning() {
+    const self = this;
+    return self._onReasoning;
+  }
+
+  /**
+   * Get the current onResponse.
+   *
+   * @return {function(Prompt): void} Callback for onResponse, a no-op by default.
+   */
+  getOnResponse() {
+    const self = this;
+    return self._onResponse;
+  }
+
+  /**
+   * Get the current onError.
+   *
+   * @return {function(Prompt): void} Callback for onError, a no-op by default.
+   */
+  getOnError() {
+    const self = this;
+    return self._onError;
+  }
+
+  /**
+   * Get the current onRetry.
+   *
+   * @return {function(Prompt): void} Callback for onRetry, a no-op by default.
+   */
+  getOnRetry() {
+    const self = this;
+    return self._onRetry;
   }
 
   /**
@@ -499,7 +781,7 @@ class ModelBuilder {
   setEndpoint(endpoint) {
     const self = this;
     requireNonEmptyString(endpoint, "Endpoint");
-    self._settings.endpoint = endpoint;
+    self._endpoint = endpoint;
   }
 
   /**
@@ -510,7 +792,7 @@ class ModelBuilder {
   setApiKey(apiKey) {
     const self = this;
     requireString(apiKey, "API key");
-    self._settings.apiKey = apiKey;
+    self._apiKey = apiKey;
   }
 
   /**
@@ -521,7 +803,7 @@ class ModelBuilder {
   setModelName(modelName) {
     const self = this;
     requireNonEmptyString(modelName, "Model name");
-    self._settings.modelName = modelName;
+    self._modelName = modelName;
   }
 
   /**
@@ -532,7 +814,7 @@ class ModelBuilder {
   setTransportStrategy(strategy) {
     const self = this;
     requireStrategy(strategy);
-    self._settings.transportStrategy = strategy;
+    self._transportStrategy = strategy;
   }
 
   /**
@@ -543,7 +825,7 @@ class ModelBuilder {
   setTemperature(temperature) {
     const self = this;
     requireFiniteInRange(temperature, "Temperature", 0, 2);
-    self._settings.temperature = temperature;
+    self._temperature = temperature;
   }
 
   /**
@@ -554,7 +836,7 @@ class ModelBuilder {
   setTopP(p) {
     const self = this;
     requireFiniteInRange(p, "Top P", 0, 1, true);
-    self._settings.topP = p;
+    self._topP = p;
   }
 
   /**
@@ -565,7 +847,7 @@ class ModelBuilder {
   setSeed(seed) {
     const self = this;
     requireInteger(seed, "Seed");
-    self._settings.seed = seed;
+    self._seed = seed;
   }
 
   /**
@@ -573,7 +855,7 @@ class ModelBuilder {
    */
   clearSeed() {
     const self = this;
-    self._settings.seed = null;
+    self._seed = null;
   }
 
   /**
@@ -584,7 +866,7 @@ class ModelBuilder {
   setMaxTokens(maxTokens) {
     const self = this;
     requirePositiveInteger(maxTokens, "Max tokens");
-    self._settings.maxTokens = maxTokens;
+    self._maxTokens = maxTokens;
   }
 
   /**
@@ -592,7 +874,7 @@ class ModelBuilder {
    */
   clearMaxTokens() {
     const self = this;
-    self._settings.maxTokens = null;
+    self._maxTokens = null;
   }
 
   /**
@@ -603,7 +885,7 @@ class ModelBuilder {
   setReasoning(reasoningFlag) {
     const self = this;
     requireBoolean(reasoningFlag, "Reasoning flag");
-    self._settings.reasoning = reasoningFlag;
+    self._reasoning = reasoningFlag;
   }
 
   /**
@@ -614,7 +896,7 @@ class ModelBuilder {
   setPromptCache(promptCacheFlag) {
     const self = this;
     requireBoolean(promptCacheFlag, "Prompt cache flag");
-    self._settings.promptCache = promptCacheFlag;
+    self._promptCache = promptCacheFlag;
   }
 
   /**
@@ -625,7 +907,7 @@ class ModelBuilder {
   setResponseTimeout(timeoutSeconds) {
     const self = this;
     requirePositiveInteger(timeoutSeconds, "Response timeout");
-    self._settings.responseTimeout = timeoutSeconds;
+    self._responseTimeout = timeoutSeconds;
   }
 
   /**
@@ -633,7 +915,7 @@ class ModelBuilder {
    */
   clearResponseTimeout() {
     const self = this;
-    self._settings.responseTimeout = null;
+    self._responseTimeout = null;
   }
 
   /**
@@ -647,7 +929,7 @@ class ModelBuilder {
   setClientHeaderHosts(hosts) {
     const self = this;
     requireStringArray(hosts, "Client header hosts");
-    self._settings.clientHeaderHosts = Object.freeze([...hosts]);
+    self._clientHeaderHosts = Object.freeze([...hosts]);
   }
 
   /**
@@ -662,7 +944,7 @@ class ModelBuilder {
     if (strategy === null) {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
     }
-    self._settings.reasoningType = strategy.getName();
+    self._reasoningType = strategy.getName();
   }
 
   /**
@@ -673,7 +955,7 @@ class ModelBuilder {
   setSessionId(sessionId) {
     const self = this;
     requirePositiveInteger(sessionId, "Session ID");
-    self._settings.sessionId = sessionId;
+    self._sessionId = sessionId;
   }
 
   /**
@@ -681,7 +963,7 @@ class ModelBuilder {
    */
   useRandomSessionId() {
     const self = this;
-    self._settings.sessionId = makeRandomSessionId();
+    self._sessionId = makeRandomSessionId();
   }
 
   /**
@@ -691,7 +973,8 @@ class ModelBuilder {
    */
   setOnThinkingStart(callback) {
     const self = this;
-    self._setCallback("onThinkingStart", callback);
+    requireFunction(callback, "onThinkingStart");
+    self._onThinkingStart = callback;
   }
 
   /**
@@ -701,7 +984,8 @@ class ModelBuilder {
    */
   setOnThinkingEnd(callback) {
     const self = this;
-    self._setCallback("onThinkingEnd", callback);
+    requireFunction(callback, "onThinkingEnd");
+    self._onThinkingEnd = callback;
   }
 
   /**
@@ -711,7 +995,8 @@ class ModelBuilder {
    */
   setOnReasoning(callback) {
     const self = this;
-    self._setCallback("onReasoning", callback);
+    requireFunction(callback, "onReasoning");
+    self._onReasoning = callback;
   }
 
   /**
@@ -721,7 +1006,8 @@ class ModelBuilder {
    */
   setOnResponse(callback) {
     const self = this;
-    self._setCallback("onResponse", callback);
+    requireFunction(callback, "onResponse");
+    self._onResponse = callback;
   }
 
   /**
@@ -731,7 +1017,8 @@ class ModelBuilder {
    */
   setOnError(callback) {
     const self = this;
-    self._setCallback("onError", callback);
+    requireFunction(callback, "onError");
+    self._onError = callback;
   }
 
   /**
@@ -741,31 +1028,34 @@ class ModelBuilder {
    */
   setOnRetry(callback) {
     const self = this;
-    self._setCallback("onRetry", callback);
+    requireFunction(callback, "onRetry");
+    self._onRetry = callback;
   }
 
   /**
    * Replace the timer used for response timeouts. Intended for tests.
    *
    * @private
-   * @param {{set: function(Function, number): *, clear: function(*): void}} timer Timer hooks.
+   * @param {TimerHooks} timer Timer hooks.
    */
   _setTimer(timer) {
     const self = this;
-    self._settings.timer = timer;
+    self._timer = timer;
   }
 
   /**
-   * Validate and store a callback.
+   * Set every callback to a no-op.
    *
    * @private
-   * @param {string} key Settings key like onResponse.
-   * @param {function(Prompt): void} callback Function to store.
    */
-  _setCallback(key, callback) {
+  _setDefaultCallbacks() {
     const self = this;
-    requireFunction(callback, key);
-    self._settings[key] = callback;
+    self._onThinkingStart = () => {};
+    self._onThinkingEnd = () => {};
+    self._onReasoning = () => {};
+    self._onResponse = () => {};
+    self._onError = () => {};
+    self._onRetry = () => {};
   }
 
   /**
@@ -775,7 +1065,7 @@ class ModelBuilder {
    */
   build() {
     const self = this;
-    return new Model(self._settings);
+    return new Model(self);
   }
 }
 

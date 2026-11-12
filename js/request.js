@@ -53,36 +53,36 @@ function isClientHeaderHost(url, suffixes) {
 /**
  * Build the JSON request body for a message.
  *
- * @param {Object} settings Model settings.
+ * @param {Model} model Model whose values are read through its getters.
  * @param {string} message The user message.
  * @return {string} JSON string to send.
  */
-function buildRequestBody(settings, message) {
+function buildRequestBody(model, message) {
   const getContent = () => {
-    if (!settings.promptCache) {
+    if (!model.getPromptCache()) {
       return message;
     }
     return [{type: "text", text: message, cache_control: {type: "ephemeral"}}];
   };
 
   let body = {
-    model: settings.modelName,
+    model: model.getModelName(),
     messages: [{role: "user", content: getContent()}],
-    temperature: settings.temperature,
-    top_p: settings.topP,
-    session_id: String(settings.sessionId),
-    user: String(settings.sessionId),
+    temperature: model.getTemperature(),
+    top_p: model.getTopP(),
+    session_id: String(model.getSessionId()),
+    user: String(model.getSessionId()),
   };
 
-  if (settings.seed !== null) {
-    body.seed = settings.seed;
+  if (model.getSeed() !== null) {
+    body.seed = model.getSeed();
   }
-  if (settings.maxTokens !== null) {
-    body.max_tokens = settings.maxTokens;
+  if (model.getMaxTokens() !== null) {
+    body.max_tokens = model.getMaxTokens();
   }
 
-  const strategy = findReasoningStrategy(settings.reasoningType);
-  body = strategy.apply(body, settings.reasoning);
+  const strategy = findReasoningStrategy(model.getReasoningType());
+  body = strategy.apply(body, model.getReasoning());
 
   return JSON.stringify(body);
 }
@@ -90,19 +90,64 @@ function buildRequestBody(settings, message) {
 /**
  * Build HTTP request headers.
  *
- * @param {Object} settings Model settings.
+ * @param {Model} model Model whose values are read through its getters.
  * @param {string} url Full request URL.
  * @return {Object<string, string>} Headers.
  */
-function buildRequestHeaders(settings, url) {
+function buildRequestHeaders(model, url) {
   const headers = {"Content-Type": "application/json"};
-  if (settings.apiKey.trim() !== "") {
-    headers["Authorization"] = "Bearer " + settings.apiKey;
+  if (model.getApiKey().trim() !== "") {
+    headers["Authorization"] = "Bearer " + model.getApiKey();
   }
-  if (isClientHeaderHost(url, settings.clientHeaderHosts)) {
+  if (isClientHeaderHost(url, model.getClientHeaderHosts())) {
     headers["X-Client"] = "gai/" + GAI_VERSION;
   }
   return headers;
+}
+
+/**
+ * Immutable content and reasoning extracted from a model response.
+ *
+ * @example
+ * const parsed = parseResponse(body);
+ * parsed.getContent();
+ * parsed.getReasoning();
+ */
+class ParsedResponse {
+  /**
+   * Create a parsed response.
+   *
+   * @param {string} content Response text without think blocks.
+   * @param {string|null} reasoning Reasoning text or null if there was none.
+   */
+  constructor(content, reasoning) {
+    const self = this;
+    /** @private {string} Response text without think blocks. */
+    self._content = content;
+    /** @private {string|null} Reasoning text or null if there was none. */
+    self._reasoning = reasoning;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the response text.
+   *
+   * @return {string} Content with think blocks removed.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get the reasoning text.
+   *
+   * @return {string|null} Reasoning or null if there was none.
+   */
+  getReasoning() {
+    const self = this;
+    return self._reasoning;
+  }
 }
 
 /**
@@ -155,7 +200,7 @@ function getStructuredReasoning(message) {
  * are ignored.
  *
  * @param {string} body Raw JSON response body.
- * @return {{content: string, reasoning: (string|null)}} Content and reasoning.
+ * @return {ParsedResponse} Content and reasoning.
  */
 function parseResponse(body) {
   const tryParse = () => {
@@ -199,7 +244,7 @@ function parseResponse(body) {
   const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
 
-  return {content: extracted.content, reasoning: reasoning};
+  return new ParsedResponse(extracted.content, reasoning);
 }
 
 /**
@@ -264,6 +309,7 @@ function raceAbort(promise, signal) {
 
 export {
   GAI_VERSION,
+  ParsedResponse,
   isClientHeaderHost,
   buildRequestBody,
   buildRequestHeaders,

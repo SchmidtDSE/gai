@@ -10,6 +10,7 @@ import {
   GAI_VERSION,
   buildRequestHeaders,
   isClientHeaderHost,
+  ParsedResponse,
   parseResponse,
   isTransientError,
 } from "../js/request.js";
@@ -154,10 +155,10 @@ function buildRequestTests() {
 
     QUnit.test("buildRequestHeaders without key", function (assert) {
       const builder = new ModelBuilder();
-      const settings = builder.build()._settings;
-      const headers = buildRequestHeaders(settings, "https://example.com");
+      const model = builder.build();
+      const headers = buildRequestHeaders(model, "https://example.com");
       assert.deepEqual(headers, {"Content-Type": "application/json"});
-      assert.ok(buildRequestBody(settings, "x").length > 0);
+      assert.ok(buildRequestBody(model, "x").length > 0);
     });
   });
 
@@ -200,38 +201,38 @@ function buildRequestTests() {
 
   QUnit.module("Response parsing", function () {
     QUnit.test("no reasoning", function (assert) {
-      assert.deepEqual(parseResponse(makeBody("hi")), {content: "hi", reasoning: null});
+      assert.deepEqual(parseResponse(makeBody("hi")), new ParsedResponse("hi", null));
     });
 
     QUnit.test("reasoning field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "because"}));
-      assert.deepEqual(parsed, {content: "hi", reasoning: "because"});
+      assert.deepEqual(parsed, new ParsedResponse("hi", "because"));
     });
 
     QUnit.test("reasoning_content field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "", reasoning_content: "rc"}));
-      assert.strictEqual(parsed.reasoning, "rc");
+      assert.strictEqual(parsed.getReasoning(), "rc");
     });
 
     QUnit.test("reasoning_details", function (assert) {
       const details = [{text: "one"}, {type: "encrypted"}, {text: "two"}];
       const parsed = parseResponse(makeBody("hi", {reasoning_details: details}));
-      assert.strictEqual(parsed.reasoning, "one\n\ntwo");
+      assert.strictEqual(parsed.getReasoning(), "one\n\ntwo");
     });
 
     QUnit.test("think blocks are stripped", function (assert) {
       const parsed = parseResponse(makeBody("<think>plan\nit</think>\n\nAnswer"));
-      assert.deepEqual(parsed, {content: "Answer", reasoning: "plan\nit"});
+      assert.deepEqual(parsed, new ParsedResponse("Answer", "plan\nit"));
     });
 
     QUnit.test("structured and think reasoning are joined", function (assert) {
       const parsed = parseResponse(makeBody("<think>b</think>Ans", {reasoning: "a"}));
-      assert.deepEqual(parsed, {content: "Ans", reasoning: "a\n\nb"});
+      assert.deepEqual(parsed, new ParsedResponse("Ans", "a\n\nb"));
     });
 
     QUnit.test("tool calls are ignored", function (assert) {
       const parsed = parseResponse(makeBody("hi", {tool_calls: [{id: "1"}]}));
-      assert.deepEqual(parsed, {content: "hi", reasoning: null});
+      assert.deepEqual(parsed, new ParsedResponse("hi", null));
     });
 
     QUnit.test("GAI_VERSION matches package.json", async function (assert) {
