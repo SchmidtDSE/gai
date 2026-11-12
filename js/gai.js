@@ -15,6 +15,7 @@ export {
   ToolCall,
   ToolObjectParamsBuilder,
   ToolProperty,
+  ToolPropertyBuilder,
   ToolRequest,
   ToolResult,
 } from "./tool.js";

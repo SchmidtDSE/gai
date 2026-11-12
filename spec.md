@@ -115,7 +115,7 @@ kalkerBuilder.setName("calculate");
 kalkerBuilder.setDescription(KALKER_DESCRIPTION);
 kalkerBuilder.setParams(kalkerParams);  // Built below
 
-kalkerBuilder.setExecute(async (args) => {
+kalkerBuilder.setExecute(async (args, signal) => {
   const expression = args.expression;
   const out = await kalker.evaluate(expression);
   return JSON.stringify({
@@ -148,7 +148,40 @@ paramsBuilder.addProperty(
 const kalkerParams = paramsBuilder.build();
 ```
 
-We also provide convenience functions to build MCP-based tools.
+`execute` is called as `execute(args, signal)` where `signal` is an `AbortSignal` which aborts when the turn is cancelled or the tool times out, so it can be passed on to `fetch` or similar. Using it is optional (a function taking only `args` works, and a tool which ignores the signal is still stopped waiting on). `Tool.run(args, signal)` takes the optional signal and never rejects for a tool failure: a cancel (`AbortError`) or timeout (`TimeoutError`) is turned into text by `onError` like any other failure. `setExecuteTimeout(timeoutSeconds)` (positive integer) limits how long `execute` may take and `clearExecuteTimeout()` removes it; there is no timeout by default and `getExecuteTimeout()` is null. A timeout fails only that call (reported to the model through `onError`) and does not end the turn.
+
+Properties which are more than a plain scalar (enums, defaults, arrays and nested objects) use `ToolPropertyBuilder`, whose result is added with `addToolProperty`. The four-argument `addProperty` is a shortcut for scalar properties and `ToolBuilder.setParams` still accepts any plain `Object`:
+
+```javascript
+import {ToolPropertyBuilder} from "./gai.js";
+
+const unitBuilder = new ToolPropertyBuilder();
+unitBuilder.setName("unit");
+unitBuilder.setType("string");
+unitBuilder.setDescription("Unit of the result.");
+unitBuilder.setEnumValues(["meters", "feet"]);  // clearEnumValues() removes it
+unitBuilder.setDefaultValue("meters");  // clearDefaultValue() removes it
+paramsBuilder.addToolProperty(unitBuilder.build());
+
+const tagsBuilder = new ToolPropertyBuilder();
+tagsBuilder.setName("tags");
+tagsBuilder.setType("array");
+tagsBuilder.setDescription("Tags to match.");
+tagsBuilder.setItemsType("string");  // or setItemsParams(objectSchema) for objects
+paramsBuilder.addToolProperty(tagsBuilder.build());
+
+const placeParamsBuilder = new ToolObjectParamsBuilder();
+placeParamsBuilder.addProperty(true, "city", "string", "City name.");
+
+const placeBuilder = new ToolPropertyBuilder();
+placeBuilder.setName("place");
+placeBuilder.setType("object");
+placeBuilder.setDescription("Where to look.");
+placeBuilder.setObjectParams(placeParamsBuilder.build());
+paramsBuilder.addToolProperty(placeBuilder.build());
+```
+
+Schemas are emitted without `additionalProperties: false` and there is no strict mode, and the agent does not validate arguments against the schema. Convenience functions to build MCP-based tools are described in the MCP section.
 
 ### MCP
 MCP is offered as an add-on to the core-library by re-using `mcp-client.js` from GLEN.
