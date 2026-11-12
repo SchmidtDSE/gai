@@ -308,6 +308,32 @@ function isScalar(value) {
 }
 
 /**
+ * Check if a value fits a scalar property type.
+ *
+ * @example
+ * isValueOfType(5, "integer");  // true
+ * isValueOfType(5.5, "integer");  // false
+ * isValueOfType("5", "number");  // false
+ *
+ * @param {*} value The value to check.
+ * @param {string} type One of string, number, integer or boolean.
+ * @return {boolean} True if the value is of that type.
+ */
+function isValueOfType(value, type) {
+  if (type === "string") {
+    return typeof value === "string";
+  } else if (type === "number") {
+    return typeof value === "number" && Number.isFinite(value);
+  } else if (type === "integer") {
+    return Number.isInteger(value);
+  } else if (type === "boolean") {
+    return typeof value === "boolean";
+  } else {
+    return false;
+  }
+}
+
+/**
  * Determine if a value is thenable, meaning an object or function with a then function.
  *
  * @example
@@ -595,6 +621,7 @@ export {
   isObject,
   isScalar,
   isThenable,
+  isValueOfType,
   makeAbortError,
   raceAbort,
   tryParseJson,

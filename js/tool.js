@@ -11,6 +11,7 @@ import {
   hasAbortAccessors,
   isObject,
   isScalar,
+  isValueOfType,
   makeAbortError,
   parseJsonOrDefault,
   raceAbort,
@@ -815,30 +816,6 @@ const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"])
 
 /** Every property type ToolPropertyBuilder accepts. */
 const ALL_PROPERTY_TYPES = Object.freeze([...PROPERTY_TYPES, "array", "object"]);
-
-/**
- * Check if a value fits a scalar property type.
- *
- * @example
- * isValueOfType(5, "integer");  // true
- * isValueOfType(5.5, "integer");  // false
- * isValueOfType("5", "number");  // false
- *
- * @param {*} value The value to check.
- * @param {string} type One of string, number, integer or boolean.
- * @return {boolean} True if the value is of that type.
- */
-function isValueOfType(value, type) {
-  if (type === "string") {
-    return typeof value === "string";
-  } else if (type === "number") {
-    return typeof value === "number" && Number.isFinite(value);
-  } else if (type === "integer") {
-    return Number.isInteger(value);
-  } else {
-    return typeof value === "boolean";
-  }
-}
 
 /**
  * Builder for one property of a tool's arguments. Supports enums, defaults, arrays and nested

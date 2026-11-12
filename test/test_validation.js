@@ -16,6 +16,7 @@ import {
   isObject,
   isScalar,
   isThenable,
+  isValueOfType,
   parseJsonOrDefault,
   requireAbortSignal,
   tryParseJson,
@@ -93,6 +94,17 @@ function buildValidationTests() {
     QUnit.test("isScalar accepts strings, numbers and booleans only", function (assert) {
       ["a", 0, false].forEach((x) => assert.ok(isScalar(x)));
       [null, undefined, {}, [1], () => 1].forEach((x) => assert.notOk(isScalar(x)));
+    });
+
+    QUnit.test("isValueOfType checks scalar types and rejects unknown types", function (assert) {
+      assert.ok(isValueOfType("a", "string"));
+      assert.ok(isValueOfType(1.5, "number"));
+      assert.notOk(isValueOfType(Infinity, "number"));
+      assert.ok(isValueOfType(2, "integer"));
+      assert.notOk(isValueOfType(2.5, "integer"));
+      assert.ok(isValueOfType(false, "boolean"));
+      assert.notOk(isValueOfType("5", "number"));
+      assert.notOk(isValueOfType(true, "array"));
     });
 
     QUnit.test("isObject accepts non-null objects", function (assert) {
