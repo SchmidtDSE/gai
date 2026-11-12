@@ -6,7 +6,13 @@
 
 import {findReasoningStrategy} from "./reasoning.js";
 import {ToolCall} from "./tool.js";
-import {getArrayOrDefault, getAsString, getStringOrDefault, tryParseJson} from "./validation.js";
+import {
+  getArrayOrDefault,
+  getAsString,
+  getStringOrDefault,
+  isThenable,
+  tryParseJson,
+} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -379,8 +385,34 @@ function raceAbort(promise, signal) {
   });
 }
 
+/**
+ * Call a user callback, logging rather than propagating any exception.
+ *
+ * If the callback returns a thenable, a rejection is logged the same way so an async callback
+ * never causes an unhandled rejection.
+ *
+ * @example
+ * fireCallback((turn) => console.log(turn), turn);
+ *
+ * @param {Function} callback The callback.
+ * @param {...*} args Arguments for the callback.
+ */
+function fireCallback(callback, ...args) {
+  const report = (error) => console.error("Gai callback threw an exception", error);
+
+  try {
+    const outcome = callback(...args);
+    if (isThenable(outcome)) {
+      outcome.then(undefined, report);
+    }
+  } catch (error) {
+    report(error);
+  }
+}
+
 export {
   GAI_VERSION,
+  fireCallback,
   ParsedResponse,
   isClientHeaderHost,
   buildRequestBody,

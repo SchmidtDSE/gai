@@ -637,4 +637,12 @@ class ToolObjectParamsBuilder {
   }
 }
 
-export {Tool, ToolBuilder, ToolCall, ToolObjectParamsBuilder, ToolProperty, ToolResult};
+export {
+  Tool,
+  ToolBuilder,
+  ToolCall,
+  ToolObjectParamsBuilder,
+  ToolProperty,
+  ToolResult,
+  deepFreezeJsonCopy,
+};

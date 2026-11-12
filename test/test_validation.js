@@ -10,7 +10,9 @@ import {
   getJsonTextOrDefault,
   getIfNoneOrDefault,
   getStringOrDefault,
+  TOOL_CHOICES,
   isObject,
+  isThenable,
   parseJsonOrDefault,
   tryParseJson,
 } from "validation";
@@ -28,6 +30,22 @@ function buildValidationTests() {
       assert.deepEqual(getArrayOrDefault({length: 1}, []), []);
       assert.strictEqual(getArrayOrDefault(undefined, null), null);
       assert.strictEqual(getArrayOrDefault(null, 5), 5);
+    });
+
+    QUnit.test("isThenable recognizes promises and thenables only", function (assert) {
+      assert.ok(isThenable(Promise.resolve(1)));
+      assert.ok(isThenable({then: () => {}}));
+      const callable = () => {};
+      callable.then = () => {};
+      assert.ok(isThenable(callable));
+      [null, undefined, 5, "then", {}, {then: 1}, () => {}].forEach((x) => {
+        assert.notOk(isThenable(x));
+      });
+    });
+
+    QUnit.test("TOOL_CHOICES lists the three tool choices and is frozen", function (assert) {
+      assert.deepEqual([...TOOL_CHOICES], ["auto", "required", "none"]);
+      assert.ok(Object.isFrozen(TOOL_CHOICES));
     });
 
     QUnit.test("getIfNoneOrDefault defaults only null and undefined", function (assert) {

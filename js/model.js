@@ -10,6 +10,7 @@ import {DEFAULT_REASONING_TYPE, findReasoningStrategy} from "./reasoning.js";
 import {
   buildRequestBody,
   buildRequestHeaders,
+  fireCallback,
   isTransientError,
   makeAbortError,
   makeTimeoutError,
@@ -17,6 +18,8 @@ import {
   raceAbort,
 } from "./request.js";
 import {
+  TOOL_CHOICES,
+  getIfNoneOrDefault,
   getStringOrDefault,
   requireArray,
   requireBoolean,
@@ -24,6 +27,7 @@ import {
   requireFunction,
   requireInteger,
   requireNonEmptyString,
+  requireOneOf,
   requirePositiveInteger,
   requireString,
   requireStringArray,
@@ -389,15 +393,28 @@ class Model {
    *
    * @param {Array<Object>} messages Non-empty chat messages in OpenAI format.
    * @param {Array<Object>} tools OpenAI tool definitions, possibly empty.
-   * @param {string|null} toolChoice Tool choice or null to leave it to the provider.
+   * @param {string|null} toolChoice Tool choice (auto, required or none) or null to leave it to
+   *     the provider. Must be null if there are no tools.
+   * @param {(function(Prompt): void)|null=} onRetry Called right after this model's own onRetry
+   *     when a transient failure is about to be retried, or null for none.
    * @return {Prompt} Prompt whose getToolCalls lists any requested tools once resolved.
    */
-  _sendConversation(messages, tools, toolChoice) {
+  _sendConversation(messages, tools, toolChoice, onRetry) {
     const self = this;
     requireArray(messages, "Messages");
     requireArray(tools, "Tools");
     if (messages.length === 0) {
       throw new Error("Messages must not be empty.");
+    }
+    if (toolChoice !== null) {
+      requireOneOf(toolChoice, "Tool choice", TOOL_CHOICES);
+    }
+    if (toolChoice !== null && tools.length === 0) {
+      throw new Error("Tool choice must be null when there are no tools.");
+    }
+    const safeOnRetry = getIfNoneOrDefault(onRetry, null);
+    if (safeOnRetry !== null) {
+      requireFunction(safeOnRetry, "onRetry");
     }
 
     const userText = self._getLastUserText(messages);
@@ -407,7 +424,7 @@ class Model {
     const body = buildRequestBody(self, messages, tools, toolChoice);
 
     Promise.resolve()
-      .then(() => self._run(state, prompt, body))
+      .then(() => self._run(state, prompt, body, safeOnRetry))
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
@@ -441,8 +458,9 @@ class Model {
    * @param {PromptState} state State to update and settle.
    * @param {Prompt} prompt Prompt passed to callbacks.
    * @param {string} body JSON request body.
+   * @param {(function(Prompt): void)|null} onRetry Extra callback for a retry or null.
    */
-  async _run(state, prompt, body) {
+  async _run(state, prompt, body, onRetry) {
     const self = this;
     const url = getCompletionsUrl(self._endpoint);
     const headers = buildRequestHeaders(self, url);
@@ -474,6 +492,9 @@ class Model {
       state.setError(outcome.error);
       state.incrementRetryCount();
       self._fire(self._onRetry, prompt);
+      if (onRetry !== null) {
+        fireCallback(onRetry, prompt);
+      }
       outcome = await attempt();
     }
 
@@ -554,11 +575,7 @@ class Model {
    * @param {Prompt} prompt Argument for the callback.
    */
   _fire(callback, prompt) {
-    try {
-      callback(prompt);
-    } catch (error) {
-      console.error("Gai callback threw an exception", error);
-    }
+    fireCallback(callback, prompt);
   }
 }
 

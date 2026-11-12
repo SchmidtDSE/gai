@@ -254,6 +254,64 @@ function buildModelTests() {
       assert.throws(() => model._sendConversation("x", [], null), /Messages/);
       assert.throws(() => model._sendConversation([{role: "user", content: "x"}], null, null));
     });
+
+    QUnit.test("_sendConversation validates the tool choice", function (assert) {
+      const model = new ModelBuilder().build();
+      const messages = [{role: "user", content: "x"}];
+      const tools = [{type: "function", function: {name: "t"}}];
+      ["AUTO", "any", "", 5].forEach((x) => {
+        assert.throws(
+          () => model._sendConversation(messages, tools, x),
+          /Tool choice must be one of: auto, required, none\./,
+        );
+      });
+      ["auto", "required", "none"].forEach((x) => {
+        assert.throws(
+          () => model._sendConversation(messages, [], x),
+          /Tool choice must be null when there are no tools\./,
+          x,
+        );
+      });
+    });
+
+    QUnit.test("_sendConversation sends each tool choice with tools", async function (assert) {
+      const tools = [{type: "function", function: {name: "t"}}];
+      for (const choice of ["auto", "required", "none"]) {
+        const mock = makeMock(makeBody(CANNED_CONTENT));
+        const builder = new ModelBuilder();
+        builder.setTransportStrategy(mock);
+        const prompt = builder.build()._sendConversation(
+          [{role: "user", content: "x"}],
+          tools,
+          choice,
+        );
+        await prompt.getCompleteResponse();
+        const body = JSON.parse(mock.calls[0].message);
+        assert.strictEqual(body.tool_choice, choice);
+        assert.deepEqual(body.tools, tools);
+      }
+    });
+
+    QUnit.test("_sendConversation omits tools and tool choice without tools", async function (
+      assert,
+    ) {
+      const mock = makeMock(makeBody(CANNED_CONTENT));
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(mock);
+      await builder.build()._sendConversation([{role: "user", content: "x"}], [], null)
+        .getCompleteResponse();
+      const body = JSON.parse(mock.calls[0].message);
+      assert.notOk("tools" in body);
+      assert.notOk("tool_choice" in body);
+    });
+
+    QUnit.test("_sendConversation validates onRetry", function (assert) {
+      const model = new ModelBuilder().build();
+      const messages = [{role: "user", content: "x"}];
+      assert.throws(() => model._sendConversation(messages, [], null, "x"), /onRetry/);
+      assert.ok(model._sendConversation(messages, [], null, null) !== null);
+      assert.ok(model._sendConversation(messages, [], null, () => {}) !== null);
+    });
   });
 }
 
