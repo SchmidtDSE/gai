@@ -5,13 +5,7 @@
  */
 
 import {GAI_VERSION} from "./request.js";
-import {
-  EMPTY_PARAMS,
-  ToolAbortSignal,
-  ToolBuilder,
-  deepFreezeJsonCopy,
-  toAbortSignalView,
-} from "./tool.js";
+import {ToolAbortSignal, ToolBuilder, toAbortSignalView} from "./tool.js";
 import {FetchTransportStrategy} from "./transport.js";
 import {
   PROTOCOL_VERSION,
@@ -23,11 +17,14 @@ import {
 } from "./mcp_protocol.js";
 import {
   DEFAULT_TIMER,
+  deepFreezeJsonCopy,
   getArrayOrDefault,
   getIfNoneOrDefault,
   getStringOrDefault,
   isObject,
+  isPlainObject,
   makeAbortError,
+  makeTimeoutAbortError,
   raceAbort,
   requireHeaders,
   requireHttpUrl,
@@ -43,6 +40,9 @@ const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
 
 /** Most pages of tools which listTools follows before giving up. */
 const MAX_TOOL_PAGES = 100;
+
+/** Input schema of a tool which has none or whose schema is not an object schema. */
+const EMPTY_SCHEMA = deepFreezeJsonCopy({type: "object", properties: {}}, "Schema");
 
 /** Header names (lowercase) which the client always sets itself. */
 const RESERVED_HEADERS = Object.freeze([
@@ -127,7 +127,7 @@ class McpToolDefinition {
     /** @private {string} The description, empty if the server gave none. */
     self._description = getStringOrDefault(description, "");
     /** @private {Object} Deep frozen JSON schema of the arguments. */
-    self._inputSchema = hasSchema ? deepFreezeJsonCopy(inputSchema, "Input schema") : EMPTY_PARAMS;
+    self._inputSchema = hasSchema ? deepFreezeJsonCopy(inputSchema, "Input schema") : EMPTY_SCHEMA;
     Object.freeze(self);
   }
 
@@ -517,7 +517,7 @@ class McpClient {
   async callTool(name, args, signal) {
     const self = this;
     requireNonEmptyString(name, "Name");
-    if (!isObject(args) || Array.isArray(args)) {
+    if (!isPlainObject(args)) {
       throw new Error("Arguments must be an object.");
     }
     self._requireConnected();
@@ -646,7 +646,8 @@ class McpClient {
     try {
       const reply = await self._request("initialize", params, signal, false);
       const version = self._getSupportedVersion(reply.getResult());
-      session.setSessionId(reply.getResponse().getHeader("mcp-session-id"));
+      const sessionId = reply.getResponse().getHeader("mcp-session-id");
+      session.setSessionId(getStringOrDefault(sessionId, null, false));
       session.setProtocolVersion(version);
       await self._notify("notifications/initialized", undefined, signal);
       session.setConnected(true);
@@ -952,9 +953,7 @@ class McpClient {
   _makeTimeoutError(label) {
     const self = this;
     const seconds = self._requestTimeout;
-    const error = new Error(`MCP request ${label} timed out after ${seconds} seconds.`);
-    error.name = "TimeoutError";
-    return error;
+    return makeTimeoutAbortError(`MCP request ${label} timed out after ${seconds} seconds.`);
   }
 }
 

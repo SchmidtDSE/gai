@@ -414,6 +414,13 @@ function buildConnectTests() {
       assert.strictEqual(mock.calls[1].headers["Mcp-Session-Id"], "session-1");
     });
 
+    QUnit.test("an empty session id header counts as no session", async function (assert) {
+      const mock = makeMcpMock({"initialize": makeInitializeReply("")});
+      const client = await makeConnectedClient(mock);
+      assert.strictEqual(client.getSessionId(), null);
+      assert.strictEqual(mock.calls[1].headers["Mcp-Session-Id"], undefined);
+    });
+
     QUnit.test("a stateless server without a session id works", async function (assert) {
       const mock = makeMcpMock({
         "initialize": makeInitializeReply(undefined),
@@ -849,6 +856,25 @@ function buildCancelTests() {
       assert.strictEqual(getKeys(mock).filter((x) => x === "notifications/cancelled").length, 1);
       const call = mock.calls.filter((x) => x.key === "tools/call")[0];
       assert.true(call.signal.aborted);
+    });
+
+    QUnit.test("abort listeners are removed once a request finishes", async function (assert) {
+      const mock = makeServerMock({"tools/call": () => makeToolResult("ok")});
+      const client = await makeConnectedClient(mock);
+      const listeners = new Set();
+      const signal = {
+        getAborted: () => false,
+        getReason: () => undefined,
+        addAbortListener: (x) => listeners.add(x),
+        removeAbortListener: (x) => listeners.delete(x),
+      };
+      assert.strictEqual(await client.callTool("t", {}, signal), "ok");
+      assert.strictEqual(listeners.size, 0);
+
+      const failing = makeServerMock({"tools/call": () => Promise.reject(makeHttpError(500))});
+      const failingClient = await makeConnectedClient(failing);
+      await getRejection(failingClient.callTool("t", {}, signal));
+      assert.strictEqual(listeners.size, 0);
     });
 
     QUnit.test("an already aborted signal rejects without sending", async function (assert) {

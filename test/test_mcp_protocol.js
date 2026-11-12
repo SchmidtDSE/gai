@@ -14,7 +14,7 @@ import {
   makeJsonRpcNotification,
   makeJsonRpcRequest,
   parseJsonRpcResponse,
-} from "../js/mcp_protocol.js";
+} from "mcp_protocol";
 
 /**
  * Make a response with a content type and body.
@@ -147,6 +147,13 @@ function buildMcpProtocolTests() {
         1,
       ));
       assert.ok(malformed.message.startsWith("MCP event was not valid JSON: "));
+    });
+
+    QUnit.test("the last response in an event stream wins", function (assert) {
+      const first = JSON.stringify({jsonrpc: "2.0", id: 1, result: {n: 1}});
+      const second = JSON.stringify({jsonrpc: "2.0", id: 1, result: {n: 2}});
+      const response = makeResponse("text/event-stream", `data: ${first}\n\ndata: ${second}\n\n`);
+      assert.deepEqual(parseJsonRpcResponse(response, 1).result, {n: 2});
     });
 
     QUnit.test("getSseEventData drops empty events and ends without a blank line", function (
