@@ -169,10 +169,26 @@ function buildValidationTests() {
       requireAbortSignal(new AbortController().signal, "Signal");
       requireAbortSignal(accessors, "Signal");
       requireAbortSignal(nativeLike, "Signal");
-      ["signal", null, undefined, {}, {aborted: false}, new AbortController()].forEach((x) => {
+      const noFlag = {addEventListener: () => {}, removeEventListener: () => {}};
+      const noAdd = {aborted: false, removeEventListener: () => {}};
+      const noRemove = {aborted: false, addEventListener: () => {}};
+      const badFlag = {aborted: "no", addEventListener: () => {}, removeEventListener: () => {}};
+      const rejected = [
+        "signal",
+        null,
+        undefined,
+        {},
+        {aborted: false},
+        new AbortController(),
+        noFlag,
+        noAdd,
+        noRemove,
+        badFlag,
+      ];
+      rejected.forEach((x) => {
         assert.throws(() => requireAbortSignal(x, "Signal"), /Signal must be an abort signal\./);
       });
-      assert.expect(6);
+      assert.expect(rejected.length);
     });
 
     QUnit.test("hasAbortAccessors detects the accessor style only", function (assert) {
