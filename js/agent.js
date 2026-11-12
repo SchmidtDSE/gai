@@ -412,9 +412,9 @@ class Agent {
 
     const parsedResult = tryParseJson(getStringOrDefault(raw, "{}", false));
     const parsed = {value: parsedResult.getValue(), reason: parsedResult.getErrorMessage()};
-    const getIsObject = () => {
-      return isObject(parsed.value) && !Array.isArray(parsed.value);
-    };
+    const parsedValueIsObjectAny = isObject(parsed.value);
+    const parsedValueIsArray = Array.isArray(parsed.value);
+    const parsedValueIsObject = parsedValueIsObjectAny && !parsedValueIsArray;
     const getReason = () => {
       if (parsed.reason !== null) {
         return parsed.reason;
@@ -438,7 +438,7 @@ class Agent {
         isError: true,
         arguments: getLoggedArguments(),
       };
-    } else if (parsed.reason !== null || !getIsObject()) {
+    } else if (parsed.reason !== null || !parsedValueIsObject) {
       return {
         result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${getReason()}.`),
         isError: true,
