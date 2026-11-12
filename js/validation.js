@@ -256,6 +256,22 @@ function isObject(value) {
 }
 
 /**
+ * Determine if a value is a string, a number or a boolean.
+ *
+ * @example
+ * isScalar("a");  // true
+ * isScalar(false);  // true
+ * isScalar(null);  // false
+ * isScalar([1]);  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value is a string, number or boolean.
+ */
+function isScalar(value) {
+  return ["string", "number", "boolean"].includes(typeof value);
+}
+
+/**
  * Determine if a value is thenable, meaning an object or function with a then function.
  *
  * @example
@@ -496,6 +512,7 @@ export {
   JsonParseResult,
   TOOL_CHOICES,
   isObject,
+  isScalar,
   isThenable,
   tryParseJson,
   parseJsonOrDefault,

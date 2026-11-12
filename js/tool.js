@@ -1,6 +1,6 @@
 /**
- * Tools which an agent offers to a model, the helpers to build their parameter schemas, the
- * calls a model makes to them and the requests for a user to approve those calls.
+ * Tools which an agent offers to a model, the helpers to build their parameter schemas and the
+ * requests for a user to approve calls to them.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -9,6 +9,7 @@ import {DEFAULT_TIMER, makeAbortError, raceAbort} from "./request.js";
 import {
   getStringOrDefault,
   isObject,
+  isScalar,
   parseJsonOrDefault,
   requireAbortSignal,
   requireArray,
@@ -307,6 +308,13 @@ class Tool {
     const self = this;
     const controller = new AbortController();
     const timerId = self._startTimer(controller);
+
+    /**
+     * Abort the run because the caller's signal aborted.
+     *
+     * @example
+     * parentSignal.addEventListener("abort", onParentAbort, {once: true});
+     */
     const onParentAbort = () => controller.abort(makeAbortError());
     if (parentSignal !== undefined) {
       parentSignal.addEventListener("abort", onParentAbort, {once: true});
@@ -617,64 +625,6 @@ class ToolBuilder {
   }
 }
 
-/**
- * Immutable tool call requested by a model.
- *
- * @example
- * const call = prompt.getToolCalls()[0];
- * call.getName();  // "calculate"
- * JSON.parse(call.getArguments());  // {expression: "5 + 5"}
- */
-class ToolCall {
-  /**
-   * Create a tool call.
-   *
-   * @param {string} id Identifier the tool result must echo.
-   * @param {string} name Name of the requested tool.
-   * @param {string} args Raw JSON text of the arguments as sent by the model.
-   */
-  constructor(id, name, args) {
-    const self = this;
-    /** @private {string} Identifier the tool result must echo. */
-    self._id = id;
-    /** @private {string} Name of the requested tool. */
-    self._name = name;
-    /** @private {string} Raw JSON text of the arguments. */
-    self._arguments = args;
-    Object.freeze(self);
-  }
-
-  /**
-   * Get the identifier of this call.
-   *
-   * @return {string} Call identifier.
-   */
-  getId() {
-    const self = this;
-    return self._id;
-  }
-
-  /**
-   * Get the name of the requested tool.
-   *
-   * @return {string} Tool name, which may be empty if the model omitted it.
-   */
-  getName() {
-    const self = this;
-    return self._name;
-  }
-
-  /**
-   * Get the arguments as raw JSON text.
-   *
-   * @return {string} Raw JSON text, not validated.
-   */
-  getArguments() {
-    const self = this;
-    return self._arguments;
-  }
-}
-
 /** Scalar property types. */
 const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"]);
 
@@ -888,7 +838,7 @@ class ToolPropertyBuilder {
     requireArray(values, "Enum values");
     if (values.length === 0) {
       throw new Error("Enum values must not be empty.");
-    } else if (!values.every((x) => ["string", "number", "boolean"].includes(typeof x))) {
+    } else if (!values.every(isScalar)) {
       throw new Error("Enum values must be strings, numbers or booleans.");
     } else if (new Set(values).size !== values.length) {
       throw new Error("Enum values must not contain duplicates.");
@@ -912,7 +862,7 @@ class ToolPropertyBuilder {
    */
   setDefaultValue(value) {
     const self = this;
-    if (!["string", "number", "boolean"].includes(typeof value)) {
+    if (!isScalar(value)) {
       throw new Error("Default value must be a string, number or boolean.");
     }
     self._defaultValue = value;
@@ -968,48 +918,74 @@ class ToolPropertyBuilder {
    */
   build() {
     const self = this;
-    const type = self._type;
-    const isScalar = PROPERTY_TYPES.includes(type);
-    const values = self._enumValues;
-    const hasItems = self._itemsType !== null || self._itemsParams !== null;
-    const isTyped = (x) => isValueOfType(x, type);
-    const isInEnum = values !== null && values.includes(self._defaultValue);
-
-    /**
-     * Throw the validation error with the reason the property was rejected.
-     *
-     * @param {string} reason Why the property is not valid.
-     */
-    const raiseError = (reason) => {
-      throw new Error(`Property ${self._name} is not valid. ${reason}`);
-    };
-
     if (self._name === null) {
       throw new Error("Name must be set.");
-    } else if (type === null) {
+    } else if (self._type === null) {
       throw new Error("Type must be set.");
     } else if (self._description === null) {
       throw new Error("Description must be set.");
-    } else if (values !== null && !isScalar) {
-      raiseError("Enum values are only allowed for scalar types.");
-    } else if (values !== null && !values.every(isTyped)) {
-      raiseError(`Enum values must all be of type ${type}.`);
-    } else if (self._defaultValue !== null && !isScalar) {
-      raiseError("A default value is only allowed for scalar types.");
-    } else if (self._defaultValue !== null && !isTyped(self._defaultValue)) {
-      raiseError(`Default value must be of type ${type}.`);
-    } else if (values !== null && self._defaultValue !== null && !isInEnum) {
-      raiseError("Default value must be one of the enum values.");
-    } else if (type === "array" && !hasItems) {
-      raiseError("An array needs an items type or items params.");
-    } else if (type !== "array" && hasItems) {
-      raiseError("Items are only allowed for arrays.");
-    } else if (type === "object" && self._objectParams === null) {
-      raiseError("An object needs object params.");
-    } else if (type !== "object" && self._objectParams !== null) {
-      raiseError("Object params are only allowed for objects.");
     }
+    self._validateValues();
+    self._validateShape();
     return new ToolProperty(self);
+  }
+
+  /**
+   * Throw the validation error with the reason the property was rejected.
+   *
+   * @private
+   * @param {string} reason Why the property is not valid.
+   */
+  _raiseError(reason) {
+    const self = this;
+    throw new Error(`Property ${self._name} is not valid. ${reason}`);
+  }
+
+  /**
+   * Check that the enum values and the default value fit the type and each other.
+   *
+   * @private
+   */
+  _validateValues() {
+    const self = this;
+    const type = self._type;
+    const isScalarType = PROPERTY_TYPES.includes(type);
+    const values = self._enumValues;
+    const defaultValue = self._defaultValue;
+
+    if (values !== null && !isScalarType) {
+      self._raiseError("Enum values are only allowed for scalar types.");
+    } else if (values !== null && !values.every((x) => isValueOfType(x, type))) {
+      self._raiseError(`Enum values must all be of type ${type}.`);
+    } else if (defaultValue !== null && !isScalarType) {
+      self._raiseError("A default value is only allowed for scalar types.");
+    } else if (defaultValue !== null && !isValueOfType(defaultValue, type)) {
+      self._raiseError(`Default value must be of type ${type}.`);
+    } else if (values !== null && defaultValue !== null && !values.includes(defaultValue)) {
+      self._raiseError("Default value must be one of the enum values.");
+    }
+  }
+
+  /**
+   * Check that array items and object params are set exactly for arrays and objects.
+   *
+   * @private
+   */
+  _validateShape() {
+    const self = this;
+    const type = self._type;
+    const hasItems = self._itemsType !== null || self._itemsParams !== null;
+    const hasObjectParams = self._objectParams !== null;
+
+    if (type === "array" && !hasItems) {
+      self._raiseError("An array needs an items type or items params.");
+    } else if (type !== "array" && hasItems) {
+      self._raiseError("Items are only allowed for arrays.");
+    } else if (type === "object" && !hasObjectParams) {
+      self._raiseError("An object needs object params.");
+    } else if (type !== "object" && hasObjectParams) {
+      self._raiseError("Object params are only allowed for objects.");
+    }
   }
 }
 
@@ -1240,24 +1216,25 @@ class ToolObjectParamsBuilder {
    */
   _buildPropertySchema(property) {
     const self = this;
+    const enumValues = property.getEnumValues();
+    const defaultValue = property.getDefaultValue();
+    const itemsType = property.getItemsType();
+    const itemsParams = property.getItemsParams();
+    const objectParams = property.getObjectParams();
     const schema = {type: property.getType(), description: property.getDescription()};
-    if (property.getEnumValues() !== null) {
-      schema.enum = property.getEnumValues();
+    if (enumValues !== null) {
+      schema.enum = enumValues;
     }
-    if (property.getDefaultValue() !== null) {
-      schema.default = property.getDefaultValue();
+    if (defaultValue !== null) {
+      schema.default = defaultValue;
     }
-    if (property.getItemsType() !== null) {
-      schema.items = Object.freeze({type: property.getItemsType()});
-    } else if (property.getItemsParams() !== null) {
-      schema.items = property.getItemsParams();
+    if (itemsType !== null) {
+      schema.items = Object.freeze({type: itemsType});
+    } else if (itemsParams !== null) {
+      schema.items = itemsParams;
     }
-    if (property.getObjectParams() !== null) {
-      const nested = property.getObjectParams();
-      schema.properties = nested.properties;
-      if (nested.required !== undefined) {
-        schema.required = nested.required;
-      }
+    if (objectParams !== null) {
+      Object.assign(schema, objectParams, {description: property.getDescription()});
     }
     return Object.freeze(schema);
   }
@@ -1528,7 +1505,6 @@ export {
   CANCELLED_REASON,
   Tool,
   ToolBuilder,
-  ToolCall,
   ToolDecision,
   ToolObjectParamsBuilder,
   ToolProperty,
@@ -1537,5 +1513,4 @@ export {
   ToolRequestState,
   ToolRequestStatus,
   ToolResult,
-  deepFreezeJsonCopy,
 };

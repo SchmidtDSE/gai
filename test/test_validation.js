@@ -13,6 +13,7 @@ import {
   AgentToolChoice,
   TOOL_CHOICES,
   isObject,
+  isScalar,
   isThenable,
   parseJsonOrDefault,
   requireAbortSignal,
@@ -86,6 +87,11 @@ function buildValidationTests() {
       assert.strictEqual(getAsString(5), "");
       assert.strictEqual(getAsString(null), "");
       assert.strictEqual(getAsString(undefined), "");
+    });
+
+    QUnit.test("isScalar accepts strings, numbers and booleans only", function (assert) {
+      ["a", 0, false].forEach((x) => assert.ok(isScalar(x)));
+      [null, undefined, {}, [1], () => 1].forEach((x) => assert.notOk(isScalar(x)));
     });
 
     QUnit.test("isObject accepts non-null objects", function (assert) {
