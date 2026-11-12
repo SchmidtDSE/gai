@@ -362,20 +362,19 @@ class Agent {
   async _executeToolCalls(messages, content, toolCalls) {
     const self = this;
 
-    const getReplayArguments = (call) => {
-      return getJsonTextOrDefault(call.getArguments(), "{}");
-    };
-
     const results = [];
     if (toolCalls.length > 0) {
       messages.push({
         role: "assistant",
         content: getStringOrDefault(content, null, false),
-        tool_calls: toolCalls.map((call) => ({
-          id: call.getId(),
-          type: "function",
-          function: {name: call.getName(), arguments: getReplayArguments(call)},
-        })),
+        tool_calls: toolCalls.map((call) => {
+          const replayArguments = getJsonTextOrDefault(call.getArguments(), "{}");
+          return {
+            id: call.getId(),
+            type: "function",
+            function: {name: call.getName(), arguments: replayArguments},
+          };
+        }),
       });
 
       for (const call of toolCalls) {
