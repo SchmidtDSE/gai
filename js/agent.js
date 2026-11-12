@@ -7,6 +7,7 @@
 import {chatIdCounter} from "./prompt.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
+  getStringOrDefault,
   isObject,
   requireModel,
   requireNonEmptyString,
@@ -368,19 +369,11 @@ class Agent {
       }
     };
 
-    const getAssistantContent = () => {
-      if (content === "") {
-        return null;
-      } else {
-        return content;
-      }
-    };
-
     const results = [];
     if (toolCalls.length > 0) {
       messages.push({
         role: "assistant",
-        content: getAssistantContent(),
+        content: getStringOrDefault(content, null, false),
         tool_calls: toolCalls.map((call) => ({
           id: call.getId(),
           type: "function",
