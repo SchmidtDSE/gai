@@ -181,10 +181,10 @@ placeBuilder.setObjectParams(placeParamsBuilder.build());
 paramsBuilder.addToolProperty(placeBuilder.build());
 ```
 
-Schemas are emitted without `additionalProperties: false` and there is no strict mode, and the agent does not validate arguments against the schema. Convenience functions to build MCP-based tools are described in the MCP section.
+Schemas are emitted without `additionalProperties: false` and there is no strict mode, and the agent does not validate arguments against the schema. Convenience functions to build MCP-based tools (`McpClient.buildTool` and `buildTools`) are described in the MCP section.
 
 ### MCP
-MCP is offered as an add-on to the core-library by re-using `mcp-client.js` from GLEN.
+MCP is offered as an add-on to the core-library, keeping the API of `mcp-client.js` from GLEN (`connect`, `callTool` returning text, `listTools`, `disconnect`) but implemented directly on a transport strategy rather than a vendored SDK, so it can be mocked and has no dependencies. It speaks MCP revision `2025-11-25` (Streamable HTTP with the `initialize` handshake and an optional `Mcp-Session-Id`); the newer stateless revision is not supported yet (GitHub issue #8).
 
 ```javascript
 import {
@@ -233,6 +233,10 @@ queryBuilder.setOnError((err) =>
 
 const queryTool = queryBuilder.build();
 ```
+
+`McpClientBuilder` has `setEndpoint(url)` (required, `http:` or `https:`), `setHeaders(headers)` (plain object of strings, default none; the client sets content type, accept, session and protocol version headers itself), `setTransportStrategy(strategy)` (an object with `sendWithResponse(url, message, method, headers, signal)` resolving to a `TransportResponse` with `getStatus()`, `getHeader(name)` and `getBody()`; the default is `FetchTransportStrategy`, which has both `send` and `sendWithResponse`) and `setRequestTimeout(seconds)` (default 300) with `clearRequestTimeout()`, each with a getter. `McpClient` also has `isConnected()`, `getSessionId()` and `getProtocolVersion()`. `connect()` is idempotent and parallel calls share one handshake; `listTools()` resolves to immutable `McpToolDefinition` objects (`getName()`, `getDescription()`, `getInputSchema()`); `callTool(name, args)` resolves to the text of the result and rejects with `McpError` (`getCode()`, `getData()`) for a JSON-RPC error or a result with `isError: true`. `callTool`, `listTools` and `connect` take an optional `AbortSignal`, a timeout or cancel rejects with `TimeoutError` or `AbortError`, and a server which ends the session (HTTP 404) gets one new handshake and the call repeated once. `disconnect()` ends the session and is safe to call at any time.
+
+Tools can be built from a server without writing them by hand. `client.buildTool(definition)` returns a `Tool` whose name, description and JSON schema come from an `McpToolDefinition` and whose `execute` calls `callTool` (failures reach the model through the default `onError`), and `await client.buildTools(names)` does so for every tool of the server, or only those in the optional `names` array, ready for `agentBuilder.addTool`. A server tool name Gai cannot send (not 1 to 64 letters, digits, underscores or hyphens) makes both throw rather than skip or rename it. The hand-built `queryTool` above remains the way to customize one tool.
 
 ### Notes
 The `set` and `on` methods on the Builders will clear prior values but instances already made with `build` are not impacted.
