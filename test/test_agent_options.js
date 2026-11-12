@@ -5,7 +5,7 @@
  */
 
 import {Agent, AgentBuilder, AgentToolChoice} from "gai";
-import {AgentCallbacks} from "../js/agent_callbacks.js";
+import {AgentCallbacks} from "../js/agent.js";
 import {fireCallback} from "../js/request.js";
 import {AGENT_CALLBACK_NAMES, makeKalkerTool, makeMockModel, tick} from "test_helpers";
 
