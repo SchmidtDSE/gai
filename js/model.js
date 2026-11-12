@@ -399,16 +399,7 @@ class Model {
       throw new Error("Messages must not be empty.");
     }
 
-    const getUserText = () => {
-      const userMessages = messages.filter((x) => x.role === "user");
-      const lastUser = userMessages[userMessages.length - 1];
-      if (lastUser !== undefined && typeof lastUser.content === "string") {
-        return lastUser.content;
-      } else {
-        return "";
-      }
-    };
-    const userText = getUserText();
+    const userText = self._getLastUserText(messages);
 
     const state = new PromptState();
     const prompt = new Prompt(chatIdCounter.getNextChatId(), userText, state);
@@ -419,6 +410,27 @@ class Model {
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
+  }
+
+  /**
+   * Get the content of the last user message, or an empty string if it has no text.
+   *
+   * @private
+   * @example
+   * const text = model._getLastUserText([{role: "user", content: "hi"}]);
+   *
+   * @param {Array<Object>} messages Chat messages in OpenAI format.
+   * @return {string} Text of the last user message or empty string if there is none.
+   */
+  _getLastUserText(messages) {
+    const self = this;
+    const userMessages = messages.filter((x) => x.role === "user");
+    const lastUser = userMessages[userMessages.length - 1];
+    if (lastUser !== undefined && typeof lastUser.content === "string") {
+      return lastUser.content;
+    } else {
+      return "";
+    }
   }
 
   /**
