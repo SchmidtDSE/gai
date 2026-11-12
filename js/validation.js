@@ -153,6 +153,80 @@ function isObject(value) {
 }
 
 /**
+ * Immutable outcome of trying to parse JSON text.
+ *
+ * Tells apart text which is not valid JSON from text which is valid JSON holding null.
+ */
+class JsonParseResult {
+  /**
+   * Create a result.
+   *
+   * @param {boolean} isValid True if the text parsed.
+   * @param {*} value The parsed value or null if the text did not parse.
+   * @param {string|null} errorMessage Why parsing failed or null if it parsed.
+   */
+  constructor(isValid, value, errorMessage) {
+    const self = this;
+    /** @private {boolean} True if the text parsed. */
+    self._isValid = isValid;
+    /** @private {*} The parsed value or null. */
+    self._value = value;
+    /** @private {string|null} Why parsing failed or null. */
+    self._errorMessage = errorMessage;
+    Object.freeze(self);
+  }
+
+  /**
+   * Determine if the text was valid JSON.
+   *
+   * @return {boolean} True if it parsed, even if the value is null.
+   */
+  getIsValid() {
+    const self = this;
+    return self._isValid;
+  }
+
+  /**
+   * Get the parsed value.
+   *
+   * @return {*} The value or null if the text was not valid JSON.
+   */
+  getValue() {
+    const self = this;
+    return self._value;
+  }
+
+  /**
+   * Get why parsing failed.
+   *
+   * @return {string|null} The parser message or null if the text was valid JSON.
+   */
+  getErrorMessage() {
+    const self = this;
+    return self._errorMessage;
+  }
+}
+
+/**
+ * Parse JSON text without throwing.
+ *
+ * @example
+ * const result = tryParseJson("{\"a\": 1}");
+ * result.getIsValid();  // true
+ * result.getValue();  // {a: 1}
+ *
+ * @param {string} text The text to parse.
+ * @return {JsonParseResult} The value if the text parsed or the error message if not.
+ */
+function tryParseJson(text) {
+  try {
+    return new JsonParseResult(true, JSON.parse(text), null);
+  } catch (e) {
+    return new JsonParseResult(false, null, e.message);
+  }
+}
+
+/**
  * Check that a value is a transport strategy.
  *
  * @param {*} strategy The value to check.
@@ -227,7 +301,9 @@ function requireTool(value, name) {
 }
 
 export {
+  JsonParseResult,
   isObject,
+  tryParseJson,
   requireNonEmptyString,
   requireString,
   requireArray,

@@ -6,7 +6,7 @@
 
 import {findReasoningStrategy} from "./reasoning.js";
 import {ToolCall} from "./tool_call.js";
-import {isObject} from "./validation.js";
+import {isObject, tryParseJson} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -287,14 +287,6 @@ function parseToolCalls(message) {
  * @return {ParsedResponse} Content, reasoning and tool calls.
  */
 function parseResponse(body) {
-  const tryParse = () => {
-    try {
-      return JSON.parse(body);
-    } catch (e) {
-      return null;
-    }
-  };
-
   const getHasChoice = (choices) => {
     if (Array.isArray(choices)) {
       return choices[0] !== undefined && choices[0] !== null;
@@ -307,7 +299,7 @@ function parseResponse(body) {
     throw new Error("Malformed response from model: missing choices[0].message.content.");
   };
 
-  const parsed = tryParse();
+  const parsed = tryParseJson(body).getValue();
   if (parsed === null) {
     throw new Error("Malformed response from model: body is not valid JSON.");
   }

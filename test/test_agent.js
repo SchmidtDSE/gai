@@ -5,7 +5,7 @@
  */
 
 import {Agent, AgentBuilder, ToolBuilder, TurnResponseType} from "gai";
-import {AgentLimits} from "../js/agent.js";
+import {AgentLimits, AgentTurnResponse, TurnSettler} from "../js/agent.js";
 import {
   makeBody,
   makeKalkerTool,
@@ -448,6 +448,33 @@ function buildAgentTests() {
       assert.deepEqual(log.map((x) => x.getType()), ["toolCall", "chat"]);
       assert.strictEqual(log[1].getPayload(), "5 + 5 = 10");
       assert.strictEqual(responses, 2);
+    });
+
+    QUnit.test("turn settler runs rounds until resolveState says settled", async function (assert) {
+      const outcome = new AgentTurnResponse(null, "text", Object.freeze([]), null);
+      let executed = 0;
+      const seen = [];
+      const settler = new TurnSettler(
+        async () => {
+          executed += 1;
+          return outcome;
+        },
+        () => {
+          seen.push([settler.getRounds(), settler.getLatestResponse()]);
+          return settler.getRounds() === 3;
+        },
+      );
+
+      assert.strictEqual(settler.getRounds(), 0);
+      assert.strictEqual(settler.getLatestResponse(), null);
+      assert.notOk(settler.getSettled());
+      await settler.settle();
+
+      assert.strictEqual(executed, 3);
+      assert.strictEqual(settler.getRounds(), 3);
+      assert.ok(settler.getSettled());
+      assert.strictEqual(settler.getLatestResponse(), outcome);
+      assert.deepEqual(seen.map((x) => x[0]), [1, 2, 3]);
     });
   });
 }

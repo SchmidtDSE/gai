@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {isObject} from "validation";
+import {isObject, tryParseJson} from "validation";
 
 /**
  * Register the validation tests with QUnit.
@@ -23,6 +23,26 @@ function buildValidationTests() {
       assert.notOk(isObject("text"));
       assert.notOk(isObject(5));
       assert.notOk(isObject(() => {}));
+    });
+
+    QUnit.test("tryParseJson parses valid text", function (assert) {
+      const result = tryParseJson("{\"a\": [1, 2]}");
+      assert.ok(result.getIsValid());
+      assert.deepEqual(result.getValue(), {a: [1, 2]});
+      assert.strictEqual(result.getErrorMessage(), null);
+      assert.ok(Object.isFrozen(result));
+    });
+
+    QUnit.test("tryParseJson tells valid null from invalid text", function (assert) {
+      const valid = tryParseJson("null");
+      assert.ok(valid.getIsValid());
+      assert.strictEqual(valid.getValue(), null);
+
+      const invalid = tryParseJson("{oops");
+      assert.notOk(invalid.getIsValid());
+      assert.strictEqual(invalid.getValue(), null);
+      assert.strictEqual(typeof invalid.getErrorMessage(), "string");
+      assert.notOk(tryParseJson(undefined).getIsValid());
     });
   });
 }

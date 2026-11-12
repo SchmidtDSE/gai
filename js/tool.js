@@ -10,6 +10,7 @@ import {
   requireNonEmptyString,
   requireToolName,
   requireToolParams,
+  tryParseJson,
 } from "./validation.js";
 
 /**
@@ -25,10 +26,19 @@ const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({}
  * @return {*} Deep frozen copy.
  */
 function deepFreezeJsonCopy(value, name) {
-  const tryCopy = () => {
+  const tryStringify = () => {
     try {
-      return JSON.parse(JSON.stringify(value));
+      return JSON.stringify(value);
     } catch (e) {
+      return undefined;
+    }
+  };
+
+  const tryCopy = () => {
+    const result = tryParseJson(tryStringify());
+    if (result.getIsValid()) {
+      return result.getValue();
+    } else {
       return undefined;
     }
   };
