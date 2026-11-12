@@ -21,7 +21,9 @@
         "test_agent": "./test_agent.js",
         "test_turn": "./test_turn.js",
         "test_tool": "./test_tool.js",
-        "test_tool_params": "./test_tool_params.js"
+        "test_tool_params": "./test_tool_params.js",
+        "test_validation": "./test_validation.js",
+        "validation": "../js/validation.js"
       }
     }
   </script>
@@ -36,6 +38,7 @@
     import {buildTurnTests} from "test_turn";
     import {buildToolTests} from "test_tool";
     import {buildToolParamsTests} from "test_tool_params";
+    import {buildValidationTests} from "test_validation";
 
     buildScaffoldTests();
     buildModelTests();
@@ -46,5 +49,6 @@
     buildTurnTests();
     buildToolTests();
     buildToolParamsTests();
+    buildValidationTests();
   </script>
 </body>

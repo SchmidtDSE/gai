@@ -6,13 +6,13 @@
 
 import {chatIdCounter} from "./prompt.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
-import {requireModel, requireNonEmptyString, requireTool} from "./validation.js";
+import {isObject, requireModel, requireNonEmptyString, requireTool} from "./validation.js";
 
 /**
  * Built-in limits of an agent.
  *
- * MAX_ROUNDS is the most model calls one send makes. It is a safety cap until the user-set
- * limit of a later component replaces it.
+ * MAX_ROUNDS is the most model calls one send makes. It is a fixed safety cap which stops a
+ * model that keeps asking for tools.
  */
 const AgentLimits = Object.freeze({MAX_ROUNDS: 25});
 
@@ -24,6 +24,75 @@ const AgentLimits = Object.freeze({MAX_ROUNDS: 25});
  */
 function makeBuiltInError(error) {
   return JSON.stringify({success: false, error: error});
+}
+
+/**
+ * Immutable outcome of one round of a turn: a model call and the tools it asked for.
+ *
+ * On success the error is null. On failure the prompt and content may be null.
+ */
+class AgentTurnResponse {
+  /**
+   * Create a new outcome.
+   *
+   * @param {Prompt|null} prompt Prompt returned by the model or null if sending threw.
+   * @param {string|null} content Complete response text or null on failure.
+   * @param {Array<Object>} toolResults One entry per tool call run with id, name, arguments,
+   *     result and error.
+   * @param {*} error What the call threw or null on success.
+   */
+  constructor(prompt, content, toolResults, error) {
+    const self = this;
+    /** @private {Prompt|null} Prompt returned by the model. */
+    self._prompt = prompt;
+    /** @private {string|null} Complete response text. */
+    self._content = content;
+    /** @private {Array<Object>} Results of the tool calls run, in order. */
+    self._toolResults = toolResults;
+    /** @private {*} What the call threw or null. */
+    self._error = error;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the prompt returned by the model.
+   *
+   * @return {Prompt|null} The prompt or null if sending threw.
+   */
+  getPrompt() {
+    const self = this;
+    return self._prompt;
+  }
+
+  /**
+   * Get the complete response text.
+   *
+   * @return {string|null} The content or null on failure.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get the results of the tool calls run after the model call.
+   *
+   * @return {Array<Object>} Frozen list in call order, empty if no tools were requested.
+   */
+  getToolResults() {
+    const self = this;
+    return self._toolResults;
+  }
+
+  /**
+   * Get what the call threw.
+   *
+   * @return {*} The error or null on success.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
 }
 
 /**
@@ -101,7 +170,8 @@ class Agent {
   /**
    * Run a turn and settle its state.
    *
-   * The conversation is owned by this call alone.
+   * The conversation is owned by this call alone. Each round calls the model once, runs any tools
+   * it asked for and logs the outcome, until the state is settled.
    *
    * @private
    * @param {TurnState} state State to update and settle.
@@ -109,58 +179,103 @@ class Agent {
    */
   async _run(state, message) {
     const self = this;
-
-    const add = (type, payload) => state.addResponse(new TurnResponse(type, payload));
     const messages = [{role: "user", content: message}];
 
+    let rounds = 0;
+    let settled = false;
+    while (!settled) {
+      rounds += 1;
+      const agentTurnResponse = await self._executeTurn(messages);
+      settled = self._resolveState(state, agentTurnResponse, rounds);
+    }
+  }
+
+  /**
+   * Make one model call and run the tools it asks for, capturing the outcome without throwing.
+   *
+   * Extends the conversation with the assistant and tool messages when tools were requested.
+   *
+   * @private
+   * @param {Array<Object>} messages Conversation to send and extend.
+   * @return {AgentTurnResponse} The prompt, content, tool results and error where error is null
+   *     on success.
+   */
+  async _executeTurn(messages) {
+    const self = this;
+
+    let prompt = null;
+    let content = null;
+    let toolResults = [];
+    let error = null;
     try {
-      let finished = false;
-      let rounds = 0;
-      while (!finished && rounds < AgentLimits.MAX_ROUNDS) {
-        rounds += 1;
-        const prompt = self._model._sendConversation(messages, self._toolDefinitions, null);
-        const content = await prompt.getCompleteResponse();
-        const toolCalls = prompt.getToolCalls();
+      prompt = self._model._sendConversation(messages, self._toolDefinitions, null);
+      content = await prompt.getCompleteResponse();
+      const toolCalls = prompt.getToolCalls();
+      toolResults = await self._executeToolCalls(messages, content, toolCalls);
+    } catch (e) {
+      error = e;
+    }
 
-        const reasoning = prompt.getReasoning();
-        if (reasoning !== null) {
-          add(TurnResponseType.REASONING, reasoning);
-        }
+    return new AgentTurnResponse(prompt, content, toolResults, error);
+  }
 
-        if (content !== "" || toolCalls.length === 0) {
-          add(TurnResponseType.CHAT, content);
-        }
+  /**
+   * Record the outcome of one round on a turn state and settle it when the turn is over.
+   *
+   * @private
+   * @param {TurnState} state State to update and settle.
+   * @param {AgentTurnResponse} agentTurnResponse Outcome of the round.
+   * @param {number} rounds Number of rounds made so far including this one.
+   * @return {boolean} True if the state was resolved or rejected and false if another round
+   *     is needed.
+   */
+  _resolveState(state, agentTurnResponse, rounds) {
+    const self = this;
 
-        if (toolCalls.length === 0) {
-          finished = true;
-        } else {
-          await self._runToolCalls(state, messages, content, toolCalls);
-        }
+    const add = (type, payload) => state.addResponse(new TurnResponse(type, payload));
+    const toolResults = agentTurnResponse.getToolResults();
+
+    let settled = true;
+    if (agentTurnResponse.getError() === null) {
+      const reasoning = agentTurnResponse.getPrompt().getReasoning();
+      if (reasoning !== null) {
+        add(TurnResponseType.REASONING, reasoning);
       }
 
-      if (finished) {
+      const content = agentTurnResponse.getContent();
+      if (content !== "" || toolResults.length === 0) {
+        add(TurnResponseType.CHAT, content);
+      }
+
+      toolResults.forEach((x) => add(TurnResponseType.TOOL_CALL, JSON.stringify(x)));
+
+      if (toolResults.length === 0) {
         state.resolve();
-      } else {
+      } else if (rounds >= AgentLimits.MAX_ROUNDS) {
         const limit = AgentLimits.MAX_ROUNDS;
         state.reject(new Error(
           `Agent stopped after ${limit} rounds of tool calls without a final answer.`,
         ));
+      } else {
+        settled = false;
       }
-    } catch (error) {
-      state.reject(error);
+    } else {
+      state.reject(agentTurnResponse.getError());
     }
+
+    return settled;
   }
 
   /**
    * Run the tool calls of one round and add the assistant and tool messages to the conversation.
    *
    * @private
-   * @param {TurnState} state State receiving a toolCall response per call.
    * @param {Array<Object>} messages Conversation to extend.
    * @param {string} content Text the model wrote next to the calls, possibly empty.
    * @param {Array<ToolCall>} toolCalls Calls requested, run in order.
+   * @return {Array<Object>} One entry per call with id, name, arguments, result and error.
    */
-  async _runToolCalls(state, messages, content, toolCalls) {
+  async _executeToolCalls(messages, content, toolCalls) {
     const self = this;
 
     const tryParseText = (text) => {
@@ -188,27 +303,32 @@ class Agent {
       }
     };
 
-    messages.push({
-      role: "assistant",
-      content: getAssistantContent(),
-      tool_calls: toolCalls.map((call) => ({
-        id: call.getId(),
-        type: "function",
-        function: {name: call.getName(), arguments: getReplayArguments(call)},
-      })),
-    });
+    const results = [];
+    if (toolCalls.length > 0) {
+      messages.push({
+        role: "assistant",
+        content: getAssistantContent(),
+        tool_calls: toolCalls.map((call) => ({
+          id: call.getId(),
+          type: "function",
+          function: {name: call.getName(), arguments: getReplayArguments(call)},
+        })),
+      });
 
-    for (const call of toolCalls) {
-      const outcome = await self._executeToolCall(call);
-      messages.push({role: "tool", tool_call_id: call.getId(), content: outcome.result});
-      state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify({
-        id: call.getId(),
-        name: call.getName(),
-        arguments: outcome.arguments,
-        result: outcome.result,
-        error: outcome.isError,
-      })));
+      for (const call of toolCalls) {
+        const outcome = await self._executeToolCall(call);
+        messages.push({role: "tool", tool_call_id: call.getId(), content: outcome.result});
+        results.push(Object.freeze({
+          id: call.getId(),
+          name: call.getName(),
+          arguments: outcome.arguments,
+          result: outcome.result,
+          error: outcome.isError,
+        }));
+      }
     }
+
+    return Object.freeze(results);
   }
 
   /**
@@ -246,8 +366,7 @@ class Agent {
 
     const parsed = tryParse();
     const getIsObject = () => {
-      const isObject = parsed.value !== null && typeof parsed.value === "object";
-      return isObject && !Array.isArray(parsed.value);
+      return isObject(parsed.value) && !Array.isArray(parsed.value);
     };
     const getReason = () => {
       if (parsed.reason !== null) {
@@ -360,9 +479,10 @@ class AgentBuilder {
     const self = this;
     if (self._model === null) {
       throw new Error("Model must be set.");
+    } else {
+      return new Agent(self);
     }
-    return new Agent(self);
   }
 }
 
-export {Agent, AgentBuilder, AgentLimits};
+export {Agent, AgentBuilder, AgentLimits, AgentTurnResponse};

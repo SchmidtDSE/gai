@@ -6,6 +6,7 @@
 
 import {findReasoningStrategy} from "./reasoning.js";
 import {ToolCall} from "./tool_call.js";
+import {isObject} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -263,7 +264,7 @@ function parseToolCalls(message) {
     const getArguments = () => {
       if (typeof fn.arguments === "string") {
         return fn.arguments;
-      } else if (fn.arguments !== null && typeof fn.arguments === "object") {
+      } else if (isObject(fn.arguments)) {
         return JSON.stringify(fn.arguments);
       } else {
         return "";

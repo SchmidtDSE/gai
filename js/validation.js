@@ -141,14 +141,25 @@ function requireStringArray(value, name) {
 }
 
 /**
+ * Determine if a value is a non-null object.
+ *
+ * Arrays and functions are not special-cased beyond typeof semantics: arrays count as objects.
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value is non-null and typeof object.
+ */
+function isObject(value) {
+  return value !== null && typeof value === "object";
+}
+
+/**
  * Check that a value is a transport strategy.
  *
  * @param {*} strategy The value to check.
  */
 function requireStrategy(strategy) {
   const getIsValid = () => {
-    const isObject = strategy !== null && typeof strategy === "object";
-    return isObject && typeof strategy.send === "function";
+    return isObject(strategy) && typeof strategy.send === "function";
   };
   if (!getIsValid()) {
     throw new Error("Transport strategy must be an object with a send function.");
@@ -162,8 +173,7 @@ function requireStrategy(strategy) {
  */
 function requireModel(model) {
   const getIsValid = () => {
-    const isObject = model !== null && typeof model === "object";
-    return isObject && typeof model._sendConversation === "function";
+    return isObject(model) && typeof model._sendConversation === "function";
   };
   if (!getIsValid()) {
     throw new Error("Model must be an object with a _sendConversation function.");
@@ -193,8 +203,7 @@ function requireToolName(value, name) {
  */
 function requireToolParams(value, name) {
   const getIsValid = () => {
-    const isObject = value !== null && typeof value === "object" && !Array.isArray(value);
-    return isObject && value.type === "object";
+    return isObject(value) && !Array.isArray(value) && value.type === "object";
   };
   if (!getIsValid()) {
     throw new Error(`${name} must be an object with type "object".`);
@@ -209,8 +218,7 @@ function requireToolParams(value, name) {
  */
 function requireTool(value, name) {
   const getIsValid = () => {
-    const isObject = value !== null && typeof value === "object";
-    return isObject && typeof value.getDefinition === "function" &&
+    return isObject(value) && typeof value.getDefinition === "function" &&
       typeof value.run === "function";
   };
   if (!getIsValid()) {
@@ -219,6 +227,7 @@ function requireTool(value, name) {
 }
 
 export {
+  isObject,
   requireNonEmptyString,
   requireString,
   requireArray,

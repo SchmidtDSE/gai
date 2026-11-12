@@ -5,6 +5,7 @@
  */
 
 import {
+  isObject,
   requireFunction,
   requireNonEmptyString,
   requireToolName,
@@ -33,7 +34,7 @@ function deepFreezeJsonCopy(value, name) {
   };
 
   const freeze = (x) => {
-    if (x !== null && typeof x === "object") {
+    if (isObject(x)) {
       Object.values(x).forEach(freeze);
       Object.freeze(x);
     }
