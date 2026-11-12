@@ -39,7 +39,10 @@ function makeHttpError(status) {
  */
 function makeMock(handlers) {
   const calls = [];
-  const list = typeof handlers === "string" ? [async () => handlers] : handlers;
+  let list = handlers;
+  if (typeof handlers === "string") {
+    list = [async () => handlers];
+  }
   return {
     calls: calls,
     send: (url, message, method, headers, signal) => {
@@ -70,13 +73,20 @@ function makeMockModel(replies) {
       calls.push(message);
       const reply = replies[Math.min(calls.length - 1, replies.length - 1)];
       const failed = reply instanceof Error;
+      const getReasoning = () => {
+        if (failed || !reply.reasoning) {
+          return null;
+        } else {
+          return reply.reasoning;
+        }
+      };
       const promise = failed ? Promise.reject(reply) : Promise.resolve(reply.content);
       promise.catch(() => {});
       return {
         getChatId: () => calls.length,
         getUserMessage: () => message,
         getCompleteResponse: () => promise,
-        getReasoning: () => (failed || !reply.reasoning) ? null : reply.reasoning,
+        getReasoning: getReasoning,
         getError: () => failed ? reply : null,
         getRetryCount: () => 0,
         isCancelled: () => false,
@@ -132,12 +142,13 @@ function makeModel(transport, configure) {
  * @return {Promise<Error|null>} The error or null if it resolved.
  */
 async function getRejection(promise) {
+  let rejection = null;
   try {
     await promise;
-    return null;
   } catch (e) {
-    return e;
+    rejection = e;
   }
+  return rejection;
 }
 
 /**

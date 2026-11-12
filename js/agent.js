@@ -15,13 +15,16 @@ import {requireModel, requireNonEmptyString} from "./validation.js";
  */
 class Agent {
   /**
-   * Create an agent from settings. Use AgentBuilder instead of calling this directly.
+   * Create an agent from a builder. Use AgentBuilder.build instead of calling this directly.
    *
-   * @param {Object} settings Settings with a model.
+   * Values are copied off the builder so later builder changes do not affect this agent.
+   *
+   * @param {AgentBuilder} builder Builder with a model set.
    */
-  constructor(settings) {
+  constructor(builder) {
     const self = this;
-    self._settings = Object.freeze({...settings});
+    /** @private {Model} Model this agent sends to. */
+    self._model = builder.getModel();
     Object.freeze(self);
   }
 
@@ -32,7 +35,7 @@ class Agent {
    */
   getModel() {
     const self = this;
-    return self._settings.model;
+    return self._model;
   }
 
   /**
@@ -73,21 +76,25 @@ class Agent {
 
     let prompt = null;
     let content = null;
+    let error = null;
     try {
       // Component 5 replaces this single model call with the tool loop.
-      prompt = self._settings.model.sendMessage(message);
+      prompt = self._model.sendMessage(message);
       content = await prompt.getCompleteResponse();
-    } catch (error) {
-      state.reject(error);
-      return;
+    } catch (e) {
+      error = e;
     }
 
-    const reasoning = prompt.getReasoning();
-    if (reasoning !== null) {
-      add(TurnResponseType.REASONING, reasoning);
+    if (error === null) {
+      const reasoning = prompt.getReasoning();
+      if (reasoning !== null) {
+        add(TurnResponseType.REASONING, reasoning);
+      }
+      add(TurnResponseType.CHAT, content);
+      state.resolve();
+    } else {
+      state.reject(error);
     }
-    add(TurnResponseType.CHAT, content);
-    state.resolve();
   }
 }
 
@@ -105,7 +112,18 @@ class AgentBuilder {
    */
   constructor() {
     const self = this;
-    self._settings = {model: null};
+    /** @private {Model|null} Model the agent sends to or null if unset. */
+    self._model = null;
+  }
+
+  /**
+   * Get the model the agent will send to.
+   *
+   * @return {Model|null} The model or null if not set.
+   */
+  getModel() {
+    const self = this;
+    return self._model;
   }
 
   /**
@@ -116,7 +134,7 @@ class AgentBuilder {
   setModel(model) {
     const self = this;
     requireModel(model);
-    self._settings.model = model;
+    self._model = model;
   }
 
   /**
@@ -126,10 +144,10 @@ class AgentBuilder {
    */
   build() {
     const self = this;
-    if (self._settings.model === null) {
+    if (self._model === null) {
       throw new Error("Model must be set.");
     }
-    return new Agent(self._settings);
+    return new Agent(self);
   }
 }
 

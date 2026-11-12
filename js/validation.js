@@ -134,7 +134,11 @@ function requireStringArray(value, name) {
  * @param {*} strategy The value to check.
  */
 function requireStrategy(strategy) {
-  if (strategy === null || typeof strategy !== "object" || typeof strategy.send !== "function") {
+  const getIsValid = () => {
+    const isObject = strategy !== null && typeof strategy === "object";
+    return isObject && typeof strategy.send === "function";
+  };
+  if (!getIsValid()) {
     throw new Error("Transport strategy must be an object with a send function.");
   }
 }
@@ -145,7 +149,11 @@ function requireStrategy(strategy) {
  * @param {*} model The value to check.
  */
 function requireModel(model) {
-  if (model === null || typeof model !== "object" || typeof model.sendMessage !== "function") {
+  const getIsValid = () => {
+    const isObject = model !== null && typeof model === "object";
+    return isObject && typeof model.sendMessage === "function";
+  };
+  if (!getIsValid()) {
     throw new Error("Model must be an object with a sendMessage function.");
   }
 }

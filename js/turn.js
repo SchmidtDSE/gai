@@ -28,7 +28,9 @@ class TurnResponse {
    */
   constructor(type, payload) {
     const self = this;
+    /** @private {string} One of the TurnResponseType values. */
     self._type = type;
+    /** @private {string} Text of the response. */
     self._payload = payload;
     Object.freeze(self);
   }
@@ -65,8 +67,15 @@ class TurnState {
    */
   constructor() {
     const self = this;
+    /** @private {Array<TurnResponse>} Responses collected so far. */
     self._responses = [];
+    /** @private {boolean} Whether the turn has resolved or rejected. */
     self._settled = false;
+    /** @private {function(Array<TurnResponse>): void} Resolves the complete log. */
+    self._resolve = null;
+    /** @private {function(Error): void} Rejects the complete log. */
+    self._reject = null;
+    /** @private {Promise<Array<TurnResponse>>} Settles with the turn. */
     self._promise = new Promise((resolve, reject) => {
       self._resolve = resolve;
       self._reject = reject;
@@ -144,8 +153,11 @@ class Turn {
    */
   constructor(chatId, userMessage, state) {
     const self = this;
+    /** @private {number} Integer identifying this turn. */
     self._chatId = chatId;
+    /** @private {string} Message sent by the user. */
     self._userMessage = userMessage;
+    /** @private {TurnState} Shared internal state. */
     self._state = state;
 
     self._handleUnobservedTurn();
