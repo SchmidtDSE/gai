@@ -5,6 +5,7 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
+import {ToolCall} from "./tool_call.js";
 
 /**
  * Version sent in the X-Client header.
@@ -51,29 +52,47 @@ function isClientHeaderHost(url, suffixes) {
 }
 
 /**
- * Build the JSON request body for a message.
+ * Build the JSON request body for a conversation.
+ *
+ * Prompt caching marks only the first user message so the cached prefix stays stable.
+ *
+ * @example
+ * buildRequestBody(model, [{role: "user", content: "hi"}], [], null);
  *
  * @param {Model} model Model whose values are read through its getters.
- * @param {string} message The user message.
+ * @param {Array<Object>} messages Chat messages in OpenAI format.
+ * @param {Array<Object>} tools OpenAI tool definitions, omitted from the body if empty.
+ * @param {string|null} toolChoice Tool choice, omitted from the body if null.
  * @return {string} JSON string to send.
  */
-function buildRequestBody(model, message) {
-  const getContent = () => {
-    if (!model.getPromptCache()) {
+function buildRequestBody(model, messages, tools, toolChoice) {
+  const firstUserIndex = messages.findIndex((x) => x.role === "user");
+
+  const getMessage = (message, index) => {
+    const isCached = model.getPromptCache() && index === firstUserIndex;
+    if (isCached && typeof message.content === "string") {
+      const part = {type: "text", text: message.content, cache_control: {type: "ephemeral"}};
+      return {...message, content: [part]};
+    } else {
       return message;
     }
-    return [{type: "text", text: message, cache_control: {type: "ephemeral"}}];
   };
 
   let body = {
     model: model.getModelName(),
-    messages: [{role: "user", content: getContent()}],
+    messages: messages.map(getMessage),
     temperature: model.getTemperature(),
     top_p: model.getTopP(),
     session_id: String(model.getSessionId()),
     user: String(model.getSessionId()),
   };
 
+  if (tools.length > 0) {
+    body.tools = tools;
+  }
+  if (toolChoice !== null) {
+    body.tool_choice = toolChoice;
+  }
   if (model.getSeed() !== null) {
     body.seed = model.getSeed();
   }
@@ -106,12 +125,13 @@ function buildRequestHeaders(model, url) {
 }
 
 /**
- * Immutable content and reasoning extracted from a model response.
+ * Immutable content, reasoning and tool calls extracted from a model response.
  *
  * @example
  * const parsed = parseResponse(body);
  * parsed.getContent();
  * parsed.getReasoning();
+ * parsed.getToolCalls();
  */
 class ParsedResponse {
   /**
@@ -119,13 +139,16 @@ class ParsedResponse {
    *
    * @param {string} content Response text without think blocks.
    * @param {string|null} reasoning Reasoning text or null if there was none.
+   * @param {Array<ToolCall>} toolCalls Tool calls requested by the model, possibly empty.
    */
-  constructor(content, reasoning) {
+  constructor(content, reasoning, toolCalls) {
     const self = this;
     /** @private {string} Response text without think blocks. */
     self._content = content;
     /** @private {string|null} Reasoning text or null if there was none. */
     self._reasoning = reasoning;
+    /** @private {Array<ToolCall>} Tool calls requested by the model. */
+    self._toolCalls = Object.freeze(toolCalls.slice());
     Object.freeze(self);
   }
 
@@ -147,6 +170,16 @@ class ParsedResponse {
   getReasoning() {
     const self = this;
     return self._reasoning;
+  }
+
+  /**
+   * Get the tool calls the model requested.
+   *
+   * @return {Array<ToolCall>} Frozen list, empty if none.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls;
   }
 }
 
@@ -193,14 +226,64 @@ function getStructuredReasoning(message) {
 }
 
 /**
+ * Read the tool calls from the message of a response.
+ *
+ * A missing id becomes call_<index>, a missing name becomes an empty string, object arguments
+ * are written out as JSON and missing arguments become an empty string.
+ *
+ * @param {Object|undefined} message The first choice's message.
+ * @return {Array<ToolCall>} Tool calls, empty if there are none.
+ */
+function parseToolCalls(message) {
+  const getList = () => {
+    if (message && Array.isArray(message.tool_calls)) {
+      return message.tool_calls;
+    } else {
+      return [];
+    }
+  };
+
+  const getCall = (entry, index) => {
+    const safeEntry = entry || {};
+    const fn = safeEntry.function || {};
+    const getId = () => {
+      if (typeof safeEntry.id === "string" && safeEntry.id !== "") {
+        return safeEntry.id;
+      } else {
+        return "call_" + index;
+      }
+    };
+    const getName = () => {
+      if (typeof fn.name === "string") {
+        return fn.name;
+      } else {
+        return "";
+      }
+    };
+    const getArguments = () => {
+      if (typeof fn.arguments === "string") {
+        return fn.arguments;
+      } else if (fn.arguments !== null && typeof fn.arguments === "object") {
+        return JSON.stringify(fn.arguments);
+      } else {
+        return "";
+      }
+    };
+    return new ToolCall(getId(), getName(), getArguments());
+  };
+
+  return getList().map(getCall);
+}
+
+/**
  * Extract the response text and reasoning from a raw chat completions response body.
  *
  * Reasoning comes from message.reasoning, message.reasoning_content, message.reasoning_details
- * and any think blocks in the content, which are removed from the returned content. Tool calls
- * are ignored.
+ * and any think blocks in the content, which are removed from the returned content. Content may
+ * be null only if the model requested tools, in which case it is returned as an empty string.
  *
  * @param {string} body Raw JSON response body.
- * @return {ParsedResponse} Content and reasoning.
+ * @return {ParsedResponse} Content, reasoning and tool calls.
  */
 function parseResponse(body) {
   const tryParse = () => {
@@ -234,17 +317,26 @@ function parseResponse(body) {
   }
 
   const message = choices[0].message;
+  const toolCalls = parseToolCalls(message);
   const rawContent = message ? message.content : null;
-  if (typeof rawContent !== "string") {
+  const hasContent = typeof rawContent === "string";
+  if (!hasContent && toolCalls.length === 0) {
     reportMissingMessage();
   }
 
-  const extracted = extractThinkBlocks(rawContent);
+  const getText = () => {
+    if (hasContent) {
+      return rawContent;
+    } else {
+      return "";
+    }
+  };
+  const extracted = extractThinkBlocks(getText());
   const structured = getStructuredReasoning(message);
   const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
 
-  return new ParsedResponse(extracted.content, reasoning);
+  return new ParsedResponse(extracted.content, reasoning, toolCalls);
 }
 
 /**

@@ -5,6 +5,7 @@
  */
 
 import {ModelBuilder, FetchTransportStrategy} from "gai";
+import {makeToolCallBody} from "test_helpers";
 
 /** Content returned by the mocked model. */
 const CANNED_CONTENT = "5 + 5 = 10";
@@ -211,6 +212,47 @@ function buildModelTests() {
       } finally {
         globalThis.fetch = original;
       }
+    });
+
+    QUnit.test("sendMessage prompt has no tool calls", async function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(makeMock(makeBody(CANNED_CONTENT)));
+      const prompt = builder.build().sendMessage("hi");
+      assert.deepEqual(prompt.getToolCalls(), []);
+      await prompt.getCompleteResponse();
+      assert.deepEqual(prompt.getToolCalls(), []);
+    });
+
+    QUnit.test("_sendConversation returns tool calls and sends tools", async function (assert) {
+      const mock = makeMock(makeToolCallBody([{id: "c1", name: "t", arguments: {a: 1}}]));
+      const builder = new ModelBuilder();
+      builder.setTransportStrategy(mock);
+      const tools = [{type: "function", function: {name: "t"}}];
+      const messages = [
+        {role: "user", content: "first"},
+        {role: "assistant", content: "ok"},
+        {role: "user", content: "last"},
+      ];
+      const prompt = builder.build()._sendConversation(messages, tools, null);
+      assert.deepEqual(prompt.getToolCalls(), []);
+      assert.strictEqual(await prompt.getCompleteResponse(), "");
+
+      const calls = prompt.getToolCalls();
+      assert.ok(Object.isFrozen(calls));
+      assert.deepEqual(calls.map((x) => x.getName()), ["t"]);
+      assert.strictEqual(prompt.getUserMessage(), "last");
+
+      const body = JSON.parse(mock.calls[0].message);
+      assert.deepEqual(body.messages, messages);
+      assert.deepEqual(body.tools, tools);
+      assert.notOk("tool_choice" in body);
+    });
+
+    QUnit.test("_sendConversation validates its input", function (assert) {
+      const model = new ModelBuilder().build();
+      assert.throws(() => model._sendConversation([], [], null), /Messages/);
+      assert.throws(() => model._sendConversation("x", [], null), /Messages/);
+      assert.throws(() => model._sendConversation([{role: "user", content: "x"}], null, null));
     });
   });
 }

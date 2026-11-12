@@ -1,5 +1,5 @@
 /**
- * Low level model access which does not interpret tool calls.
+ * Low level model access which does not run tool calls.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -17,6 +17,7 @@ import {
   raceAbort,
 } from "./request.js";
 import {
+  requireArray,
   requireBoolean,
   requireFiniteInRange,
   requireFunction,
@@ -375,12 +376,46 @@ class Model {
   sendMessage(message) {
     const self = this;
     requireNonEmptyString(message, "Message");
+    return self._sendConversation([{role: "user", content: message}], [], null);
+  }
+
+  /**
+   * Send a whole conversation, optionally with tools. Package-internal, used by Agent.
+   *
+   * @private
+   * @example
+   * const prompt = model._sendConversation([{role: "user", content: "hi"}], [], null);
+   *
+   * @param {Array<Object>} messages Non-empty chat messages in OpenAI format.
+   * @param {Array<Object>} tools OpenAI tool definitions, possibly empty.
+   * @param {string|null} toolChoice Tool choice or null to leave it to the provider.
+   * @return {Prompt} Prompt whose getToolCalls lists any requested tools once resolved.
+   */
+  _sendConversation(messages, tools, toolChoice) {
+    const self = this;
+    requireArray(messages, "Messages");
+    requireArray(tools, "Tools");
+    if (messages.length === 0) {
+      throw new Error("Messages must not be empty.");
+    }
+
+    const getUserText = () => {
+      const userMessages = messages.filter((x) => x.role === "user");
+      const lastUser = userMessages[userMessages.length - 1];
+      if (lastUser !== undefined && typeof lastUser.content === "string") {
+        return lastUser.content;
+      } else {
+        return "";
+      }
+    };
+    const userText = getUserText();
 
     const state = new PromptState();
-    const prompt = new Prompt(chatIdCounter.getNextChatId(), message, state);
+    const prompt = new Prompt(chatIdCounter.getNextChatId(), userText, state);
+    const body = buildRequestBody(self, messages, tools, toolChoice);
 
     Promise.resolve()
-      .then(() => self._run(state, prompt, message))
+      .then(() => self._run(state, prompt, body))
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
@@ -392,12 +427,11 @@ class Model {
    * @private
    * @param {PromptState} state State to update and settle.
    * @param {Prompt} prompt Prompt passed to callbacks.
-   * @param {string} message The user message.
+   * @param {string} body JSON request body.
    */
-  async _run(state, prompt, message) {
+  async _run(state, prompt, body) {
     const self = this;
     const url = getCompletionsUrl(self._endpoint);
-    const body = buildRequestBody(self, message);
     const headers = buildRequestHeaders(self, url);
 
     const attempt = async () => {
@@ -442,6 +476,7 @@ class Model {
       const parsed = outcome.result;
       state.setError(null);
       state.setReasoning(parsed.getReasoning());
+      state.setToolCalls(parsed.getToolCalls());
       if (parsed.getReasoning() !== null) {
         self._fire(self._onReasoning, prompt);
       }

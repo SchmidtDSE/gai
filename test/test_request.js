@@ -19,7 +19,7 @@ import {
   VllmReasoningStrategy,
   findReasoningStrategy,
 } from "../js/reasoning.js";
-import {makeBody, makeMock, makeModel} from "./test_helpers.js";
+import {makeBody, makeMock, makeModel, makeToolCallBody} from "./test_helpers.js";
 
 /**
  * Send one message with a configured builder and return the parsed request.
@@ -158,7 +158,42 @@ function buildRequestTests() {
       const model = builder.build();
       const headers = buildRequestHeaders(model, "https://example.com");
       assert.deepEqual(headers, {"Content-Type": "application/json"});
-      assert.ok(buildRequestBody(model, "x").length > 0);
+      assert.ok(buildRequestBody(model, [{role: "user", content: "x"}], [], null).length > 0);
+    });
+  });
+
+  QUnit.module("Request tools", function () {
+    const messages = [{role: "user", content: "hi"}];
+    const tools = [{type: "function", function: {name: "t"}}];
+
+    QUnit.test("tools and tool_choice are omitted when not given", function (assert) {
+      const body = JSON.parse(buildRequestBody(makeModel(makeMock("x")), messages, [], null));
+      assert.notOk("tools" in body);
+      assert.notOk("tool_choice" in body);
+      assert.deepEqual(body.messages, messages);
+    });
+
+    QUnit.test("tools and tool_choice are sent when given", function (assert) {
+      const model = makeModel(makeMock("x"));
+      const body = JSON.parse(buildRequestBody(model, messages, tools, "auto"));
+      assert.deepEqual(body.tools, tools);
+      assert.strictEqual(body.tool_choice, "auto");
+    });
+
+    QUnit.test("messages are passed through and cache marks the first user message", function (
+      assert,
+    ) {
+      const model = makeModel(makeMock("x"), (b) => b.setPromptCache(true));
+      const conversation = [
+        {role: "user", content: "hi"},
+        {role: "assistant", content: null, tool_calls: []},
+        {role: "tool", tool_call_id: "c", content: "r"},
+      ];
+      const body = JSON.parse(buildRequestBody(model, conversation, [], null));
+      assert.deepEqual(body.messages[0].content, [
+        {type: "text", text: "hi", cache_control: {type: "ephemeral"}},
+      ]);
+      assert.deepEqual(body.messages.slice(1), conversation.slice(1));
     });
   });
 
@@ -201,12 +236,12 @@ function buildRequestTests() {
 
   QUnit.module("Response parsing", function () {
     QUnit.test("no reasoning", function (assert) {
-      assert.deepEqual(parseResponse(makeBody("hi")), new ParsedResponse("hi", null));
+      assert.deepEqual(parseResponse(makeBody("hi")), new ParsedResponse("hi", null, []));
     });
 
     QUnit.test("reasoning field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "because"}));
-      assert.deepEqual(parsed, new ParsedResponse("hi", "because"));
+      assert.deepEqual(parsed, new ParsedResponse("hi", "because", []));
     });
 
     QUnit.test("reasoning_content field", function (assert) {
@@ -222,17 +257,19 @@ function buildRequestTests() {
 
     QUnit.test("think blocks are stripped", function (assert) {
       const parsed = parseResponse(makeBody("<think>plan\nit</think>\n\nAnswer"));
-      assert.deepEqual(parsed, new ParsedResponse("Answer", "plan\nit"));
+      assert.deepEqual(parsed, new ParsedResponse("Answer", "plan\nit", []));
     });
 
     QUnit.test("structured and think reasoning are joined", function (assert) {
       const parsed = parseResponse(makeBody("<think>b</think>Ans", {reasoning: "a"}));
-      assert.deepEqual(parsed, new ParsedResponse("Ans", "a\n\nb"));
+      assert.deepEqual(parsed, new ParsedResponse("Ans", "a\n\nb", []));
     });
 
-    QUnit.test("tool calls are ignored", function (assert) {
+    QUnit.test("sparse tool calls are kept without failing the response", function (assert) {
       const parsed = parseResponse(makeBody("hi", {tool_calls: [{id: "1"}]}));
-      assert.deepEqual(parsed, new ParsedResponse("hi", null));
+      assert.strictEqual(parsed.getContent(), "hi");
+      assert.strictEqual(parsed.getToolCalls()[0].getId(), "1");
+      assert.strictEqual(parsed.getToolCalls()[0].getName(), "");
     });
 
     QUnit.test("GAI_VERSION matches package.json", async function (assert) {
@@ -252,6 +289,58 @@ function buildRequestTests() {
       assert.true(isTransientError(Object.assign(new Error("t"), {timedOut: true})));
       assert.false(isTransientError(new Error("Malformed")));
       assert.false(isTransientError(Object.assign(new Error("c"), {name: "AbortError"})));
+    });
+  });
+
+  QUnit.module("Response tool calls", function () {
+    QUnit.test("null content with tool calls", function (assert) {
+      const body = makeToolCallBody([{id: "c1", name: "t", arguments: {a: 1}}]);
+      const parsed = parseResponse(body);
+      assert.strictEqual(parsed.getContent(), "");
+      const calls = parsed.getToolCalls();
+      assert.ok(Object.isFrozen(calls));
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0].getId(), "c1");
+      assert.strictEqual(calls[0].getName(), "t");
+      assert.strictEqual(calls[0].getArguments(), "{\"a\":1}");
+      assert.ok(Object.isFrozen(calls[0]));
+    });
+
+    QUnit.test("text next to tool calls is kept", function (assert) {
+      const body = makeToolCallBody([{id: "c1", name: "t", arguments: "{}"}], "Checking.");
+      assert.strictEqual(parseResponse(body).getContent(), "Checking.");
+    });
+
+    QUnit.test("object arguments are written as JSON", function (assert) {
+      const body = JSON.stringify({choices: [{message: {content: null, tool_calls: [
+        {id: "c", function: {name: "t", arguments: {x: 1}}},
+      ]}}]});
+      assert.strictEqual(parseResponse(body).getToolCalls()[0].getArguments(), "{\"x\":1}");
+    });
+
+    QUnit.test("missing id, name and arguments get defaults", function (assert) {
+      const body = JSON.stringify({choices: [{message: {content: null, tool_calls: [
+        {function: {name: "a", arguments: "{}"}},
+        {id: "keep", function: {}},
+        null,
+      ]}}]});
+      const calls = parseResponse(body).getToolCalls();
+      assert.deepEqual(calls.map((x) => x.getId()), ["call_0", "keep", "call_2"]);
+      assert.deepEqual(calls.map((x) => x.getName()), ["a", "", ""]);
+      assert.deepEqual(calls.map((x) => x.getArguments()), ["{}", "", ""]);
+    });
+
+    QUnit.test("no tool calls gives a frozen empty list", function (assert) {
+      const calls = parseResponse(makeBody("hi")).getToolCalls();
+      assert.deepEqual(calls, []);
+      assert.ok(Object.isFrozen(calls));
+    });
+
+    QUnit.test("null content without tool calls still throws", function (assert) {
+      const none = JSON.stringify({choices: [{message: {content: null}}]});
+      assert.throws(() => parseResponse(none), /Malformed response/);
+      const empty = JSON.stringify({choices: [{message: {content: null, tool_calls: []}}]});
+      assert.throws(() => parseResponse(empty), /Malformed response/);
     });
   });
 }

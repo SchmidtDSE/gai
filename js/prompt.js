@@ -46,6 +46,7 @@ class PromptState {
     self._reasoning = null;
     self._error = null;
     self._retryCount = 0;
+    self._toolCalls = Object.freeze([]);
     self._cancelled = false;
     self._settled = false;
     self._controller = null;
@@ -186,6 +187,26 @@ class PromptState {
   }
 
   /**
+   * Get the tool calls the model requested.
+   *
+   * @return {Array<ToolCall>} Frozen list, empty until the response arrives.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls;
+  }
+
+  /**
+   * Set the tool calls the model requested. Call before resolving.
+   *
+   * @param {Array<ToolCall>} toolCalls Tool calls, possibly empty.
+   */
+  setToolCalls(toolCalls) {
+    const self = this;
+    self._toolCalls = Object.freeze(toolCalls.slice());
+  }
+
+  /**
    * Record that a retry is starting.
    */
   incrementRetryCount() {
@@ -241,7 +262,7 @@ class Prompt {
   }
 
   /**
-   * Get the message the user sent.
+   * Get the message the user sent (the last user message if the prompt is a conversation).
    *
    * @return {string} User message.
    */
@@ -308,6 +329,16 @@ class Prompt {
   getRetryCount() {
     const self = this;
     return self._state.getRetryCount();
+  }
+
+  /**
+   * Get the tool calls the model requested. Only an Agent sends tools so this is otherwise empty.
+   *
+   * @return {Array<ToolCall>} Frozen list, empty until the response arrives or if none.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._state.getToolCalls();
   }
 }
 

@@ -29,6 +29,18 @@ function requireString(value, name) {
 }
 
 /**
+ * Check that a value is an array.
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireArray(value, name) {
+  if (!Array.isArray(value)) {
+    throw new Error(`${name} must be an array.`);
+  }
+}
+
+/**
  * Check that a value is a boolean.
  *
  * @param {*} value The value to check.
@@ -144,23 +156,72 @@ function requireStrategy(strategy) {
 }
 
 /**
- * Check that a value is a model, meaning an object with a sendMessage function.
+ * Check that a value is a model, meaning an object with a _sendConversation function.
  *
  * @param {*} model The value to check.
  */
 function requireModel(model) {
   const getIsValid = () => {
     const isObject = model !== null && typeof model === "object";
-    return isObject && typeof model.sendMessage === "function";
+    return isObject && typeof model._sendConversation === "function";
   };
   if (!getIsValid()) {
-    throw new Error("Model must be an object with a sendMessage function.");
+    throw new Error("Model must be an object with a _sendConversation function.");
+  }
+}
+
+/** Pattern for tool names allowed by the OpenAI function name rule. */
+const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Check that a value is a valid tool name: 1 to 64 letters, digits, underscores or hyphens.
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireToolName(value, name) {
+  if (typeof value !== "string" || !TOOL_NAME_PATTERN.test(value)) {
+    throw new Error(`${name} must be 1 to 64 letters, digits, underscores or hyphens.`);
+  }
+}
+
+/**
+ * Check that a value is a JSON schema object for tool parameters.
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireToolParams(value, name) {
+  const getIsValid = () => {
+    const isObject = value !== null && typeof value === "object" && !Array.isArray(value);
+    return isObject && value.type === "object";
+  };
+  if (!getIsValid()) {
+    throw new Error(`${name} must be an object with type "object".`);
+  }
+}
+
+/**
+ * Check that a value is a tool, meaning an object with getDefinition and run functions.
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireTool(value, name) {
+  const getIsValid = () => {
+    const isObject = value !== null && typeof value === "object";
+    return isObject && typeof value.getDefinition === "function" &&
+      typeof value.run === "function";
+  };
+  if (!getIsValid()) {
+    throw new Error(`${name} must be a Tool.`);
   }
 }
 
 export {
   requireNonEmptyString,
   requireString,
+  requireArray,
   requireBoolean,
   requireInteger,
   requirePositiveInteger,
@@ -170,4 +231,7 @@ export {
   requireStringArray,
   requireStrategy,
   requireModel,
+  requireToolName,
+  requireToolParams,
+  requireTool,
 };
