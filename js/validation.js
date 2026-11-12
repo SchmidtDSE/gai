@@ -292,6 +292,65 @@ function isObject(value) {
 }
 
 /**
+ * Determine if a value is a non-null object which is not an array.
+ *
+ * @example
+ * isPlainObject({a: 1});  // true
+ * isPlainObject([1]);  // false
+ * isPlainObject(null);  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value is an object and not an array.
+ */
+function isPlainObject(value) {
+  if (isObject(value) && !Array.isArray(value)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+/**
+ * Make a deep frozen JSON copy of a value.
+ *
+ * @example
+ * const copy = deepFreezeJsonCopy({a: {b: 1}}, "Value");
+ * Object.isFrozen(copy.a);  // true
+ *
+ * @param {*} value JSON serializable value.
+ * @param {string} name Name of the parameter for the error message.
+ * @return {*} Deep frozen copy.
+ * @throws {Error} If the value is not JSON serializable.
+ */
+function deepFreezeJsonCopy(value, name) {
+  const tryStringify = () => {
+    try {
+      return JSON.stringify(value);
+    } catch (e) {
+      return undefined;
+    }
+  };
+
+  const tryCopy = () => {
+    return parseJsonOrDefault(tryStringify(), undefined);
+  };
+
+  const freeze = (x) => {
+    if (isObject(x)) {
+      Object.values(x).forEach(freeze);
+      Object.freeze(x);
+    }
+    return x;
+  };
+
+  const copy = tryCopy();
+  if (copy === undefined) {
+    throw new Error(`${name} must be JSON serializable.`);
+  }
+  return freeze(copy);
+}
+
+/**
  * Determine if a value is a string, a number or a boolean.
  *
  * @example
@@ -496,20 +555,27 @@ function requireStrategy(strategy) {
  * @param {*} strategy The value to check.
  */
 function requireResponseStrategy(strategy) {
-  const getIsValid = () => {
-    return isObject(strategy) && typeof strategy.sendWithResponse === "function";
-  };
-  if (!getIsValid()) {
+  if (!isObject(strategy) || typeof strategy.sendWithResponse !== "function") {
     throw new Error("Transport strategy must be an object with a sendWithResponse function.");
   }
 }
 
+/** Pattern of a valid HTTP header name (an RFC 9110 token). */
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/** Pattern of the characters which may not appear in a header value (controls other than tab). */
+const HEADER_VALUE_FORBIDDEN_PATTERN = /[\u0000-\u0008\u000A-\u001F\u007F]/;
+
 /**
  * Check that a value is a plain object of HTTP headers with string values.
+ *
+ * Names must be valid header names and values may not hold line breaks or control characters, so
+ * a header cannot be used to smuggle in another one.
  *
  * @example
  * requireHeaders({Authorization: "Bearer abc"}, "Headers");  // Accepted
  * requireHeaders({Authorization: 5}, "Headers");  // Throws
+ * requireHeaders({A: "x\r\nB: y"}, "Headers");  // Throws
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
@@ -530,8 +596,12 @@ function requireHeaders(value, name) {
     raiseError("Was an array.");
   } else {
     Object.entries(value).forEach(([key, x]) => {
-      if (typeof x !== "string") {
+      if (!HEADER_NAME_PATTERN.test(key)) {
+        raiseError(`Name ${JSON.stringify(key)} was not a valid header name.`);
+      } else if (typeof x !== "string") {
         raiseError(`Value of ${key} was not a string.`);
+      } else if (HEADER_VALUE_FORBIDDEN_PATTERN.test(x)) {
+        raiseError(`Value of ${key} had a line break or control character.`);
       }
     });
   }
@@ -682,6 +752,21 @@ function makeAbortError() {
 }
 
 /**
+ * Make an error named TimeoutError, used as the reason an abort signal fires when time runs out.
+ *
+ * @example
+ * makeTimeoutAbortError("Took too long.").name;  // "TimeoutError"
+ *
+ * @param {string} message What timed out.
+ * @return {!Error} Error whose name is TimeoutError.
+ */
+function makeTimeoutAbortError(message) {
+  const error = new Error(message);
+  error.name = "TimeoutError";
+  return error;
+}
+
+/**
  * Race a promise against an abort signal so that strategies ignoring the signal still abort.
  *
  * @param {Promise<*>} promise The promise to wait for.
@@ -705,12 +790,15 @@ export {
   JsonParseResult,
   TOOL_CHOICES,
   hasAbortAccessors,
+  deepFreezeJsonCopy,
   isHttpUrl,
   isObject,
+  isPlainObject,
   isScalar,
   isThenable,
   isValueOfType,
   makeAbortError,
+  makeTimeoutAbortError,
   raceAbort,
   tryParseJson,
   parseJsonOrDefault,

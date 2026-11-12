@@ -7,13 +7,14 @@
 
 import {
   DEFAULT_TIMER,
+  deepFreezeJsonCopy,
   getStringOrDefault,
   hasAbortAccessors,
   isObject,
   isScalar,
   isValueOfType,
   makeAbortError,
-  parseJsonOrDefault,
+  makeTimeoutAbortError,
   raceAbort,
   requireAbortSignal,
   requireArray,
@@ -227,41 +228,6 @@ function toAbortSignalView(signal) {
  * Parameter schema of a tool which takes no arguments.
  */
 const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({})});
-
-/**
- * Make a deep frozen JSON copy of a value.
- *
- * @param {*} value JSON serializable value.
- * @param {string} name Name of the parameter for the error message.
- * @return {*} Deep frozen copy.
- */
-function deepFreezeJsonCopy(value, name) {
-  const tryStringify = () => {
-    try {
-      return JSON.stringify(value);
-    } catch (e) {
-      return undefined;
-    }
-  };
-
-  const tryCopy = () => {
-    return parseJsonOrDefault(tryStringify(), undefined);
-  };
-
-  const freeze = (x) => {
-    if (isObject(x)) {
-      Object.values(x).forEach(freeze);
-      Object.freeze(x);
-    }
-    return x;
-  };
-
-  const copy = tryCopy();
-  if (copy === undefined) {
-    throw new Error(`${name} must be JSON serializable.`);
-  }
-  return freeze(copy);
-}
 
 /**
  * Default onError which reports the error message as JSON.
@@ -583,9 +549,7 @@ class Tool {
   _makeTimeoutError() {
     const self = this;
     const seconds = self._executeTimeout;
-    const error = new Error(`Tool ${self._name} timed out after ${seconds} seconds.`);
-    error.name = "TimeoutError";
-    return error;
+    return makeTimeoutAbortError(`Tool ${self._name} timed out after ${seconds} seconds.`);
   }
 
   /**
@@ -1733,7 +1697,6 @@ class ToolRequestAndCall {
 
 export {
   CANCELLED_REASON,
-  EMPTY_PARAMS,
   NoOpAbortSignal,
   Tool,
   ToolAbortSignal,
@@ -1748,6 +1711,5 @@ export {
   ToolRequestState,
   ToolRequestStatus,
   ToolResult,
-  deepFreezeJsonCopy,
   toAbortSignalView,
 };

@@ -15,7 +15,7 @@ import {
   getIfNoneOrDefault,
   getJsonTextOrDefault,
   getStringOrDefault,
-  isObject,
+  isPlainObject,
   makeAbortError,
   raceAbort,
   requireBoolean,
@@ -1564,7 +1564,7 @@ class Agent {
     const parsedResult = tryParseJson(getStringOrDefault(raw, "{}", false));
     const value = parsedResult.getValue();
     const isParsed = parsedResult.getIsValid();
-    const isPlainObject = isObject(value) && !Array.isArray(value);
+    const isArgsObject = isPlainObject(value);
     const reason = getIfNoneOrDefault(parsedResult.getErrorMessage(), "expected a JSON object");
     const loggedArguments = isParsed ? value : raw;
 
@@ -1574,7 +1574,7 @@ class Agent {
 
     if (tool === null) {
       return new PreparedToolCall(call, null, {}, unknownText, loggedArguments);
-    } else if (!isParsed || !isPlainObject) {
+    } else if (!isParsed || !isArgsObject) {
       return new PreparedToolCall(call, tool, {}, invalidText, loggedArguments);
     } else {
       return new PreparedToolCall(call, tool, value, null, loggedArguments);
