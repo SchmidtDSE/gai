@@ -218,24 +218,32 @@ class Tool {
   async run(args) {
     const self = this;
 
-    const tryOnError = (error) => {
-      try {
-        const text = self._onError(error);
-        if (typeof text === "string") {
-          return text;
-        } else {
-          return defaultOnError(error);
-        }
-      } catch (e) {
-        return defaultOnError(error);
-      }
-    };
-
     const outcome = await self._tryExecute(args);
     if (outcome.error === null) {
       return new ToolResult(outcome.text, false);
     } else {
-      return new ToolResult(tryOnError(self._toError(outcome.error)), true);
+      return new ToolResult(self._tryOnError(self._toError(outcome.error)), true);
+    }
+  }
+
+  /**
+   * Turn an error into text with onError, falling back to the default text if that fails.
+   *
+   * @private
+   * @param {!Error} error The error to describe.
+   * @return {string} Text for the model.
+   */
+  _tryOnError(error) {
+    const self = this;
+    try {
+      const text = self._onError(error);
+      if (typeof text === "string") {
+        return text;
+      } else {
+        return defaultOnError(error);
+      }
+    } catch (e) {
+      return defaultOnError(error);
     }
   }
 
