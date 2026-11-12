@@ -19,6 +19,11 @@
         "test_request": "./test_request.js",
         "test_prompt_lifecycle": "./test_prompt_lifecycle.js",
         "test_agent": "./test_agent.js",
+        "test_agent_options": "./test_agent_options.js",
+        "test_agent_callbacks": "./test_agent_callbacks.js",
+        "test_agent_approval": "./test_agent_approval.js",
+        "test_agent_cancel": "./test_agent_cancel.js",
+        "test_tool_request": "./test_tool_request.js",
         "test_turn": "./test_turn.js",
         "test_tool": "./test_tool.js",
         "test_tool_params": "./test_tool_params.js",
@@ -35,6 +40,11 @@
     import {buildRequestTests} from "test_request";
     import {buildPromptLifecycleTests} from "test_prompt_lifecycle";
     import {buildAgentTests} from "test_agent";
+    import {buildAgentOptionsTests} from "test_agent_options";
+    import {buildAgentCallbackTests} from "test_agent_callbacks";
+    import {buildAgentApprovalTests} from "test_agent_approval";
+    import {buildAgentCancelTests} from "test_agent_cancel";
+    import {buildToolRequestTests} from "test_tool_request";
     import {buildTurnTests} from "test_turn";
     import {buildToolTests} from "test_tool";
     import {buildToolParamsTests} from "test_tool_params";
@@ -46,6 +56,11 @@
     buildRequestTests();
     buildPromptLifecycleTests();
     buildAgentTests();
+    buildAgentOptionsTests();
+    buildAgentCallbackTests();
+    buildAgentApprovalTests();
+    buildAgentCancelTests();
+    buildToolRequestTests();
     buildTurnTests();
     buildToolTests();
     buildToolParamsTests();

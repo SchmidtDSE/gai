@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ModelBuilder, ToolBuilder, ToolCall, ToolObjectParamsBuilder} from "gai";
+import {AgentBuilder, ModelBuilder, ToolBuilder, ToolCall, ToolObjectParamsBuilder} from "gai";
 
 /**
  * Create a canned OpenAI style response body.
@@ -87,9 +87,24 @@ function makeToolCallBody(toolCalls, content, extra) {
 }
 
 /**
+ * Create an error like the one a cancelled request rejects with.
+ *
+ * @return {Error} Error named AbortError.
+ */
+function makeAbortError() {
+  const error = new Error("cancelled");
+  error.name = "AbortError";
+  return error;
+}
+
+/**
  * Create a mock model which consumes replies in order and records what it receives.
  *
- * Not a Model subclass: it only has the surface Agent uses.
+ * Not a Model subclass: it only has the surface Agent uses. A reply may also have
+ * `retries: n` (calls the fourth argument n times before the response settles), `hold: true`
+ * (the response stays pending until the model's `release()` and rejects with an AbortError if the
+ * prompt is cancelled) and `ignoreCancel: true` (a held response which keeps waiting after
+ * cancel).
  *
  * @example
  * const model = makeMockModel([
@@ -98,25 +113,34 @@ function makeToolCallBody(toolCalls, content, extra) {
  * ]);
  *
  * @param {Array<{content: (string|undefined), reasoning: (string|undefined),
- *     toolCalls: (Array<Object>|undefined)}|Error>} replies Replies in order (the last
- *     repeats). An Error makes the response reject. Tool call arguments are an object or a
- *     raw string.
+ *     toolCalls: (Array<Object>|undefined), retries: (number|undefined),
+ *     hold: (boolean|undefined), ignoreCancel: (boolean|undefined)}|Error>} replies Replies in
+ *     order (the last repeats). An Error makes the response reject. Tool call arguments are an
+ *     object or a raw string.
  * @return {Object} Model with sendMessage and _sendConversation, a calls array of the last
- *     user message of each call and a conversations array of {messages, tools, toolChoice}.
+ *     user message of each call, a conversations array of {messages, tools, toolChoice, onRetry},
+ *     a toolChoices array, cancelCount (prompts cancelled) and release().
  */
 function makeMockModel(replies) {
   const calls = [];
   const conversations = [];
+  const toolChoices = [];
+  const releases = [];
 
   const model = {
     calls: calls,
     conversations: conversations,
-    _sendConversation: (messages, tools, toolChoice) => {
+    toolChoices: toolChoices,
+    cancelCount: 0,
+    release: () => releases.splice(0).forEach((x) => x()),
+    _sendConversation: (messages, tools, toolChoice, onRetry) => {
       conversations.push({
         messages: JSON.parse(JSON.stringify(messages)),
         tools: tools,
         toolChoice: toolChoice,
+        onRetry: onRetry,
       });
+      toolChoices.push(toolChoice);
       const users = messages.filter((x) => x.role === "user");
       const message = users[users.length - 1].content;
       calls.push(message);
@@ -142,19 +166,51 @@ function makeMockModel(replies) {
         }
       };
       const getContent = () => reply.content === undefined ? "" : reply.content;
-      const promise = failed ? Promise.reject(reply) : Promise.resolve(getContent());
-      promise.catch(() => {});
-      return {
+
+      let cancelled = false;
+      let retryCount = 0;
+      let abortHeld = null;
+      const prompt = {
         getChatId: () => calls.length,
         getUserMessage: () => message,
         getCompleteResponse: () => promise,
         getReasoning: getReasoning,
         getToolCalls: getToolCalls,
         getError: () => failed ? reply : null,
-        getRetryCount: () => 0,
-        isCancelled: () => false,
-        cancel: () => {},
+        getRetryCount: () => retryCount,
+        isCancelled: () => cancelled,
+        cancel: () => {
+          cancelled = true;
+          model.cancelCount += 1;
+          if (abortHeld !== null && !reply.ignoreCancel) {
+            abortHeld(makeAbortError());
+          }
+        },
       };
+
+      const run = async () => {
+        for (let i = 0; i < (reply.retries || 0); i++) {
+          await Promise.resolve();
+          retryCount += 1;
+          if (onRetry) {
+            onRetry(prompt);
+          }
+        }
+        if (reply.hold) {
+          await new Promise((resolve, reject) => {
+            releases.push(resolve);
+            abortHeld = reject;
+          });
+        }
+        if (failed) {
+          throw reply;
+        } else {
+          return getContent();
+        }
+      };
+      const promise = run();
+      promise.catch(() => {});
+      return prompt;
     },
     sendMessage: (message) => model._sendConversation([{role: "user", content: message}], [], null),
   };
@@ -237,6 +293,120 @@ function makeKalkerTool() {
 }
 
 /**
+ * Make a tool which records its arguments and returns "done".
+ *
+ * @param {string} name Tool name.
+ * @param {Array<Object>} seen Array receiving each call's arguments.
+ * @return {Tool} The tool.
+ */
+function makeRecordingTool(name, seen) {
+  const builder = new ToolBuilder();
+  builder.setName(name);
+  builder.setDescription("Records calls.");
+  builder.setExecute(async (args) => {
+    seen.push(args);
+    return "done";
+  });
+  return builder.build();
+}
+
+/**
+ * Make a reply which asks for tools.
+ *
+ * @example
+ * const reply = makeAsk([["a", {n: 1}], ["b", {n: 2}]]);
+ *
+ * @param {Array<Array>} calls Pairs of tool name and arguments, numbered call_1, call_2 and so on.
+ * @return {Object} Mock model reply with toolCalls.
+ */
+function makeAsk(calls) {
+  return {toolCalls: calls.map((x, index) => ({
+    id: "call_" + (index + 1),
+    name: x[0],
+    arguments: x[1],
+  }))};
+}
+
+/** Names of the agent callbacks, which are also the names of the events recorded. */
+const AGENT_CALLBACK_NAMES = Object.freeze([
+  "ThinkingStart",
+  "ThinkingEnd",
+  "Reasoning",
+  "ToolProposal",
+  "ToolExecuting",
+  "ToolResults",
+  "Response",
+  "Error",
+  "Retry",
+  "Checkpoint",
+]);
+
+/**
+ * Create callbacks which push "name" or "name:toolName" into one shared events array.
+ *
+ * @example
+ * const recorder = makeEventRecorder();
+ * recorder.apply(agentBuilder);
+ * await agent.send("hi").getCompleteLog();
+ * recorder.events;  // ["thinkingStart", "thinkingEnd", "response", "checkpoint"]
+ *
+ * @return {Object} Recorder with events, turns (the Turn argument of each event), requests (the
+ *     ToolRequest of each event which has one), callbacks (by event name) and apply(builder).
+ */
+function makeEventRecorder() {
+  const events = [];
+  const turns = [];
+  const requests = [];
+  const callbacks = {};
+
+  AGENT_CALLBACK_NAMES.forEach((name) => {
+    const eventName = name.charAt(0).toLowerCase() + name.slice(1);
+    callbacks[eventName] = (turn, request) => {
+      turns.push(turn);
+      if (request === undefined) {
+        events.push(eventName);
+      } else {
+        requests.push(request);
+        events.push(eventName + ":" + request.getName());
+      }
+    };
+  });
+
+  const apply = (builder) => {
+    AGENT_CALLBACK_NAMES.forEach((name) => {
+      const eventName = name.charAt(0).toLowerCase() + name.slice(1);
+      builder["setOn" + name](callbacks[eventName]);
+    });
+  };
+
+  return {events, turns, requests, callbacks, apply};
+}
+
+/**
+ * Build an agent with every callback recording to an event recorder.
+ *
+ * @example
+ * const {agent, events} = makeEventAgent(model, [makeKalkerTool()], (b) => b.setTurnMaxTools(3));
+ *
+ * @param {Object} model Model or mock model.
+ * @param {Array<Tool>} tools Tools to add.
+ * @param {function(AgentBuilder): void=} configure Optional builder configuration, run after the
+ *     recorder is attached so it can replace callbacks.
+ * @return {Object} The recorder fields (events, turns, requests, callbacks) plus the built agent.
+ */
+function makeEventAgent(model, tools, configure) {
+  const recorder = makeEventRecorder();
+  const builder = new AgentBuilder();
+  builder.setModel(model);
+  tools.forEach((x) => builder.addTool(x));
+  recorder.apply(builder);
+  if (configure) {
+    configure(builder);
+  }
+  return {...recorder, agent: builder.build()};
+}
+
+/**
  * Create a fake timer which fires only when told to.
  *
  * @return {Object} Timer with set, clear, a timers array and fireAll.
@@ -301,15 +471,21 @@ function tick() {
 }
 
 export {
+  AGENT_CALLBACK_NAMES,
   KALKER_DESCRIPTION,
   EXPRESSION_DESCRIPTION,
   kalker,
   makeKalkerTool,
   makeToolCallBody,
+  makeAbortError,
   makeBody,
+  makeEventAgent,
+  makeEventRecorder,
   makeHttpError,
   makeMock,
   makeMockModel,
+  makeAsk,
+  makeRecordingTool,
   makeFakeTimer,
   makeModel,
   getRejection,

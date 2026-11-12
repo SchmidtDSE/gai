@@ -5,12 +5,15 @@
  */
 
 import {Agent, AgentBuilder, ToolBuilder, TurnResponseType} from "gai";
-import {AgentLimits, AgentTurnResponse, TurnSettler} from "../js/agent.js";
+import {AgentTurnResponse, RoundPlan, TurnSettler} from "../js/agent.js";
 import {
+  makeAsk,
   makeBody,
+  makeEventAgent,
   makeKalkerTool,
   makeMock,
   makeMockModel,
+  makeRecordingTool,
   makeModel,
   makeToolCallBody,
   getRejection,
@@ -40,24 +43,6 @@ function makeToolAgent(model, tools) {
   const builder = new AgentBuilder();
   builder.setModel(model);
   tools.forEach((x) => builder.addTool(x));
-  return builder.build();
-}
-
-/**
- * Make a tool which records its arguments and returns "done".
- *
- * @param {string} name Tool name.
- * @param {Array<Object>} seen Array receiving each call's arguments.
- * @return {Tool} The tool.
- */
-function makeRecordingTool(name, seen) {
-  const builder = new ToolBuilder();
-  builder.setName(name);
-  builder.setDescription("Records calls.");
-  builder.setExecute(async (args) => {
-    seen.push(args);
-    return "done";
-  });
   return builder.build();
 }
 
@@ -221,7 +206,7 @@ function buildAgentTests() {
         {role: "tool", tool_call_id: "call_1", content: kalkerJson},
       ]);
       assert.deepEqual(model.conversations[0].tools, [kalkerTool.getDefinition()]);
-      assert.strictEqual(model.conversations[0].toolChoice, null);
+      assert.strictEqual(model.conversations[0].toolChoice, "auto");
       assert.deepEqual(agent.getTools(), [kalkerTool]);
 
       assert.deepEqual(log.map((x) => x.getType()), ["toolCall", "chat"]);
@@ -363,21 +348,6 @@ function buildAgentTests() {
       assert.strictEqual(log.length, 2);
     });
 
-    QUnit.test("round cap rejects and keeps responses", async function (assert) {
-      const model = makeMockModel([ASK_CALCULATE]);
-      const turn = makeToolAgent(model, [makeKalkerTool()]).send("hi");
-      const error = await getRejection(turn.getCompleteLog());
-      assert.strictEqual(AgentLimits.MAX_ROUNDS, 25);
-      assert.strictEqual(model.conversations.length, 25);
-      assert.strictEqual(
-        error.message,
-        "Agent stopped after 25 rounds of tool calls without a final answer.",
-      );
-      const responses = turn.getResponses();
-      assert.strictEqual(responses.length, 25);
-      assert.ok(responses.every((x) => x.getType() === "toolCall"));
-    });
-
     QUnit.test("model error in a later round rejects the turn", async function (assert) {
       const error = new Error("down");
       const model = makeMockModel([ASK_CALCULATE, error]);
@@ -434,7 +404,7 @@ function buildAgentTests() {
       const first = JSON.parse(transport.calls[0].message);
       assert.deepEqual(first.messages, [{role: "user", content: "What is 5 + 5?"}]);
       assert.deepEqual(first.tools, [JSON.parse(JSON.stringify(kalkerTool.getDefinition()))]);
-      assert.notOk("tool_choice" in first);
+      assert.strictEqual(first.tool_choice, "auto");
 
       const second = JSON.parse(transport.calls[1].message);
       assert.strictEqual(second.messages.length, 3);
@@ -451,7 +421,13 @@ function buildAgentTests() {
     });
 
     QUnit.test("turn settler runs rounds until resolveState says settled", async function (assert) {
-      const outcome = new AgentTurnResponse(null, "text", Object.freeze([]), null);
+      const outcome = new AgentTurnResponse(
+        null,
+        "text",
+        Object.freeze([]),
+        null,
+        new RoundPlan(null, false),
+      );
       let executed = 0;
       const seen = [];
       const settler = new TurnSettler(
@@ -475,6 +451,273 @@ function buildAgentTests() {
       assert.ok(settler.getSettled());
       assert.strictEqual(settler.getLatestResponse(), outcome);
       assert.deepEqual(seen.map((x) => x[0]), [1, 2, 3]);
+    });
+  });
+
+  QUnit.module("Agent turn max tools", function () {
+    /**
+     * Build an agent with a limit and the recording tool a.
+     *
+     * @param {Object} model Mock model.
+     * @param {Array<string>} seen Array receiving the arguments of each run.
+     * @param {number|null} max Turn max tools or null for none.
+     * @return {Object} Event agent fields.
+     */
+    const makeLimited = (model, seen, max) => {
+      return makeEventAgent(model, [makeRecordingTool("a", seen)], (b) => {
+        if (max !== null) {
+          b.setTurnMaxTools(max);
+        }
+      });
+    };
+    const ASK_A = makeAsk([["a", {n: 1}]]);
+
+    QUnit.test("reaching the max makes a final round and resolves", async function (assert) {
+      const seen = [];
+      const model = makeMockModel([ASK_A, ASK_A, {content: "Summary."}]);
+      const {agent, events} = makeLimited(model, seen, 2);
+      const turn = agent.send("hi");
+      const log = await turn.getCompleteLog();
+
+      assert.deepEqual(log.map((x) => x.getType()), ["toolCall", "toolCall", "chat"]);
+      assert.strictEqual(log[2].getPayload(), "Summary.");
+      assert.deepEqual(model.toolChoices, ["auto", "auto", "none"]);
+      assert.strictEqual(model.conversations[2].tools.length, 1);
+      assert.strictEqual(seen.length, 2);
+      assert.ok(turn.isCheckpoint());
+      assert.deepEqual(events.slice(-2), ["response", "checkpoint"]);
+    });
+
+    QUnit.test("wrap-up message is sent in the final round only and not logged", async function (
+      assert,
+    ) {
+      const model = makeMockModel([ASK_A, ASK_A, {content: "Summary."}]);
+      const {agent} = makeLimited(model, [], 2);
+      const turn = agent.send("hi");
+      const log = await turn.getCompleteLog();
+
+      const wrapUp = "You have reached the tool call limit for this turn after 2 tool calls. " +
+        "Summarize for the user what you have done so far, the key findings, and what remains " +
+        "to be done.";
+      const [first, second, final] = model.conversations.map((x) => x.messages);
+      assert.strictEqual(first.length, 1);
+      assert.strictEqual(second.length, 3);
+      assert.strictEqual(final.length, 6);
+      assert.deepEqual(final[5], {role: "user", content: wrapUp});
+      assert.notOk(first.concat(second).some((x) => x.content === wrapUp));
+      assert.notOk(turn.getResponses().concat(log).some((x) => x.getPayload() === wrapUp));
+      assert.strictEqual(log.length, 3);
+    });
+
+    QUnit.test("isCheckpoint is false for a normal answer", async function (assert) {
+      const model = makeMockModel([ASK_A, {content: "Done."}]);
+      const turn = makeLimited(model, [], 5).agent.send("hi");
+      await turn.getCompleteLog();
+      assert.notOk(turn.isCheckpoint());
+      assert.deepEqual(model.toolChoices, ["auto", "auto"]);
+    });
+
+    QUnit.test("isCheckpoint is false without a limit, on cancel and on error", async function (
+      assert,
+    ) {
+      const plain = makeMockModel([{content: "x"}]);
+      const plainTurn = makeLimited(plain, [], null).agent.send("hi");
+      await plainTurn.getCompleteLog();
+      assert.notOk(plainTurn.isCheckpoint());
+
+      const held = makeMockModel([{hold: true}]);
+      const cancelTurn = makeLimited(held, [], 1).agent.send("hi");
+      await tick();
+      cancelTurn.cancel();
+      await getRejection(cancelTurn.getCompleteLog());
+      assert.notOk(cancelTurn.isCheckpoint());
+
+      const failing = makeMockModel([ASK_A, new Error("down")]);
+      const errorTurn = makeLimited(failing, [], 1).agent.send("hi");
+      await getRejection(errorTurn.getCompleteLog());
+      assert.notOk(errorTurn.isCheckpoint());
+    });
+
+    QUnit.test("extra calls in a round get the limit error without running", async function (
+      assert,
+    ) {
+      const seen = [];
+      const model = makeMockModel([
+        makeAsk([["a", {n: 1}], ["a", {n: 2}], ["a", {n: 3}]]),
+        {content: "Summary."},
+      ]);
+      const turn = makeLimited(model, seen, 2).agent.send("hi");
+      const log = await turn.getCompleteLog();
+
+      assert.deepEqual(seen, [{n: 1}, {n: 2}]);
+      const entries = log.slice(0, 3).map((x) => JSON.parse(x.getPayload()));
+      assert.deepEqual(entries.map((x) => x.error), [false, false, true]);
+      assert.deepEqual(JSON.parse(entries[2].result), {
+        success: false,
+        error: "Tool call limit reached for this turn.",
+      });
+      const messages = model.conversations[1].messages;
+      assert.deepEqual(
+        messages.filter((x) => x.role === "tool").map((x) => x.tool_call_id),
+        ["call_1", "call_2", "call_3"],
+      );
+      assert.strictEqual(model.toolChoices[1], "none");
+      assert.ok(turn.isCheckpoint());
+    });
+
+    QUnit.test("unknown and malformed calls count toward the limit", async function (assert) {
+      const model = makeMockModel([makeAsk([["nope", {}], ["a", "{bad"]]), {content: "Summary."}]);
+      const turn = makeLimited(model, [], 2).agent.send("hi");
+      await turn.getCompleteLog();
+      assert.strictEqual(model.toolChoices[1], "none");
+      assert.ok(turn.isCheckpoint());
+      assert.ok(model.conversations[1].messages[2].content.includes("Unknown tool"));
+    });
+
+    QUnit.test("a model which ignores none rejects with the stop error", async function (assert) {
+      const seen = [];
+      const model = makeMockModel([ASK_A, ASK_A, {content: "Still going.", ...ASK_A}]);
+      const {agent, events} = makeLimited(model, seen, 2);
+      const turn = agent.send("hi");
+      const error = await getRejection(turn.getCompleteLog());
+
+      assert.strictEqual(error.message, "Agent stopped after 2 tool calls without a final answer.");
+      assert.strictEqual(turn.getError(), error);
+      assert.deepEqual(
+        turn.getResponses().map((x) => x.getType()),
+        ["toolCall", "toolCall", "chat"],
+      );
+      assert.strictEqual(model.conversations.length, 3);
+      assert.strictEqual(seen.length, 2);
+      assert.notOk(turn.isCheckpoint());
+      assert.strictEqual(events.filter((x) => x === "error").length, 1);
+      assert.notOk(events.includes("response"));
+    });
+
+    QUnit.test("no max means no limit", async function (assert) {
+      const replies = Array(30).fill(ASK_A).concat([{content: "Done."}]);
+      const model = makeMockModel(replies);
+      const turn = makeLimited(model, [], null).agent.send("hi");
+      const log = await turn.getCompleteLog();
+      assert.strictEqual(model.conversations.length, 31);
+      assert.strictEqual(log.length, 31);
+      assert.notOk(model.toolChoices.includes("none"));
+      assert.notOk(turn.isCheckpoint());
+    });
+
+    QUnit.test("clearTurnMaxTools removes the limit", async function (assert) {
+      const model = makeMockModel([ASK_A, ASK_A, {content: "Done."}]);
+      const builder = new AgentBuilder();
+      builder.setModel(model);
+      builder.addTool(makeRecordingTool("a", []));
+      builder.setTurnMaxTools(1);
+      builder.clearTurnMaxTools();
+      const turn = builder.build().send("hi");
+      await turn.getCompleteLog();
+      assert.deepEqual(model.toolChoices, ["auto", "auto", "auto"]);
+      assert.notOk(turn.isCheckpoint());
+    });
+
+    QUnit.test("the count starts again for each turn", async function (assert) {
+      const model = makeMockModel([
+        ASK_A, {content: "One."},
+        ASK_A, {content: "Two."},
+      ]);
+      const agent = makeLimited(model, [], 2).agent;
+      await agent.send("one").getCompleteLog();
+      const turn = agent.send("two");
+      await turn.getCompleteLog();
+      assert.deepEqual(model.toolChoices, ["auto", "auto", "auto", "auto"]);
+      assert.notOk(turn.isCheckpoint());
+    });
+  });
+
+  QUnit.module("Agent tool choice", function () {
+    const ASK_CALC = makeAsk([["calculate", {expression: "1 + 1"}]]);
+
+    /**
+     * Run a turn and return the tool choice of each model call.
+     *
+     * @param {string|null} choice Tool choice to set or null to leave the default.
+     * @param {Array<Object>} replies Mock replies.
+     * @param {Array<Tool>} tools Tools to add.
+     * @return {Promise<Array<string|null>>} Choices in call order.
+     */
+    const runChoices = async (choice, replies, tools) => {
+      const model = makeMockModel(replies);
+      const builder = new AgentBuilder();
+      builder.setModel(model);
+      tools.forEach((x) => builder.addTool(x));
+      if (choice !== null) {
+        builder.setToolChoice(choice);
+      }
+      await builder.build().send("hi").getCompleteLog();
+      return model.toolChoices;
+    };
+
+    QUnit.test("required applies to the first round only", async function (assert) {
+      const choices = await runChoices(
+        "required",
+        [ASK_CALC, ASK_CALC, {content: "2"}],
+        [makeKalkerTool()],
+      );
+      assert.deepEqual(choices, ["required", "auto", "auto"]);
+    });
+
+    QUnit.test("none stays none on every round", async function (assert) {
+      const choices = await runChoices("none", [ASK_CALC, {content: "2"}], [makeKalkerTool()]);
+      assert.deepEqual(choices, ["none", "none"]);
+    });
+
+    QUnit.test("auto is sent explicitly and stays", async function (assert) {
+      const explicit = await runChoices("auto", [ASK_CALC, {content: "2"}], [makeKalkerTool()]);
+      assert.deepEqual(explicit, ["auto", "auto"]);
+      const byDefault = await runChoices(null, [ASK_CALC, {content: "2"}], [makeKalkerTool()]);
+      assert.deepEqual(byDefault, ["auto", "auto"]);
+    });
+
+    QUnit.test("nothing is sent without tools whatever the choice", async function (assert) {
+      for (const choice of ["auto", "required", "none"]) {
+        const choices = await runChoices(choice, [{content: "x"}], []);
+        assert.deepEqual(choices, [null], choice);
+      }
+    });
+
+    QUnit.test("the wrap-up round is none even when required", async function (assert) {
+      const model = makeMockModel([ASK_CALC, {content: "Summary."}]);
+      const builder = new AgentBuilder();
+      builder.setModel(model);
+      builder.addTool(makeKalkerTool());
+      builder.setToolChoice("required");
+      builder.setTurnMaxTools(1);
+      await builder.build().send("hi").getCompleteLog();
+      assert.deepEqual(model.toolChoices, ["required", "none"]);
+    });
+
+    QUnit.test("a real Model sends tools and tool_choice for each mode", async function (assert) {
+      const kalkerTool = makeKalkerTool();
+      for (const choice of ["auto", "required", "none"]) {
+        const transport = makeMock(makeBody("2"));
+        const builder = new AgentBuilder();
+        builder.setModel(makeModel(transport));
+        builder.addTool(kalkerTool);
+        builder.setToolChoice(choice);
+        await builder.build().send("hi").getCompleteLog();
+        const body = JSON.parse(transport.calls[0].message);
+        assert.strictEqual(body.tool_choice, choice);
+        assert.strictEqual(body.tools.length, 1);
+      }
+    });
+
+    QUnit.test("a real Model sends neither without tools", async function (assert) {
+      const transport = makeMock(makeBody("2"));
+      const builder = new AgentBuilder();
+      builder.setModel(makeModel(transport));
+      builder.setToolChoice("required");
+      await builder.build().send("hi").getCompleteLog();
+      const body = JSON.parse(transport.calls[0].message);
+      assert.notOk("tools" in body);
+      assert.notOk("tool_choice" in body);
     });
   });
 }

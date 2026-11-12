@@ -88,7 +88,7 @@ Callbacks can also optionally be added for UI:
  - `setOnThinkingStart(callback)` where callback takes argument of Turn object.
  - `setOnThinkingEnd(callback)` where callback takes argument of Turn object.
  - `setOnReasoning(callback)` where callback takes argument of Turn object.
- - `setOnToolProposal(callback)` which has `Turn` and `ToolRequest` as arguments where `ToolRequest` has an `approve` and `deny` mehtod. Not called on auto-approve.
+ - `setOnToolProposal(callback)` which has `Turn` and `ToolRequest` as arguments where `ToolRequest` has `getId()`, `getName()`, `getArguments()`, `getStatus()` ("pending", "approved" or "denied"), `getReason()`, `approve()` and `deny(reason)` (the first decision wins). Not called on auto-approve. Denying a call stops the turn.
  - `setOnToolExecuting(callback)` which has `Turn` and `ToolRequest` as arguments.
  - `setOnToolResults` where callback takes argument of Turn object.
  - `setOnResponse(callback)` where callback takes argument of Turn object.
@@ -98,7 +98,7 @@ Callbacks can also optionally be added for UI:
 
 The resulting `Agent` model has getters for these values made immutable in addition to `Turn send(string message)`.
 
-The `Turn` object has `cancel()`, `getChatId(): int`, `getUserMessage(): str`, `getResponses(): [TurnResponse]`, and `getCompleteLog(): Promise<[TurnResponse]>`. 
+The `Turn` object has `cancel()`, `isCancelled(): bool`, `isCheckpoint(): bool` (true when the turn ended at the turn max tools limit), `getChatId(): int`, `getUserMessage(): str`, `getResponses(): [TurnResponse]`, `getError(): Error|null`, `getRetryCount(): int` and `getCompleteLog(): Promise<[TurnResponse]>`. Cancel (and a denied tool call) rejects the complete log with an `AbortError` and keeps the responses so far.
 
 The `TurnResponse` object has `getType(): str` (either "reasoning", "chat", "toolCall") and `getPayload(): str`. For "toolCall" the payload is a JSON string `{"id", "name", "arguments", "result", "error"}` written once the call has finished, where `result` is the string returned to the model and `error` is true if the call failed, was unknown or had malformed arguments.
 
