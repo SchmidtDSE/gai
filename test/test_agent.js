@@ -5,7 +5,7 @@
  */
 
 import {Agent, AgentBuilder, ToolBuilder, TurnResponseType} from "gai";
-import {AgentTurnResponse, RoundPlan, TurnSettler} from "../js/agent.js";
+import {AgentTurnResponseBuilder, RoundPlan, TurnSettler} from "../js/agent.js";
 import {
   makeAsk,
   makeBody,
@@ -421,7 +421,10 @@ function buildAgentTests() {
     });
 
     QUnit.test("turn settler runs rounds until resolveState says settled", async function (assert) {
-      const outcome = new AgentTurnResponse(null, "text", null, new RoundPlan(null, false));
+      const outcomeBuilder = new AgentTurnResponseBuilder();
+      outcomeBuilder.setContent("text");
+      outcomeBuilder.setPlan(new RoundPlan(null, false));
+      const outcome = outcomeBuilder.build();
       let executed = 0;
       const seen = [];
       const settler = new TurnSettler(

@@ -183,21 +183,18 @@ class AgentTurnResponse {
   /**
    * Create a new outcome.
    *
-   * @param {Prompt|null} prompt Prompt returned by the model or null if sending threw.
-   * @param {string|null} content Complete response text or null on failure.
-   * @param {*} error What the call threw or null on success.
-   * @param {RoundPlan} plan Plan the round followed.
+   * @param {AgentTurnResponseBuilder} builder Builder to copy values from.
    */
-  constructor(prompt, content, error, plan) {
+  constructor(builder) {
     const self = this;
     /** @private {Prompt|null} Prompt returned by the model. */
-    self._prompt = prompt;
+    self._prompt = builder.getPrompt();
     /** @private {string|null} Complete response text. */
-    self._content = content;
+    self._content = builder.getContent();
     /** @private {*} What the call threw or null. */
-    self._error = error;
+    self._error = builder.getError();
     /** @private {RoundPlan} Plan the round followed. */
-    self._plan = plan;
+    self._plan = builder.getPlan();
     Object.freeze(self);
   }
 
@@ -239,6 +236,122 @@ class AgentTurnResponse {
   getPlan() {
     const self = this;
     return self._plan;
+  }
+}
+
+/**
+ * Builder for an immutable AgentTurnResponse.
+ *
+ * @example
+ * const responseBuilder = new AgentTurnResponseBuilder();
+ * responseBuilder.setPlan(plan);
+ * responseBuilder.setContent("Hello");
+ * const response = responseBuilder.build();
+ */
+class AgentTurnResponseBuilder {
+  /**
+   * Create a builder with no prompt, content, error or plan.
+   */
+  constructor() {
+    const self = this;
+    /** @private {Prompt|null} Prompt returned by the model or null if unset. */
+    self._prompt = null;
+    /** @private {string|null} Complete response text or null if unset. */
+    self._content = null;
+    /** @private {*} What the call threw or null if unset. */
+    self._error = null;
+    /** @private {RoundPlan|null} Plan the round followed or null if unset. */
+    self._plan = null;
+  }
+
+  /**
+   * Get the prompt returned by the model.
+   *
+   * @return {Prompt|null} The prompt or null if not set.
+   */
+  getPrompt() {
+    const self = this;
+    return self._prompt;
+  }
+
+  /**
+   * Get the complete response text.
+   *
+   * @return {string|null} The content or null if not set.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get what the call threw.
+   *
+   * @return {*} The error or null if not set.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
+
+  /**
+   * Get the plan the round followed.
+   *
+   * @return {RoundPlan|null} The plan or null if not set.
+   */
+  getPlan() {
+    const self = this;
+    return self._plan;
+  }
+
+  /**
+   * Set the prompt returned by the model.
+   *
+   * @param {Prompt|null} prompt The prompt or null if sending threw.
+   */
+  setPrompt(prompt) {
+    const self = this;
+    self._prompt = prompt;
+  }
+
+  /**
+   * Set the complete response text.
+   *
+   * @param {string|null} content The content or null on failure.
+   */
+  setContent(content) {
+    const self = this;
+    self._content = content;
+  }
+
+  /**
+   * Set what the call threw.
+   *
+   * @param {*} error The error or null on success.
+   */
+  setError(error) {
+    const self = this;
+    self._error = error;
+  }
+
+  /**
+   * Set the plan the round followed.
+   *
+   * @param {RoundPlan} plan The plan.
+   */
+  setPlan(plan) {
+    const self = this;
+    self._plan = plan;
+  }
+
+  /**
+   * Build the immutable outcome.
+   *
+   * @return {AgentTurnResponse} A new outcome with the values set so far.
+   */
+  build() {
+    const self = this;
+    return new AgentTurnResponse(self);
   }
 }
 
@@ -620,13 +733,17 @@ class Agent {
     const self = this;
     const plan = self._planRound(state, round);
 
+    const responseBuilder = new AgentTurnResponseBuilder();
+    responseBuilder.setPlan(plan);
+
     if (state.isCancelled()) {
-      return new AgentTurnResponse(null, null, null, plan);
+      return responseBuilder.build();
     } else {
       try {
         return await self._callAndRun(state, turn, messages, plan);
       } catch (error) {
-        return new AgentTurnResponse(null, null, error, plan);
+        responseBuilder.setError(error);
+        return responseBuilder.build();
       }
     }
   }
@@ -656,12 +773,12 @@ class Agent {
       }
     }
 
-    return new AgentTurnResponse(
-      modelResponse.getPrompt(),
-      modelResponse.getContent(),
-      modelResponse.getError(),
-      plan,
-    );
+    const responseBuilder = new AgentTurnResponseBuilder();
+    responseBuilder.setPrompt(modelResponse.getPrompt());
+    responseBuilder.setContent(modelResponse.getContent());
+    responseBuilder.setError(modelResponse.getError());
+    responseBuilder.setPlan(plan);
+    return responseBuilder.build();
   }
 
   /**
@@ -678,26 +795,27 @@ class Agent {
    */
   async _callModel(state, turn, messages, plan) {
     const self = this;
-    let prompt = null;
-    let content = null;
-    let error = null;
+    const responseBuilder = new AgentTurnResponseBuilder();
+    responseBuilder.setPlan(plan);
     self._callbacks.thinkingStart(turn);
     try {
       const toSend = self._getMessagesToSend(state, messages, plan);
-      prompt = self._model._sendConversation(
+      const prompt = self._model._sendConversation(
         toSend,
         self._toolDefinitions,
         plan.getToolChoice(),
         () => self._onModelRetry(state, turn),
       );
+      responseBuilder.setPrompt(prompt);
       state.setActivePrompt(prompt);
-      content = await raceAbort(prompt.getCompleteResponse(), state.getSignal());
+      const content = await raceAbort(prompt.getCompleteResponse(), state.getSignal());
+      responseBuilder.setContent(content);
     } catch (e) {
-      error = e;
+      responseBuilder.setError(e);
     }
     self._callbacks.thinkingEnd(turn);
 
-    return new AgentTurnResponse(prompt, content, error, plan);
+    return responseBuilder.build();
   }
 
   /**
@@ -1592,6 +1710,7 @@ export {
   AgentBuilder,
   AgentToolChoice,
   AgentTurnResponse,
+  AgentTurnResponseBuilder,
   PreparedToolCall,
   RoundPlan,
   TurnSettler,
