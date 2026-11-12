@@ -4,7 +4,8 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Turn, TurnResponse, TurnResponseType} from "gai";
+import {ToolRequest, Turn, TurnResponse, TurnResponseType} from "gai";
+import {CANCELLED_REASON, ToolRequestState} from "../js/tool_request.js";
 import {TurnState} from "../js/turn.js";
 import {getRejection} from "test_helpers";
 
@@ -53,6 +54,84 @@ function buildTurnTests() {
       state.reject(error);
       state.resolve();
       assert.strictEqual(await getRejection(turn.getCompleteLog()), error);
+    });
+
+    QUnit.test("new turn is not cancelled, a checkpoint or failed", function (assert) {
+      const turn = new Turn(1, "hi", new TurnState());
+      assert.notOk(turn.isCancelled());
+      assert.notOk(turn.isCheckpoint());
+      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getRetryCount(), 0);
+    });
+
+    QUnit.test("turn reports state changes through its getters", function (assert) {
+      const state = new TurnState();
+      const turn = new Turn(1, "hi", state);
+      const error = new Error("down");
+      state.setError(error);
+      state.addRetry();
+      state.addRetry();
+      state.setCheckpoint();
+      assert.strictEqual(turn.getError(), error);
+      assert.strictEqual(turn.getRetryCount(), 2);
+      assert.ok(turn.isCheckpoint());
+    });
+
+    QUnit.test("cancel aborts the signal, the prompt and pending requests", function (
+      assert,
+    ) {
+      const state = new TurnState();
+      const turn = new Turn(1, "hi", state);
+      let promptCancels = 0;
+      state.setActivePrompt({cancel: () => promptCancels++});
+      const requestState = new ToolRequestState(false);
+      const request = new ToolRequest("c", "t", {}, requestState);
+      state.registerPending(request);
+
+      assert.notOk(state.getSignal().aborted);
+      turn.cancel();
+      turn.cancel();
+
+      assert.ok(turn.isCancelled());
+      assert.ok(state.getSignal().aborted);
+      assert.strictEqual(promptCancels, 1);
+      assert.strictEqual(request.getStatus(), "denied");
+      assert.strictEqual(request.getReason(), CANCELLED_REASON);
+    });
+
+    QUnit.test("cancel after settle has no effect", async function (assert) {
+      const state = new TurnState();
+      const turn = new Turn(1, "hi", state);
+      state.resolve();
+      turn.cancel();
+      assert.notOk(turn.isCancelled());
+      assert.notOk(state.getSignal().aborted);
+      await turn.getCompleteLog();
+    });
+
+    QUnit.test("a prompt set after cancel is cancelled at once", function (assert) {
+      const state = new TurnState();
+      state.cancel();
+      let promptCancels = 0;
+      state.setActivePrompt({cancel: () => promptCancels++});
+      assert.strictEqual(promptCancels, 1);
+    });
+
+    QUnit.test("cleared pending requests are not denied by cancel", function (assert) {
+      const state = new TurnState();
+      const request = new ToolRequest("c", "t", {}, new ToolRequestState(false));
+      state.registerPending(request);
+      state.clearPending(request);
+      state.cancel();
+      assert.strictEqual(request.getStatus(), "pending");
+    });
+
+    QUnit.test("tool call count adds up", function (assert) {
+      const state = new TurnState();
+      assert.strictEqual(state.getToolCallCount(), 0);
+      state.addToolCalls(1);
+      state.addToolCalls(2);
+      assert.strictEqual(state.getToolCallCount(), 3);
     });
   });
 }
