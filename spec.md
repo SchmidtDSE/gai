@@ -256,6 +256,102 @@ Complete. The Model seam is package-internal `Model._sendConversation(messages, 
 ### Component 6: Agent complete
 The rest of the Agent section of this specification should be built out with the other methods added that were not included in the example code. See `### Agent` in this document. This includes `setToolChoice` and `setOnCheckpoint`, which are Agent-level options (moved out of the Model section).
 
+#### Design plan
+Scope is everything in `### Agent` not yet built. Keep `_run` thin; the new behavior lives in small private helpers and small immutable value classes. Existing tests that reference `AgentLimits` are rewritten for `setTurnMaxTools`.
+
+**Out of scope.** Component 7: any change to `Tool` or `ToolBuilder` (so no abort signal passed to `execute`, no tool timeouts, no richer params); a running tool cannot be interrupted by cancel. Component 8: all MCP. Component 9: docs, `quickstart.md`, JSDoc build. Also not built: Glen-style suspend and resume of a turn, streaming, parallel tool execution, history across sends (the agent stays stateless).
+
+##### Builder, validation and getters (`js/agent.js`, `js/validation.js`)
+ - `setTurnMaxTools(count)` uses `requirePositiveInteger(count, "Turn max tools")`; `clearTurnMaxTools()` sets null. Default null (no max). `getTurnMaxTools(): number|null`.
+ - `setToolChoice(choice)` uses `requireOneOf(choice, "Tool choice", ["auto", "required", "none"])` (exact lowercase). Default "auto". `getToolChoice()`. Add a frozen `AgentToolChoice` (`AUTO`, `REQUIRED`, `NONE`) next to the builder for use in code and tests.
+ - `setAutoApprove(flag)` uses `requireBoolean`; default true; `getAutoApprove()`.
+ - Ten `setOnX(callback)` using `requireFunction`, each defaulting to a no-op, each with a documented `getOnX()` on both builder and `Agent`. `AgentBuilder` fields are individually named and documented (no settings object). Later `setOnX` replaces the earlier one (per the Notes section).
+ - `build()` additionally throws "onToolProposal must be set when autoApprove is false." when `autoApprove` is false and no `onToolProposal` was set (otherwise a turn would wait forever). Checked at build, not in the setters, so setter order does not matter.
+ - `new Agent(builder)` copies every value through the builder getters into private fields; `Agent` stays frozen. The ten callbacks are held in one immutable `AgentCallbacks` class (new `js/agent_callbacks.js`) whose constructor takes the builder instance and whose methods `thinkingStart(turn)`, `thinkingEnd(turn)`, `reasoning(turn)`, `toolProposal(turn, request)`, `toolExecuting(turn, request)`, `toolResults(turn)`, `response(turn)`, `error(turn)`, `retry(turn)`, `checkpoint(turn)` each call the callback through a shared `fireCallback`. `Agent.getOnX()` read from the copied callbacks.
+ - New `fireCallback(callback, ...args)` in `js/request.js` (the existing shared helper module): try/catch with `console.error("Gai callback threw an exception", error)`, and if the callback returns a thenable it attaches a catch that logs the same way (an async callback that rejects must not become an unhandled rejection). `Model._fire` delegates to it so behavior stays identical.
+ - Update `requireModel` docs only; it still duck-types `_sendConversation`.
+
+##### Turn additions (`js/turn.js`)
+`Turn` stays frozen and delegates to `TurnState`. New:
+ - `cancel()` calls `state.cancel()`; `isCancelled(): bool`.
+ - `getError(): Error|null` (the model failure that rejected the turn, null otherwise; never set by cancel) and `getRetryCount(): int` (total model retries over all rounds), so the `onError` and `onRetry` callbacks, which only receive the `Turn`, can show something. These are small additions to the spec's Turn list.
+ - `TurnState` gains: an `AbortController` created in the constructor (signal races in-flight work), `cancel()` (idempotent, no effect once settled: sets the flag, aborts the controller, calls `cancel()` on the active `Prompt`, and denies every pending `ToolRequest`), `isCancelled()`, `setActivePrompt(prompt)`, `registerPending(requestState)` / `clearPending(...)`, `setError(error)`, `addRetry()`, and `getToolCallCount()` / `addToolCalls(n)` (tool calls answered so far this turn).
+
+##### ToolRequest (`js/tool_request.js`, exported from `gai.js`)
+ - Immutable shell over an internal `ToolRequestState` (same pattern as Turn / TurnState). Constructor `(id, name, args, state)`. Getters: `getId()`, `getName()`, `getArguments()` (the parsed arguments object, deep frozen), `getStatus()` ("pending", "approved" or "denied"), `getReason()` (string, "" unless denied with a reason).
+ - `approve()` and `deny(reason)` (`reason` optional string, `requireString` if given). The first decision wins; later calls, and any call after the turn settles or is cancelled, are silent no-ops (so a UI double click is safe). Neither throws on a settled request.
+ - `ToolRequestState` holds a promise resolving to an immutable `ToolDecision` (`isApproved()`, `getReason()`). In auto-approve mode the request is created already approved, so `approve` and `deny` do nothing; it is still what `onToolExecuting` receives.
+ - Denial text sent to the model: `{"success":false,"error":"The user denied this tool call."}` plus ` Reason: <reason>` when one was given; logged as a `toolCall` entry with `error: true`. The tool and its `onError` do not run, and `onToolExecuting` does not fire. The loop then continues, so the model can adapt or answer.
+ - Cancel while waiting: `TurnState.cancel()` denies all pending requests with an internal reason, which wakes the waiter; the loop checks `isCancelled()` right after the wait and settles the turn as cancelled without executing anything or calling the model again.
+
+##### Loop design (`_run` stays thin)
+Per round: `_planRound(state)` returns an immutable `RoundPlan` (`getToolChoice()`, `isFinal()`); `_callModel(state, turn, messages, plan)` makes one model call and returns an `AgentTurnResponse` (now with prompt, content, error; tool results move to the next step); `_runToolCalls(state, turn, messages, content, toolCalls)` returns the frozen result entries; `_resolveState` logs, fires the round-end callbacks and settles. Existing helpers are split: `_executeToolCall` becomes `_prepareToolCall(call)` (returns an immutable `PreparedToolCall`: tool or null, parsed arguments, and a built-in error text when the tool is unknown or the arguments are malformed) and `_runPreparedCall`. Counters live in `TurnState`, not in module state.
+
+Round steps and callbacks:
+ 1. If `state.isCancelled()`, settle as cancelled (covers cancel before the first microtask).
+ 2. `onThinkingStart(turn)`; `state.setActivePrompt(prompt)`; the model call is raced against the state's abort signal with `raceAbort` (so a model that ignores `Prompt.cancel` still cancels). `_sendConversation(messages, tools, toolChoice, onRetry)` receives a fourth argument, see below.
+ 3. `onThinkingEnd(turn)` always fires once the call finishes (success, failure or cancel), matching the Model.
+ 4. Cancel: settle by rejecting with `makeAbortError()`; no `onError`, `onResponse` or `onCheckpoint`. Responses logged so far stay in `getResponses()` (no marker entry); `Turn.isCancelled()` is true.
+ 5. Failure: `state.setError(error)`, reject, `onError(turn)`. Not retried at the agent level (the Model already retried once).
+ 6. Success: log reasoning (if any) then `onReasoning(turn)`; log `chat` if content is non-empty or there are no calls.
+ 7. No tool calls: resolve, then `onResponse(turn)`, then `onCheckpoint(turn)`.
+ 8. With tool calls (see approval below): after all calls are answered and their `toolCall` entries logged, `onToolResults(turn)`, then `onCheckpoint(turn)`, then the next round.
+
+Order tables (AA = auto-approve, `turn` argument implied):
+
+| Scenario | Events in order |
+|---|---|
+| Single answer | thinkingStart, thinkingEnd, [reasoning], response, checkpoint |
+| One round of tools, AA | thinkingStart, thinkingEnd, [reasoning], toolExecuting(A), toolResults, checkpoint, thinkingStart, thinkingEnd, response, checkpoint |
+| Two calls, manual | ... thinkingEnd, toolProposal(A), toolProposal(B), (decisions), toolExecuting(A), toolExecuting(B), toolResults, checkpoint ... |
+| Transient failure then success | thinkingStart, retry, thinkingEnd, response, checkpoint |
+| Model failure | thinkingStart, [retry], thinkingEnd, error |
+| Cancel in model call | thinkingStart, thinkingEnd |
+| Cancel while awaiting approval | ..., toolProposal(A), (cancel) with no executing, results, response or error |
+
+Approval (`_runToolCalls`): calls that cannot run (unknown tool, malformed arguments) never prompt; they are answered with the existing built-in error immediately. For the remaining calls, if `autoApprove` is true each gets a pre-approved `ToolRequest`. If false, a pending `ToolRequest` is created for every runnable call, `onToolProposal(turn, request)` fires for all of them in call order (so the UI can show the whole round), and the loop awaits all decisions together, then runs approved calls sequentially in call order (`onToolExecuting(turn, request)` immediately before each run), answering denied ones with the denial text. A throwing or rejecting `onToolProposal` denies that request with reason "Approval handler failed." (logged) rather than hanging. A turn waits for a decision indefinitely (no approval timeout; use `cancel`). Cancel is checked before each call; a tool already running is allowed to finish (its result is logged) and the remaining calls are not run, since `Tool` has no abort hook yet.
+
+##### Turn max tools
+Counts every tool call the model made that was answered (run, denied, unknown or malformed), because that is what bounds a runaway loop. It replaces `AgentLimits.MAX_ROUNDS`, which is deleted along with its export; with no max a turn is bounded only by the model and `cancel`. Behavior at the limit:
+ - If a round asks for more calls than remain, the first `remaining` calls are handled normally and each extra call is answered (not run) with `{"success":false,"error":"Tool call limit reached for this turn."}` and logged as an error entry, so history stays valid.
+ - When the count reaches the max, the next round is the final one: `RoundPlan` has `toolChoice` "none" (tools are still sent, since some providers reject tool results without tool definitions) and the model is expected to answer in text. That text is logged as `chat` and the turn resolves normally.
+ - If the model still returns tool calls on the final round, they are not run: the chat text (if any) is logged and the turn rejects with `Error("Agent stopped after <max> tool calls without a final answer.")`, keeping responses (same shape as the old cap).
+
+##### tool_choice request mapping
+Provider behavior (confirmed via OpenAI and OpenRouter docs): "auto" lets the model choose (default when tools are present); "none" means no tool call, text only; "required" means the model must call one or more tools. OpenAI-style APIs reject `tool_choice` when no `tools` are sent. Therefore:
+ - Round tool choice: no tools registered, null (`tool_choice` omitted and `tools` omitted, as today). Otherwise "none" stays "none" on every round; "auto" stays "auto"; "required" applies to the first round only and later rounds use "auto", because "required" on every round would force a tool call each time and the turn could never end except by the max or cancel. The final round after the limit is always "none".
+ - `_sendConversation(messages, tools, toolChoice, onRetry)` already forwards `toolChoice` to `buildRequestBody`, which already writes `body.tool_choice` when non-null and `body.tools` when non-empty; so no request.js change is needed beyond a validation guard: `_sendConversation` throws if `toolChoice` is non-null and not one of the three strings, or if it is non-null while `tools` is empty (agent bug guard, not user input). The agent passes the planned choice from `RoundPlan`.
+ - The optional fourth parameter `onRetry` (function(Prompt) or null) is the only Model seam change; `_run` calls it right after the Model's own `onRetry`, via `fireCallback`. The Agent uses it to count `Turn.getRetryCount()` and fire `onRetry(turn)` at the real moment of the retry.
+
+##### Model events versus Agent callbacks
+Agent callbacks are agent-owned and independent of the callbacks on the `ModelBuilder` (which take a `Prompt` and fire for every call, whoever makes it). A built Model cannot be wired into, so the Agent derives its events itself: thinking start/end per model call (so several times per turn when tools loop), reasoning from `Prompt.getReasoning()`, error from the rejected response, and retry from the `onRetry` seam above. A UI using both layers will see both sets, which is intended and documented in JSDoc.
+
+##### onCheckpoint (spec is silent)
+Defined as: the end of each completed round, after `onToolResults` or `onResponse`, when the turn's `getResponses()` snapshot is complete and consistent (every tool call has its result). It is the place to persist progress. It does not fire on error or cancel. This is a design choice, not a spec fact; see open questions.
+
+##### Spec text and exports
+`gai.js` also exports `ToolRequest` and `AgentToolChoice`. The spec's Agent section is updated by the implementer to mention `Turn.isCancelled()`, `getError()`, `getRetryCount()` and the ToolRequest getters. Code comments, JSDoc and test names must not mention components.
+
+##### Tests
+Helpers (`test/test_helpers.js`): extend `makeMockModel` replies with `retries: n` (calls the fourth argument n times before resolving), `hold: true` (a response that stays pending until `release()`, and rejects with an AbortError on `cancel()`), `ignoreCancel: true`, and record `toolChoices` plus the fourth argument. Add `makeEventRecorder()` returning callbacks that push `"name"` or `"name:toolName"` into one shared `events` array, and `makeEventAgent(model, tools, configure)`. New files registered in `test/test.html` and its import map: `test_agent_options.js`, `test_agent_callbacks.js`, `test_agent_approval.js`, `test_agent_cancel.js`, `test_tool_request.js`; existing `test_agent.js` loses the round-cap test.
+ - Options and getters: each setter validates (non-integer, zero, negative, string for `setTurnMaxTools`; "AUTO", "", null, numbers for `setToolChoice`; non-boolean for `setAutoApprove`; non-function for all ten callbacks) and each default and getter is correct; clearTurnMaxTools; getters on a built `Agent`; `Agent` is frozen; later builder changes do not affect a built agent (options and callbacks); `build()` throws for manual approval without `onToolProposal`; `fireCallback` swallows throws and async rejections.
+ - Callbacks: one test per row of the order table above using the recorder with a mock model, plus argument checks (`Turn` identity, `ToolRequest` fields), a throwing callback does not break the turn, the multi-round case fires thinkingStart and thinkingEnd per round, onError fires once and not on cancel, onRetry fires between start and end and `turn.getRetryCount()` is 1, `turn.getError()` matches.
+ - Approval: approve runs the tool; deny sends the denial JSON (with and without reason) and the model sees it in the next conversation, log entry has `error: true` and the tool did not run; approve/deny asynchronously after a delay; decisions made out of order; double decision keeps the first; mixed approve and deny in one round; unknown and malformed calls do not prompt; a throwing `onToolProposal` denies; auto-approve never calls `onToolProposal` but passes a pre-approved request to `onToolExecuting`; `ToolRequest` getters and status.
+ - Cancel: before the first microtask (no model call); during the model call (mock records `cancel()` on the Prompt, `getCompleteLog` rejects with an AbortError, thinkingEnd fires, no error or response events) including a model that ignores cancel; while awaiting approval (no execution, no next call, pending request status denied); during a running tool (finishes, logged, later calls skipped); after settle (no-op); idempotent; responses so far kept; `isCancelled()`.
+ - Turn max tools: reaching the max triggers a final round with `toolChoice` "none" and the turn resolves; the extra calls in an over-sized round get the limit error without running; counts denied and unknown calls; model that ignores "none" rejects with the stop error and keeps responses; no max means no limit (e.g. 30 rounds then answer); `clearTurnMaxTools`.
+ - tool_choice: mock records the choice per round ("required" becomes "auto" after the first round; "none" stays; null with no tools); real `Model` plus mock transport body contains `tools` and `tool_choice` for each mode and omits `tool_choice` with no tools; `_sendConversation` validation (bad string, choice without tools).
+ - End to end through a real `Model` and mock transport: a spec-example run with every callback recorded and a tool round trip (request bodies carry the tool messages); a 503 followed by success fires onRetry via the seam; cancel mid-request aborts the transport signal; manual approval with a real `Model`.
+
+#### Open questions
+Status: unresolved. These are awaiting a decision from the user before implementation starts; the recommended default for each is listed first and has not been confirmed.
+
+ 1. **At the turn max tools limit** (recommended default): do a final "none" wrap-up round so the model answers, resolve normally, and reject only if the model still asks for tools. Alternative: reject immediately like the old cap. Also confirm deleting `AgentLimits.MAX_ROUNDS` entirely (the default of no max then has no hidden safety cap; `cancel` is the guard).
+ 2. **"required" tool_choice** (recommended default): apply on the first round only and use "auto" afterwards, since sending "required" each round makes a turn that can never end. Alternative: honor it every round and rely on the max (the spec says "sent with the tools" without detail).
+ 3. **onCheckpoint meaning** (recommended default): fires at the end of every completed round (after `onToolResults` or `onResponse`) as a safe point to persist `getResponses()`. Alternative: only when `turnMaxTools` is reached (a Glen-style pause), which would need a resume mechanism the spec does not describe.
+ 4. **Cancel outcome** (recommended default): `getCompleteLog()` rejects with an AbortError and keeps partial responses, like `Prompt`. Alternative: resolve with the partial log.
+ 5. **Denial behavior** (recommended default): a denied call is reported to the model and the turn continues. Alternative: a denial stops the turn (Glen does this).
+ 6. **Sending "auto" explicitly** (low priority): spec says always send it when tools exist, but some vLLM servers reject `tool_choice: "auto"` without server flags. Recommended: follow the spec and send it.
+
 ### Component 7: Tool complete
 The rest of the Tool section of this specification should be built out with the other methods added that were not included in the example code. See `### Tool` in this document.
 
