@@ -328,7 +328,7 @@ The MCP section of this specification should be completed with the example code 
 
 #### Decisions
 Confirmed with the user (and reflected in the plan above):
- 1. Target MCP protocol revision `2025-11-25` (`initialize` handshake, `Mcp-Session-Id`); the stateless `2026-07-28` revision is left for later.
+ 1. Target MCP protocol revision `2025-11-25` (`initialize` handshake, `Mcp-Session-Id`); the stateless `2026-07-28` revision (no handshake or session header, per-request `_meta`, `server/discover` with fallback) is left for later and tracked in GitHub issue #8; many servers answer both revisions, so the `2025-11-25` client keeps working.
  2. `send` stays untouched; `FetchTransportStrategy` gains `sendWithResponse` returning an immutable `TransportResponse`, required by `McpClientBuilder.setTransportStrategy`. Document that browsers can only read the session id when the server exposes it via `Access-Control-Expose-Headers`.
  3. A tool result with `isError: true` makes `callTool` reject with `McpError`.
  4. `McpClient.buildTool(definition)` and `buildTools(names?)` pass the server's JSON schema straight through; the hand-built `queryTool` stays the way to customize one tool.
