@@ -29,6 +29,26 @@ function requireString(value, name) {
 }
 
 /**
+ * Get a value unless it is null or undefined, in which case a default is returned.
+ *
+ * @example
+ * getIfNoneOrDefault(null, "none");  // "none"
+ * getIfNoneOrDefault(undefined, "none");  // "none"
+ * getIfNoneOrDefault("", "none");  // ""
+ *
+ * @param {*} value The value to check.
+ * @param {*} defaultValue What to return if the value is null or undefined.
+ * @return {*} The value if it is neither null nor undefined or the default value otherwise.
+ */
+function getIfNoneOrDefault(value, defaultValue) {
+  if (value === null || value === undefined) {
+    return defaultValue;
+  } else {
+    return value;
+  }
+}
+
+/**
  * Get a value if it is a string, or a default otherwise.
  *
  * @example
@@ -413,6 +433,7 @@ export {
   getJsonTextOrDefault,
   requireNonEmptyString,
   requireString,
+  getIfNoneOrDefault,
   getStringOrDefault,
   getAsString,
   requireArray,

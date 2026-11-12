@@ -7,6 +7,7 @@
 import {chatIdCounter} from "./prompt.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
+  getIfNoneOrDefault,
   getJsonTextOrDefault,
   getStringOrDefault,
   isObject,
@@ -415,13 +416,7 @@ class Agent {
     const parsedValueIsObjectAny = isObject(parsed.value);
     const parsedValueIsArray = Array.isArray(parsed.value);
     const parsedValueIsObject = parsedValueIsObjectAny && !parsedValueIsArray;
-    const getReason = () => {
-      if (parsed.reason !== null) {
-        return parsed.reason;
-      } else {
-        return "expected a JSON object";
-      }
-    };
+    const reason = getIfNoneOrDefault(parsed.reason, "expected a JSON object");
 
     const getLoggedArguments = () => {
       if (parsed.reason === null) {
@@ -440,7 +435,7 @@ class Agent {
       };
     } else if (parsed.reason !== null || !parsedValueIsObject) {
       return {
-        result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${getReason()}.`),
+        result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${reason}.`),
         isError: true,
         arguments: getLoggedArguments(),
       };

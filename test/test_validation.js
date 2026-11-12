@@ -7,6 +7,7 @@
 import {
   getAsString,
   getJsonTextOrDefault,
+  getIfNoneOrDefault,
   getStringOrDefault,
   isObject,
   parseJsonOrDefault,
@@ -18,6 +19,15 @@ import {
  */
 function buildValidationTests() {
   QUnit.module("Validation", function () {
+    QUnit.test("getIfNoneOrDefault defaults only null and undefined", function (assert) {
+      assert.strictEqual(getIfNoneOrDefault(null, "none"), "none");
+      assert.strictEqual(getIfNoneOrDefault(undefined, "none"), "none");
+      assert.strictEqual(getIfNoneOrDefault("", "none"), "");
+      assert.strictEqual(getIfNoneOrDefault(0, "none"), 0);
+      assert.strictEqual(getIfNoneOrDefault(false, "none"), false);
+      assert.strictEqual(getIfNoneOrDefault("abc", "none"), "abc");
+    });
+
     QUnit.test("getStringOrDefault returns strings and defaults non-strings", function (assert) {
       assert.strictEqual(getStringOrDefault("abc", "none"), "abc");
       assert.strictEqual(getStringOrDefault("", "none"), "");
