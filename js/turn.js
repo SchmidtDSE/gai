@@ -4,6 +4,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {CANCELLED_REASON} from "./tool.js";
+
 /**
  * Kinds of response a turn can contain.
  *
@@ -71,6 +73,22 @@ class TurnState {
     self._responses = [];
     /** @private {boolean} Whether the turn has resolved or rejected. */
     self._settled = false;
+    /** @private {boolean} Whether cancel took effect. */
+    self._cancelled = false;
+    /** @private {boolean} Whether the turn ended at the turn max tools limit. */
+    self._checkpoint = false;
+    /** @private {AbortController} Aborted on cancel so in-flight work can be raced against it. */
+    self._controller = new AbortController();
+    /** @private {Prompt|null} Prompt of the model call in progress. */
+    self._activePrompt = null;
+    /** @private {Array<ToolRequest>} Requests waiting for a decision. */
+    self._pending = [];
+    /** @private {Error|null} Model failure which rejected the turn. */
+    self._error = null;
+    /** @private {number} Model retries over all rounds. */
+    self._retryCount = 0;
+    /** @private {number} Tool calls answered so far. */
+    self._toolCallCount = 0;
     /** @private {function(Array<TurnResponse>): void} Resolves the complete log. */
     self._resolve = null;
     /** @private {function(Error): void} Rejects the complete log. */
@@ -90,6 +108,153 @@ class TurnState {
   getPromise() {
     const self = this;
     return self._promise;
+  }
+
+  /**
+   * Cancel the turn. Idempotent and no effect once the turn has settled.
+   *
+   * Aborts the signal, cancels the model call in progress and denies every request waiting for a
+   * decision.
+   */
+  cancel() {
+    const self = this;
+    if (!self._settled && !self._cancelled) {
+      self._cancelled = true;
+      self._controller.abort();
+      if (self._activePrompt !== null) {
+        self._activePrompt.cancel();
+      }
+      [...self._pending].forEach((x) => x.deny(CANCELLED_REASON));
+    }
+  }
+
+  /**
+   * Determine if cancel took effect.
+   *
+   * @return {boolean} True if the turn was cancelled before it settled.
+   */
+  isCancelled() {
+    const self = this;
+    return self._cancelled;
+  }
+
+  /**
+   * Get the signal which aborts when the turn is cancelled.
+   *
+   * @return {AbortSignal} The signal.
+   */
+  getSignal() {
+    const self = this;
+    return self._controller.signal;
+  }
+
+  /**
+   * Set the prompt of the model call in progress so cancel can reach it.
+   *
+   * @param {Prompt} prompt The prompt.
+   */
+  setActivePrompt(prompt) {
+    const self = this;
+    self._activePrompt = prompt;
+    if (self._cancelled) {
+      prompt.cancel();
+    }
+  }
+
+  /**
+   * Remember a request waiting for a decision so cancel can deny it.
+   *
+   * @param {ToolRequest} request The request.
+   */
+  registerPending(request) {
+    const self = this;
+    self._pending.push(request);
+  }
+
+  /**
+   * Forget a request which no longer waits for a decision.
+   *
+   * @param {ToolRequest} request The request.
+   */
+  clearPending(request) {
+    const self = this;
+    self._pending = self._pending.filter((x) => x !== request);
+  }
+
+  /**
+   * Get the model failure which rejected the turn.
+   *
+   * @return {Error|null} The failure or null.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
+
+  /**
+   * Record the model failure which rejected the turn.
+   *
+   * @param {Error} error The failure.
+   */
+  setError(error) {
+    const self = this;
+    self._error = error;
+  }
+
+  /**
+   * Get the number of model retries over all rounds.
+   *
+   * @return {number} Retry count.
+   */
+  getRetryCount() {
+    const self = this;
+    return self._retryCount;
+  }
+
+  /**
+   * Record that the model is retrying.
+   */
+  addRetry() {
+    const self = this;
+    self._retryCount += 1;
+  }
+
+  /**
+   * Get the number of tool calls answered so far.
+   *
+   * @return {number} Tool call count.
+   */
+  getToolCallCount() {
+    const self = this;
+    return self._toolCallCount;
+  }
+
+  /**
+   * Record tool calls which were answered.
+   *
+   * @param {number} count How many calls were answered.
+   */
+  addToolCalls(count) {
+    const self = this;
+    self._toolCallCount += count;
+  }
+
+  /**
+   * Determine if the turn ended at the turn max tools limit.
+   *
+   * @return {boolean} True if the wrap-up round resolved the turn.
+   */
+  isCheckpoint() {
+    const self = this;
+    return self._checkpoint;
+  }
+
+  /**
+   * Record that the turn ended at the turn max tools limit.
+   */
+  setCheckpoint() {
+    const self = this;
+    self._checkpoint = true;
   }
 
   /**
@@ -203,6 +368,58 @@ class Turn {
   getResponses() {
     const self = this;
     return self._state.getResponses();
+  }
+
+  /**
+   * Cancel the turn. Idempotent and no effect once the turn has settled. The complete log then
+   * rejects with an AbortError and the responses so far are kept.
+   */
+  cancel() {
+    const self = this;
+    self._state.cancel();
+  }
+
+  /**
+   * Determine if the turn was cancelled before it settled. A tool call the user denied also stops
+   * the turn this way.
+   *
+   * @return {boolean} True if cancelled.
+   */
+  isCancelled() {
+    const self = this;
+    return self._state.isCancelled();
+  }
+
+  /**
+   * Determine if the turn ended at the turn max tools limit: the final wrap-up round ran and the
+   * turn resolved with its summary.
+   *
+   * @return {boolean} True if the turn was cut off at the limit, false if it finished on its own,
+   *     failed or was cancelled.
+   */
+  isCheckpoint() {
+    const self = this;
+    return self._state.isCheckpoint();
+  }
+
+  /**
+   * Get the failure which rejected the turn.
+   *
+   * @return {Error|null} The failure or null. Never set by cancel.
+   */
+  getError() {
+    const self = this;
+    return self._state.getError();
+  }
+
+  /**
+   * Get the number of times the model call was retried over all rounds.
+   *
+   * @return {number} Retry count.
+   */
+  getRetryCount() {
+    const self = this;
+    return self._state.getRetryCount();
   }
 
   /**

@@ -1,29 +1,301 @@
 /**
- * An agent which sends user messages to a model and records the outcome as a Turn.
+ * An agent which sends user messages to a model, runs the tools it asks for and records the
+ * outcome as a Turn, along with the immutable set of callbacks an agent fires.
  *
  * @license BSD, see LICENSE.md.
  */
 
 import {chatIdCounter} from "./prompt.js";
+import {fireCallback, makeAbortError, raceAbort} from "./request.js";
+import {ToolRequest, ToolRequestState, ToolRequestStatus} from "./tool.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
+  AgentToolChoice,
+  TOOL_CHOICES,
   getIfNoneOrDefault,
   getJsonTextOrDefault,
   getStringOrDefault,
   isObject,
+  requireBoolean,
+  requireFunction,
   requireModel,
   requireNonEmptyString,
+  requireOneOf,
+  requirePositiveInteger,
   requireTool,
   tryParseJson,
 } from "./validation.js";
 
+/** Text of the tool result for a call the user denied. */
+const DENIED_TEXT = "The user denied this tool call.";
+
+/** Text of the tool result for a call beyond the turn max tools limit. */
+const LIMIT_TEXT = "Tool call limit reached for this turn.";
+
+/** Reason given to a tool request when the approval callback fails. */
+const APPROVAL_FAILED_REASON = "Approval handler failed.";
+
 /**
- * Built-in limits of an agent.
+ * Immutable set of the ten agent callbacks with a method to fire each.
  *
- * MAX_ROUNDS is the most model calls one send makes. It is a fixed safety cap which stops a
- * model that keeps asking for tools.
+ * Callbacks are agent owned and independent of those on the ModelBuilder, which take a Prompt and
+ * fire for every model call whoever makes it. A callback which throws or rejects is logged and
+ * does not break the turn.
  */
-const AgentLimits = Object.freeze({MAX_ROUNDS: 25});
+class AgentCallbacks {
+  /**
+   * Create the callbacks, copying each off a builder.
+   *
+   * @param {AgentBuilder} builder Builder whose callbacks are read through its getters.
+   */
+  constructor(builder) {
+    const self = this;
+    /** @private {Function} Callback for onThinkingStart. */
+    self._onThinkingStart = builder.getOnThinkingStart();
+    /** @private {Function} Callback for onThinkingEnd. */
+    self._onThinkingEnd = builder.getOnThinkingEnd();
+    /** @private {Function} Callback for onReasoning. */
+    self._onReasoning = builder.getOnReasoning();
+    /** @private {Function} Callback for onToolProposal. */
+    self._onToolProposal = builder.getOnToolProposal();
+    /** @private {Function} Callback for onToolExecuting. */
+    self._onToolExecuting = builder.getOnToolExecuting();
+    /** @private {Function} Callback for onToolResults. */
+    self._onToolResults = builder.getOnToolResults();
+    /** @private {Function} Callback for onResponse. */
+    self._onResponse = builder.getOnResponse();
+    /** @private {Function} Callback for onError. */
+    self._onError = builder.getOnError();
+    /** @private {Function} Callback for onRetry. */
+    self._onRetry = builder.getOnRetry();
+    /** @private {Function} Callback for onCheckpoint. */
+    self._onCheckpoint = builder.getOnCheckpoint();
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the onThinkingStart callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnThinkingStart() {
+    const self = this;
+    return self._onThinkingStart;
+  }
+
+  /**
+   * Get the onThinkingEnd callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnThinkingEnd() {
+    const self = this;
+    return self._onThinkingEnd;
+  }
+
+  /**
+   * Get the onReasoning callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnReasoning() {
+    const self = this;
+    return self._onReasoning;
+  }
+
+  /**
+   * Get the onToolProposal callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnToolProposal() {
+    const self = this;
+    return self._onToolProposal;
+  }
+
+  /**
+   * Get the onToolExecuting callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnToolExecuting() {
+    const self = this;
+    return self._onToolExecuting;
+  }
+
+  /**
+   * Get the onToolResults callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnToolResults() {
+    const self = this;
+    return self._onToolResults;
+  }
+
+  /**
+   * Get the onResponse callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnResponse() {
+    const self = this;
+    return self._onResponse;
+  }
+
+  /**
+   * Get the onError callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnError() {
+    const self = this;
+    return self._onError;
+  }
+
+  /**
+   * Get the onRetry callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnRetry() {
+    const self = this;
+    return self._onRetry;
+  }
+
+  /**
+   * Get the onCheckpoint callback.
+   *
+   * @return {Function} The callback, a no-op by default.
+   */
+  getOnCheckpoint() {
+    const self = this;
+    return self._onCheckpoint;
+  }
+
+  /**
+   * Call onThinkingStart when the model starts thinking, once per model call.
+   *
+   * @param {Turn} turn The turn.
+   */
+  thinkingStart(turn) {
+    const self = this;
+    fireCallback(self._onThinkingStart, turn);
+  }
+
+  /**
+   * Call onThinkingEnd when a model call finishes, whatever the outcome.
+   *
+   * @param {Turn} turn The turn.
+   */
+  thinkingEnd(turn) {
+    const self = this;
+    fireCallback(self._onThinkingEnd, turn);
+  }
+
+  /**
+   * Call onReasoning when a model call returned reasoning text.
+   *
+   * @param {Turn} turn The turn.
+   */
+  reasoning(turn) {
+    const self = this;
+    fireCallback(self._onReasoning, turn);
+  }
+
+  /**
+   * Call onToolProposal for a request awaiting approval.
+   *
+   * If the callback throws or its promise rejects, the failure is logged and the request is
+   * denied so the turn does not wait forever.
+   *
+   * @param {Turn} turn The turn.
+   * @param {ToolRequest} request The request to approve or deny.
+   */
+  toolProposal(turn, request) {
+    const self = this;
+    fireCallback((x, y) => self._proposeOrDeny(x, y), turn, request);
+  }
+
+  /**
+   * Call onToolProposal and deny the request if it fails, then rethrow so the failure is logged.
+   *
+   * @private
+   * @param {Turn} turn The turn.
+   * @param {ToolRequest} request The request to approve or deny.
+   * @return {Promise<void>} Rejects with whatever the callback threw or rejected with.
+   */
+  async _proposeOrDeny(turn, request) {
+    const self = this;
+    try {
+      await self._onToolProposal(turn, request);
+    } catch (error) {
+      request.deny(APPROVAL_FAILED_REASON);
+      throw error;
+    }
+  }
+
+  /**
+   * Call onToolExecuting right before a tool runs.
+   *
+   * @param {Turn} turn The turn.
+   * @param {ToolRequest} request The request about to run.
+   */
+  toolExecuting(turn, request) {
+    const self = this;
+    fireCallback(self._onToolExecuting, turn, request);
+  }
+
+  /**
+   * Call onToolResults after all tool calls of a round are answered.
+   *
+   * @param {Turn} turn The turn.
+   */
+  toolResults(turn) {
+    const self = this;
+    fireCallback(self._onToolResults, turn);
+  }
+
+  /**
+   * Call onResponse when the turn resolved.
+   *
+   * @param {Turn} turn The turn.
+   */
+  response(turn) {
+    const self = this;
+    fireCallback(self._onResponse, turn);
+  }
+
+  /**
+   * Call onError when the turn was rejected by a failure, never on cancel.
+   *
+   * @param {Turn} turn The turn.
+   */
+  error(turn) {
+    const self = this;
+    fireCallback(self._onError, turn);
+  }
+
+  /**
+   * Call onRetry when a model call is retried after a transient failure.
+   *
+   * @param {Turn} turn The turn.
+   */
+  retry(turn) {
+    const self = this;
+    fireCallback(self._onRetry, turn);
+  }
+
+  /**
+   * Call onCheckpoint at the end of every completed round.
+   *
+   * @param {Turn} turn The turn.
+   */
+  checkpoint(turn) {
+    const self = this;
+    fireCallback(self._onCheckpoint, turn);
+  }
+}
 
 /**
  * Make the JSON the model sees when a tool call fails before the tool runs.
@@ -36,7 +308,138 @@ function makeBuiltInError(error) {
 }
 
 /**
- * Immutable outcome of one round of a turn: a model call and the tools it asked for.
+ * Make the message which asks the model to wrap up at the turn max tools limit.
+ *
+ * @param {number} count Tool calls made so far in the turn.
+ * @return {string} Text of a user message.
+ */
+function makeWrapUpMessage(count) {
+  return `You have reached the tool call limit for this turn after ${count} tool calls. ` +
+    "Summarize for the user what you have done so far, the key findings, and what remains " +
+    "to be done.";
+}
+
+/**
+ * Immutable plan for one round of a turn.
+ */
+class RoundPlan {
+  /**
+   * Create a plan.
+   *
+   * @param {string|null} toolChoice Tool choice to send or null to send none.
+   * @param {boolean} isFinal True if this is the wrap-up round at the turn max tools limit.
+   */
+  constructor(toolChoice, isFinal) {
+    const self = this;
+    /** @private {string|null} Tool choice to send. */
+    self._toolChoice = toolChoice;
+    /** @private {boolean} True for the wrap-up round. */
+    self._isFinal = isFinal;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the tool choice to send.
+   *
+   * @return {string|null} The choice or null if tool choice is not sent.
+   */
+  getToolChoice() {
+    const self = this;
+    return self._toolChoice;
+  }
+
+  /**
+   * Determine if this is the wrap-up round.
+   *
+   * @return {boolean} True if the turn max tools limit was reached.
+   */
+  isFinal() {
+    const self = this;
+    return self._isFinal;
+  }
+}
+
+/**
+ * Immutable tool call checked before it runs.
+ */
+class PreparedToolCall {
+  /**
+   * Create a prepared call.
+   *
+   * @param {ToolCall} call The call the model made.
+   * @param {Tool|null} tool The tool to run or null if the name is unknown.
+   * @param {Object} parsedArguments Parsed arguments, an empty object if they were malformed.
+   * @param {string|null} error Built-in error text if the call cannot run, otherwise null.
+   * @param {*} loggedArguments Arguments for the log: parsed, or the raw text if malformed.
+   */
+  constructor(call, tool, parsedArguments, error, loggedArguments) {
+    const self = this;
+    /** @private {ToolCall} The call the model made. */
+    self._call = call;
+    /** @private {Tool|null} The tool to run. */
+    self._tool = tool;
+    /** @private {Object} Parsed arguments. */
+    self._arguments = parsedArguments;
+    /** @private {string|null} Built-in error text. */
+    self._error = error;
+    /** @private {*} Arguments for the log. */
+    self._loggedArguments = loggedArguments;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the call the model made.
+   *
+   * @return {ToolCall} The call.
+   */
+  getCall() {
+    const self = this;
+    return self._call;
+  }
+
+  /**
+   * Get the tool to run.
+   *
+   * @return {Tool|null} The tool or null if the name is unknown.
+   */
+  getTool() {
+    const self = this;
+    return self._tool;
+  }
+
+  /**
+   * Get the parsed arguments.
+   *
+   * @return {Object} Arguments, an empty object if they were malformed.
+   */
+  getArguments() {
+    const self = this;
+    return self._arguments;
+  }
+
+  /**
+   * Get why the call cannot run.
+   *
+   * @return {string|null} Built-in error text, or null if the call can run.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
+
+  /**
+   * Get the arguments as they belong in the log.
+   *
+   * @return {*} The parsed arguments or the raw text if they were malformed.
+   */
+  getLoggedArguments() {
+    const self = this;
+    return self._loggedArguments;
+  }
+}
+
+/**
+ * Immutable outcome of the model call of one round.
  *
  * On success the error is null. On failure the prompt and content may be null.
  */
@@ -44,22 +447,18 @@ class AgentTurnResponse {
   /**
    * Create a new outcome.
    *
-   * @param {Prompt|null} prompt Prompt returned by the model or null if sending threw.
-   * @param {string|null} content Complete response text or null on failure.
-   * @param {Array<Object>} toolResults One entry per tool call run with id, name, arguments,
-   *     result and error.
-   * @param {*} error What the call threw or null on success.
+   * @param {AgentTurnResponseBuilder} builder Builder to copy values from.
    */
-  constructor(prompt, content, toolResults, error) {
+  constructor(builder) {
     const self = this;
     /** @private {Prompt|null} Prompt returned by the model. */
-    self._prompt = prompt;
+    self._prompt = builder.getPrompt();
     /** @private {string|null} Complete response text. */
-    self._content = content;
-    /** @private {Array<Object>} Results of the tool calls run, in order. */
-    self._toolResults = toolResults;
+    self._content = builder.getContent();
     /** @private {*} What the call threw or null. */
-    self._error = error;
+    self._error = builder.getError();
+    /** @private {RoundPlan} Plan the round followed. */
+    self._plan = builder.getPlan();
     Object.freeze(self);
   }
 
@@ -84,16 +483,6 @@ class AgentTurnResponse {
   }
 
   /**
-   * Get the results of the tool calls run after the model call.
-   *
-   * @return {Array<Object>} Frozen list in call order, empty if no tools were requested.
-   */
-  getToolResults() {
-    const self = this;
-    return self._toolResults;
-  }
-
-  /**
    * Get what the call threw.
    *
    * @return {*} The error or null on success.
@@ -101,6 +490,132 @@ class AgentTurnResponse {
   getError() {
     const self = this;
     return self._error;
+  }
+
+  /**
+   * Get the plan the round followed.
+   *
+   * @return {RoundPlan} The plan.
+   */
+  getPlan() {
+    const self = this;
+    return self._plan;
+  }
+}
+
+/**
+ * Builder for an immutable AgentTurnResponse.
+ *
+ * @example
+ * const responseBuilder = new AgentTurnResponseBuilder();
+ * responseBuilder.setPlan(plan);
+ * responseBuilder.setContent("Hello");
+ * const response = responseBuilder.build();
+ */
+class AgentTurnResponseBuilder {
+  /**
+   * Create a builder with no prompt, content, error or plan.
+   */
+  constructor() {
+    const self = this;
+    /** @private {Prompt|null} Prompt returned by the model or null if unset. */
+    self._prompt = null;
+    /** @private {string|null} Complete response text or null if unset. */
+    self._content = null;
+    /** @private {*} What the call threw or null if unset. */
+    self._error = null;
+    /** @private {RoundPlan|null} Plan the round followed or null if unset. */
+    self._plan = null;
+  }
+
+  /**
+   * Get the prompt returned by the model.
+   *
+   * @return {Prompt|null} The prompt or null if not set.
+   */
+  getPrompt() {
+    const self = this;
+    return self._prompt;
+  }
+
+  /**
+   * Get the complete response text.
+   *
+   * @return {string|null} The content or null if not set.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get what the call threw.
+   *
+   * @return {*} The error or null if not set.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
+
+  /**
+   * Get the plan the round followed.
+   *
+   * @return {RoundPlan|null} The plan or null if not set.
+   */
+  getPlan() {
+    const self = this;
+    return self._plan;
+  }
+
+  /**
+   * Set the prompt returned by the model.
+   *
+   * @param {Prompt|null} prompt The prompt or null if sending threw.
+   */
+  setPrompt(prompt) {
+    const self = this;
+    self._prompt = prompt;
+  }
+
+  /**
+   * Set the complete response text.
+   *
+   * @param {string|null} content The content or null on failure.
+   */
+  setContent(content) {
+    const self = this;
+    self._content = content;
+  }
+
+  /**
+   * Set what the call threw.
+   *
+   * @param {*} error The error or null on success.
+   */
+  setError(error) {
+    const self = this;
+    self._error = error;
+  }
+
+  /**
+   * Set the plan the round followed.
+   *
+   * @param {RoundPlan} plan The plan.
+   */
+  setPlan(plan) {
+    const self = this;
+    self._plan = plan;
+  }
+
+  /**
+   * Build the immutable outcome.
+   *
+   * @return {AgentTurnResponse} A new outcome with the values set so far.
+   */
+  build() {
+    const self = this;
+    return new AgentTurnResponse(self);
   }
 }
 
@@ -185,6 +700,9 @@ class TurnSettler {
  * Without tools, a send is a single model call. With tools, a send loops: the model asks for
  * tools, the agent runs them and sends the results back until the model answers. Each send is
  * independent of earlier ones.
+ *
+ * The callbacks of an agent are its own and independent of those on the ModelBuilder, which take
+ * a Prompt and fire for every model call whoever makes it. A UI using both sees both sets.
  */
 class Agent {
   /**
@@ -204,6 +722,14 @@ class Agent {
     self._toolsByName = new Map(self._tools.map((x) => [x.getName(), x]));
     /** @private {Array<Object>} Tool definitions sent to the model. */
     self._toolDefinitions = Object.freeze(self._tools.map((x) => x.getDefinition()));
+    /** @private {number|null} Most tool calls in one turn or null for no maximum. */
+    self._turnMaxTools = builder.getTurnMaxTools();
+    /** @private {string} Tool choice, one of the AgentToolChoice values. */
+    self._toolChoice = builder.getToolChoice();
+    /** @private {boolean} Whether tool calls run without asking. */
+    self._autoApprove = builder.getAutoApprove();
+    /** @private {AgentCallbacks} Callbacks for UI. */
+    self._callbacks = new AgentCallbacks(builder);
     Object.freeze(self);
   }
 
@@ -228,6 +754,136 @@ class Agent {
   }
 
   /**
+   * Get the most tool calls allowed in one turn.
+   *
+   * @return {number|null} The maximum or null if there is none.
+   */
+  getTurnMaxTools() {
+    const self = this;
+    return self._turnMaxTools;
+  }
+
+  /**
+   * Get the tool choice.
+   *
+   * @return {string} "auto", "required" or "none".
+   */
+  getToolChoice() {
+    const self = this;
+    return self._toolChoice;
+  }
+
+  /**
+   * Get whether tool calls run without asking.
+   *
+   * @return {boolean} True if auto approve is on.
+   */
+  getAutoApprove() {
+    const self = this;
+    return self._autoApprove;
+  }
+
+  /**
+   * Get the onThinkingStart.
+   *
+   * @return {function(Turn): void} Callback for onThinkingStart, a no-op by default.
+   */
+  getOnThinkingStart() {
+    const self = this;
+    return self._callbacks.getOnThinkingStart();
+  }
+
+  /**
+   * Get the onThinkingEnd.
+   *
+   * @return {function(Turn): void} Callback for onThinkingEnd, a no-op by default.
+   */
+  getOnThinkingEnd() {
+    const self = this;
+    return self._callbacks.getOnThinkingEnd();
+  }
+
+  /**
+   * Get the onReasoning.
+   *
+   * @return {function(Turn): void} Callback for onReasoning, a no-op by default.
+   */
+  getOnReasoning() {
+    const self = this;
+    return self._callbacks.getOnReasoning();
+  }
+
+  /**
+   * Get the onToolProposal.
+   *
+   * @return {function(Turn, ToolRequest): void} Callback for onToolProposal, a no-op by default.
+   */
+  getOnToolProposal() {
+    const self = this;
+    return self._callbacks.getOnToolProposal();
+  }
+
+  /**
+   * Get the onToolExecuting.
+   *
+   * @return {function(Turn, ToolRequest): void} Callback for onToolExecuting, a no-op by default.
+   */
+  getOnToolExecuting() {
+    const self = this;
+    return self._callbacks.getOnToolExecuting();
+  }
+
+  /**
+   * Get the onToolResults.
+   *
+   * @return {function(Turn): void} Callback for onToolResults, a no-op by default.
+   */
+  getOnToolResults() {
+    const self = this;
+    return self._callbacks.getOnToolResults();
+  }
+
+  /**
+   * Get the onResponse.
+   *
+   * @return {function(Turn): void} Callback for onResponse, a no-op by default.
+   */
+  getOnResponse() {
+    const self = this;
+    return self._callbacks.getOnResponse();
+  }
+
+  /**
+   * Get the onError.
+   *
+   * @return {function(Turn): void} Callback for onError, a no-op by default.
+   */
+  getOnError() {
+    const self = this;
+    return self._callbacks.getOnError();
+  }
+
+  /**
+   * Get the onRetry.
+   *
+   * @return {function(Turn): void} Callback for onRetry, a no-op by default.
+   */
+  getOnRetry() {
+    const self = this;
+    return self._callbacks.getOnRetry();
+  }
+
+  /**
+   * Get the onCheckpoint.
+   *
+   * @return {function(Turn): void} Callback for onCheckpoint, a no-op by default.
+   */
+  getOnCheckpoint() {
+    const self = this;
+    return self._callbacks.getOnCheckpoint();
+  }
+
+  /**
    * Send a message. The work starts on the next microtask.
    *
    * @example
@@ -245,10 +901,23 @@ class Agent {
     const turn = new Turn(chatIdCounter.getNextChatId(), message, state);
 
     Promise.resolve()
-      .then(() => self._run(state, message))
-      .catch((error) => console.error("Gai internal error", error));
+      .then(() => self._run(state, turn, message))
+      .catch((error) => self._failTurn(state, error));
 
     return turn;
+  }
+
+  /**
+   * Log an unexpected internal failure and reject the turn so it does not hang.
+   *
+   * @private
+   * @param {TurnState} state State to reject, which does nothing if it already settled.
+   * @param {*} error The failure.
+   */
+  _failTurn(state, error) {
+    const self = this;
+    console.error("Gai internal error", error);
+    state.reject(error);
   }
 
   /**
@@ -259,183 +928,639 @@ class Agent {
    *
    * @private
    * @param {TurnState} state State to update and settle.
+   * @param {Turn} turn Turn passed to callbacks.
    * @param {string} message The user message.
    */
-  async _run(state, message) {
+  async _run(state, turn, message) {
     const self = this;
     const messages = [{role: "user", content: message}];
 
     const settler = new TurnSettler(
-      () => self._executeTurn(messages),
-      () => self._resolveState(state, settler.getLatestResponse(), settler.getRounds()),
+      () => self._executeTurn(state, turn, messages, settler.getRounds()),
+      () => self._resolveState(state, turn, settler.getLatestResponse()),
     );
     await settler.settle();
   }
 
   /**
-   * Make one model call and run the tools it asks for, capturing the outcome without throwing.
-   *
-   * Extends the conversation with the assistant and tool messages when tools were requested.
+   * Plan a round: which tool choice to send and whether it is the wrap-up round.
    *
    * @private
-   * @param {Array<Object>} messages Conversation to send and extend.
-   * @return {AgentTurnResponse} The prompt, content, tool results and error where error is null
-   *     on success.
+   * @param {TurnState} state State holding the count of tool calls answered.
+   * @param {number} round Number of the round starting at 1.
+   * @return {RoundPlan} The plan.
    */
-  async _executeTurn(messages) {
+  _planRound(state, round) {
     const self = this;
-
-    let prompt = null;
-    let content = null;
-    let toolResults = [];
-    let error = null;
-    try {
-      prompt = self._model._sendConversation(messages, self._toolDefinitions, null);
-      content = await prompt.getCompleteResponse();
-      const toolCalls = prompt.getToolCalls();
-      toolResults = await self._executeToolCalls(messages, content, toolCalls);
-    } catch (e) {
-      error = e;
-    }
-
-    return new AgentTurnResponse(prompt, content, toolResults, error);
+    const max = self._turnMaxTools;
+    const isFinal = max !== null && state.getToolCallCount() >= max;
+    return new RoundPlan(self._chooseToolChoice(isFinal, round), isFinal);
   }
 
   /**
-   * Record the outcome of one round on a turn state and settle it when the turn is over.
+   * Choose the tool choice to send for a round.
+   *
+   * Nothing is sent without tools. The wrap-up round is always none. Required applies to the
+   * first round only because required on every round would force a tool call each time.
    *
    * @private
-   * @param {TurnState} state State to update and settle.
-   * @param {AgentTurnResponse} agentTurnResponse Outcome of the round.
-   * @param {number} rounds Number of rounds made so far including this one.
-   * @return {boolean} True if the state was resolved or rejected and false if another round
-   *     is needed.
+   * @param {boolean} isFinal True for the wrap-up round.
+   * @param {number} round Number of the round starting at 1.
+   * @return {string|null} The tool choice or null to send none.
    */
-  _resolveState(state, agentTurnResponse, rounds) {
+  _chooseToolChoice(isFinal, round) {
     const self = this;
-
-    const add = (type, payload) => state.addResponse(new TurnResponse(type, payload));
-    const toolResults = agentTurnResponse.getToolResults();
-
-    const hadError = agentTurnResponse.getError() !== null;
-    if (hadError) {
-      state.reject(agentTurnResponse.getError());
-      return true;
-    }
-
-    const reasoning = agentTurnResponse.getPrompt().getReasoning();
-    if (reasoning !== null) {
-      add(TurnResponseType.REASONING, reasoning);
-    }
-
-    const content = agentTurnResponse.getContent();
-    if (content !== "" || toolResults.length === 0) {
-      add(TurnResponseType.CHAT, content);
-    }
-
-    toolResults.forEach((x) => add(TurnResponseType.TOOL_CALL, JSON.stringify(x)));
-
-    const noToolResults = toolResults.length === 0;
-    const exhaustedRounds = rounds >= AgentLimits.MAX_ROUNDS;
-    if (noToolResults) {
-      state.resolve();
-      return true;
-    } else if (exhaustedRounds) {
-      const limit = AgentLimits.MAX_ROUNDS;
-      state.reject(new Error(
-        `Agent stopped after ${limit} rounds of tool calls without a final answer.`,
-      ));
-      return true;
+    if (self._toolDefinitions.length === 0) {
+      return null;
+    } else if (isFinal) {
+      return AgentToolChoice.NONE;
+    } else if (self._toolChoice === AgentToolChoice.REQUIRED && round > 1) {
+      return AgentToolChoice.AUTO;
     } else {
-      return false;
+      return self._toolChoice;
     }
   }
 
   /**
-   * Run the tool calls of one round and add the assistant and tool messages to the conversation.
+   * Make one round: call the model and run the tools it asks for, capturing failure without
+   * throwing.
    *
    * @private
-   * @param {Array<Object>} messages Conversation to extend.
-   * @param {string} content Text the model wrote next to the calls, possibly empty.
-   * @param {Array<ToolCall>} toolCalls Calls requested, run in order.
-   * @return {Array<Object>} One entry per call with id, name, arguments, result and error.
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation to send and extend.
+   * @param {number} round Number of the round starting at 1.
+   * @return {Promise<AgentTurnResponse>} The prompt, content and error where error
+   *     is null on success.
    */
-  async _executeToolCalls(messages, content, toolCalls) {
+  async _executeTurn(state, turn, messages, round) {
     const self = this;
+    const plan = self._planRound(state, round);
 
-    const results = [];
-    if (toolCalls.length > 0) {
-      messages.push({
-        role: "assistant",
-        content: getStringOrDefault(content, null, false),
-        tool_calls: toolCalls.map((call) => {
-          const replayArguments = getJsonTextOrDefault(call.getArguments(), "{}");
-          return {
-            id: call.getId(),
-            type: "function",
-            function: {name: call.getName(), arguments: replayArguments},
-          };
-        }),
-      });
+    const responseBuilder = new AgentTurnResponseBuilder();
+    responseBuilder.setPlan(plan);
 
-      for (const call of toolCalls) {
-        const outcome = await self._executeToolCall(call);
-        messages.push({role: "tool", tool_call_id: call.getId(), content: outcome.result});
-        results.push(Object.freeze({
-          id: call.getId(),
-          name: call.getName(),
-          arguments: outcome.arguments,
-          result: outcome.result,
-          error: outcome.isError,
-        }));
+    if (state.isCancelled()) {
+      return responseBuilder.build();
+    } else {
+      try {
+        return await self._callAndRun(state, turn, messages, plan);
+      } catch (error) {
+        responseBuilder.setError(error);
+        return responseBuilder.build();
+      }
+    }
+  }
+
+  /**
+   * Call the model, record what it said and run the tools it asked for.
+   *
+   * Tools are not run in the wrap-up round or once the turn is cancelled.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation to send and extend.
+   * @param {RoundPlan} plan Plan of the round.
+   * @return {Promise<AgentTurnResponse>} Outcome of the round.
+   */
+  async _callAndRun(state, turn, messages, plan) {
+    const self = this;
+    const modelResponse = await self._callModel(state, turn, messages, plan);
+
+    if (modelResponse.getError() === null && !state.isCancelled()) {
+      const toolCalls = modelResponse.getPrompt().getToolCalls();
+      self._recordModelOutput(state, turn, modelResponse);
+      if (toolCalls.length > 0 && !plan.isFinal()) {
+        const content = modelResponse.getContent();
+        await self._runToolCalls(state, turn, messages, content, toolCalls);
       }
     }
 
-    return Object.freeze(results);
+    const responseBuilder = new AgentTurnResponseBuilder();
+    responseBuilder.setPrompt(modelResponse.getPrompt());
+    responseBuilder.setContent(modelResponse.getContent());
+    responseBuilder.setError(modelResponse.getError());
+    responseBuilder.setPlan(plan);
+    return responseBuilder.build();
   }
 
   /**
-   * Run one tool call. Never rejects.
+   * Make one model call, racing it against cancel.
    *
-   * Unknown tools and bad arguments are answered with built-in JSON and do not run the tool or
-   * its onError.
+   * Fires onThinkingStart before and onThinkingEnd after, whatever the outcome.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation so far.
+   * @param {RoundPlan} plan Plan of the round.
+   * @return {Promise<AgentTurnResponse>} Outcome with the prompt and content or the error.
+   */
+  async _callModel(state, turn, messages, plan) {
+    const self = this;
+    const responseBuilder = new AgentTurnResponseBuilder();
+    responseBuilder.setPlan(plan);
+    self._callbacks.thinkingStart(turn);
+    try {
+      const toSend = self._getMessagesToSend(state, messages, plan);
+      const prompt = self._model._sendConversation(
+        toSend,
+        self._toolDefinitions,
+        plan.getToolChoice(),
+        () => self._onModelRetry(state, turn),
+      );
+      responseBuilder.setPrompt(prompt);
+      state.setActivePrompt(prompt);
+      const content = await raceAbort(prompt.getCompleteResponse(), state.getSignal());
+      responseBuilder.setContent(content);
+    } catch (e) {
+      responseBuilder.setError(e);
+    }
+    self._callbacks.thinkingEnd(turn);
+
+    return responseBuilder.build();
+  }
+
+  /**
+   * Count a model retry on the turn and fire onRetry.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   */
+  _onModelRetry(state, turn) {
+    const self = this;
+    state.addRetry();
+    self._callbacks.retry(turn);
+  }
+
+  /**
+   * Get the conversation to send for a round.
+   *
+   * The wrap-up round adds a user message which is sent for that round only: it is neither kept
+   * in the conversation nor logged.
+   *
+   * @private
+   * @param {TurnState} state State holding the count of tool calls answered.
+   * @param {Array<Object>} messages Conversation so far.
+   * @param {RoundPlan} plan Plan of the round.
+   * @return {Array<Object>} The messages to send.
+   */
+  _getMessagesToSend(state, messages, plan) {
+    const self = this;
+    if (plan.isFinal()) {
+      const wrapUp = {role: "user", content: makeWrapUpMessage(state.getToolCallCount())};
+      return [...messages, wrapUp];
+    } else {
+      return messages;
+    }
+  }
+
+  /**
+   * Log what the model said in a round: its reasoning and its text.
+   *
+   * Text is logged if it is not empty or if the model asked for no tools.
+   *
+   * @private
+   * @param {TurnState} state State to add to.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} modelResponse Outcome of the model call.
+   */
+  _recordModelOutput(state, turn, modelResponse) {
+    const self = this;
+    const prompt = modelResponse.getPrompt();
+    const content = modelResponse.getContent();
+
+    const reasoning = prompt.getReasoning();
+    if (reasoning !== null) {
+      state.addResponse(new TurnResponse(TurnResponseType.REASONING, reasoning));
+      self._callbacks.reasoning(turn);
+    }
+
+    if (content !== "" || prompt.getToolCalls().length === 0) {
+      state.addResponse(new TurnResponse(TurnResponseType.CHAT, content));
+    }
+  }
+
+  /**
+   * Settle a turn state or ask for another round after one round has been made.
+   *
+   * @private
+   * @param {TurnState} state State to update and settle.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} True if the state was resolved or rejected and false if another round
+   *     is needed.
+   */
+  _resolveState(state, turn, response) {
+    const self = this;
+    const prompt = response.getPrompt();
+    const hasToolCalls = prompt !== null && prompt.getToolCalls().length > 0;
+
+    if (state.isCancelled()) {
+      return self._resolveStateCancelled(state, turn, response);
+    } else if (response.getError() !== null) {
+      return self._resolveStateErrored(state, turn, response);
+    } else if (!hasToolCalls) {
+      return self._resolveStateNoToolCalls(state, turn, response);
+    } else if (response.getPlan().isFinal()) {
+      return self._resolveStateExhaustedToolCalls(state, turn, response);
+    } else {
+      return self._resolveStateTurnContinues(state, turn, response);
+    }
+  }
+
+  /**
+   * Reject a turn which was cancelled.
+   *
+   * @private
+   * @param {TurnState} state State to reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateCancelled(state, turn, response) {
+    const self = this;
+    state.reject(makeAbortError());
+    return true;
+  }
+
+  /**
+   * Reject a turn whose round failed.
+   *
+   * @private
+   * @param {TurnState} state State to reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round, holding the error.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateErrored(state, turn, response) {
+    const self = this;
+    self._rejectWithError(state, turn, response.getError());
+    return true;
+  }
+
+  /**
+   * Resolve a turn whose round asked for no tools.
+   *
+   * A checkpoint is set if the round was the wrap-up round.
+   *
+   * @private
+   * @param {TurnState} state State to resolve.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateNoToolCalls(state, turn, response) {
+    const self = this;
+    if (response.getPlan().isFinal()) {
+      state.setCheckpoint();
+    }
+    state.resolve();
+    self._callbacks.response(turn);
+    self._callbacks.checkpoint(turn);
+    return true;
+  }
+
+  /**
+   * Reject a turn which asked for more tools in its wrap-up round.
+   *
+   * @private
+   * @param {TurnState} state State to reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateExhaustedToolCalls(state, turn, response) {
+    const self = this;
+    const max = self._turnMaxTools;
+    const stopError = new Error(`Agent stopped after ${max} tool calls without a final answer.`);
+    self._rejectWithError(state, turn, stopError);
+    return true;
+  }
+
+  /**
+   * Report the tool results of a round and ask for another round.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always false as another round is needed.
+   */
+  _resolveStateTurnContinues(state, turn, response) {
+    const self = this;
+    self._callbacks.toolResults(turn);
+    self._callbacks.checkpoint(turn);
+    return false;
+  }
+
+  /**
+   * Record a failure on the turn, reject it and fire onError.
+   *
+   * @private
+   * @param {TurnState} state State to update and reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {*} error The failure.
+   */
+  _rejectWithError(state, turn, error) {
+    const self = this;
+    state.setError(error);
+    state.reject(error);
+    self._callbacks.error(turn);
+  }
+
+  /**
+   * Answer the tool calls of one round and add the assistant and tool messages to the conversation.
+   *
+   * Calls which cannot run never prompt. Calls beyond the turn max tools limit are answered with
+   * an error without running. If approval is manual a request is proposed for every other call
+   * and the answers are awaited together. A denial or cancel stops the turn: nothing runs and the
+   * turn is settled as cancelled by the caller.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation to extend.
+   * @param {string} content Text the model wrote next to the calls, possibly empty.
+   * @param {Array<ToolCall>} toolCalls Calls requested, answered in order.
+   */
+  async _runToolCalls(state, turn, messages, content, toolCalls) {
+    const self = this;
+
+    messages.push(self._makeAssistantMessage(content, toolCalls));
+
+    const prepared = toolCalls.map((x) => self._prepareToolCall(x));
+    const remaining = self._getRemainingCalls(state);
+    const requests = prepared.map(
+      (x, index) => self._makeRequestIfRunnable(state, x, index < remaining),
+    );
+
+    if (!self._autoApprove) {
+      await self._awaitApproval(state, turn, requests);
+    }
+
+    const denied = requests.map((x) => x !== null && x.getStatus() === ToolRequestStatus.DENIED);
+    const hasDenial = denied.some((x) => x);
+    if (!state.isCancelled() && hasDenial) {
+      self._logDenied(state, prepared, requests, denied);
+      state.cancel();
+    } else if (!state.isCancelled()) {
+      await self._answerCalls(state, turn, messages, prepared, requests);
+    }
+  }
+
+  /**
+   * Make the assistant message which replays the calls the model made.
+   *
+   * @private
+   * @param {string} content Text the model wrote next to the calls, possibly empty.
+   * @param {Array<ToolCall>} toolCalls Calls requested.
+   * @return {Object} Message in OpenAI format.
+   */
+  _makeAssistantMessage(content, toolCalls) {
+    const self = this;
+    return {
+      role: "assistant",
+      content: getStringOrDefault(content, null, false),
+      tool_calls: toolCalls.map((call) => self._makeReplayCall(call)),
+    };
+  }
+
+  /**
+   * Make the replay of one call the model made, with malformed arguments replaced by "{}".
+   *
+   * @private
+   * @param {ToolCall} call The call.
+   * @return {Object} Tool call in OpenAI format.
+   */
+  _makeReplayCall(call) {
+    const self = this;
+    const replayArguments = getJsonTextOrDefault(call.getArguments(), "{}");
+    return {
+      id: call.getId(),
+      type: "function",
+      function: {name: call.getName(), arguments: replayArguments},
+    };
+  }
+
+  /**
+   * Get how many more tool calls the turn may answer before reaching the max.
+   *
+   * @private
+   * @param {TurnState} state State holding the count of tool calls answered.
+   * @return {number} Calls remaining, infinite if there is no max.
+   */
+  _getRemainingCalls(state) {
+    const self = this;
+    const max = self._turnMaxTools;
+    if (max === null) {
+      return Infinity;
+    } else {
+      return Math.max(0, max - state.getToolCallCount());
+    }
+  }
+
+  /**
+   * Make the request for a call if it can run and is within the limit.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {PreparedToolCall} prepared The call.
+   * @param {boolean} isWithinLimit False if the call is beyond the turn max tools limit.
+   * @return {ToolRequest|null} The request or null if the call is answered without running.
+   */
+  _makeRequestIfRunnable(state, prepared, isWithinLimit) {
+    const self = this;
+    if (prepared.getError() === null && isWithinLimit) {
+      return self._makeRequest(state, prepared);
+    } else {
+      return null;
+    }
+  }
+
+  /**
+   * Make the request for a call which can run.
+   *
+   * It is already approved on auto-approve and otherwise pending, in which case the turn state
+   * remembers it so cancel can deny it.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {PreparedToolCall} prepared The call.
+   * @return {ToolRequest} The request.
+   */
+  _makeRequest(state, prepared) {
+    const self = this;
+    const call = prepared.getCall();
+    const requestState = new ToolRequestState(self._autoApprove);
+    const request = new ToolRequest(
+      call.getId(),
+      call.getName(),
+      prepared.getArguments(),
+      requestState,
+    );
+    if (!self._autoApprove) {
+      state.registerPending(request);
+    }
+    return request;
+  }
+
+  /**
+   * Propose every request in call order and wait until all have been decided.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<ToolRequest|null>} requests One request per call, null where there is none.
+   */
+  async _awaitApproval(state, turn, requests) {
+    const self = this;
+    const live = requests.filter((x) => x !== null);
+    live.forEach((x) => self._callbacks.toolProposal(turn, x));
+    await Promise.all(live.map((x) => x._getDecision()));
+    live.forEach((x) => state.clearPending(x));
+  }
+
+  /**
+   * Log the calls the user denied.
+   *
+   * @private
+   * @param {TurnState} state State to add to.
+   * @param {Array<PreparedToolCall>} prepared The calls.
+   * @param {Array<ToolRequest|null>} requests One request per call, null where there is none.
+   * @param {Array<boolean>} denied Whether each call was denied.
+   */
+  _logDenied(state, prepared, requests, denied) {
+    const self = this;
+    prepared.forEach((x, index) => {
+      if (denied[index]) {
+        const text = makeBuiltInError(self._getDeniedText(requests[index]));
+        const entry = self._makeEntry(x, text, true);
+        state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
+      }
+    });
+  }
+
+  /**
+   * Get the text of the tool result for a denied call.
+   *
+   * @private
+   * @param {ToolRequest} request The denied request.
+   * @return {string} The denial text with the reason if there is one.
+   */
+  _getDeniedText(request) {
+    const self = this;
+    if (request.getReason() === "") {
+      return DENIED_TEXT;
+    } else {
+      return `${DENIED_TEXT} Reason: ${request.getReason()}`;
+    }
+  }
+
+  /**
+   * Answer the calls in order, logging each as it finishes and counting it.
+   *
+   * Cancel is checked before each call so a tool already running finishes and later ones are
+   * skipped.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation to extend.
+   * @param {Array<PreparedToolCall>} prepared The calls.
+   * @param {Array<ToolRequest|null>} requests One request per call, null where it cannot run.
+   */
+  async _answerCalls(state, turn, messages, prepared, requests) {
+    const self = this;
+    for (let index = 0; index < prepared.length; index++) {
+      if (!state.isCancelled()) {
+        const entry = await self._answerCall(turn, prepared[index], requests[index]);
+        messages.push({role: "tool", tool_call_id: entry.id, content: entry.result});
+        state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
+        state.addToolCalls(1);
+      }
+    }
+  }
+
+  /**
+   * Answer one call. Never rejects.
+   *
+   * A call with a built-in error or beyond the limit is answered with built-in JSON and does not
+   * run the tool, its onError or onToolExecuting.
+   *
+   * @private
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {PreparedToolCall} prepared The call.
+   * @param {ToolRequest|null} request Its request or null if it cannot run.
+   * @return {Promise<Object>} Frozen entry with id, name, arguments, result and error.
+   */
+  async _answerCall(turn, prepared, request) {
+    const self = this;
+    if (prepared.getError() !== null) {
+      return self._makeEntry(prepared, makeBuiltInError(prepared.getError()), true);
+    } else if (request === null) {
+      return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
+    } else {
+      self._callbacks.toolExecuting(turn, request);
+      const result = await prepared.getTool().run(prepared.getArguments());
+      return self._makeEntry(prepared, result.getText(), result.getIsError());
+    }
+  }
+
+  /**
+   * Make the log entry for an answered call.
+   *
+   * @private
+   * @param {PreparedToolCall} prepared The call.
+   * @param {string} result Text sent to the model.
+   * @param {boolean} isError True if the call failed.
+   * @return {Object} Frozen entry with id, name, arguments, result and error.
+   */
+  _makeEntry(prepared, result, isError) {
+    const self = this;
+    return Object.freeze({
+      id: prepared.getCall().getId(),
+      name: prepared.getCall().getName(),
+      arguments: prepared.getLoggedArguments(),
+      result: result,
+      error: isError,
+    });
+  }
+
+  /**
+   * Check a tool call before it runs.
+   *
+   * Unknown tools and bad arguments get a built-in error text.
    *
    * @private
    * @param {ToolCall} call The call requested by the model.
-   * @return {Promise<{result: string, isError: boolean, arguments: *}>} Text for the model,
-   *     whether it is an error and the parsed arguments (the raw text if malformed).
+   * @return {PreparedToolCall} The tool, parsed arguments and any built-in error.
    */
-  async _executeToolCall(call) {
+  _prepareToolCall(call) {
     const self = this;
     const name = call.getName();
     const raw = call.getArguments();
-    const tool = self._toolsByName.get(name);
+    const tool = getIfNoneOrDefault(self._toolsByName.get(name), null);
 
     const parsedResult = tryParseJson(getStringOrDefault(raw, "{}", false));
-    const parsed = {value: parsedResult.getValue(), reason: parsedResult.getErrorMessage()};
-    const parsedValueIsObjectAny = isObject(parsed.value);
-    const parsedValueIsArray = Array.isArray(parsed.value);
-    const parsedValueIsObject = parsedValueIsObjectAny && !parsedValueIsArray;
-    const reason = getIfNoneOrDefault(parsed.reason, "expected a JSON object");
+    const value = parsedResult.getValue();
+    const isParsed = parsedResult.getIsValid();
+    const isPlainObject = isObject(value) && !Array.isArray(value);
+    const reason = getIfNoneOrDefault(parsedResult.getErrorMessage(), "expected a JSON object");
+    const loggedArguments = isParsed ? value : raw;
 
-    const loggedArguments = parsed.reason === null ? parsed.value : raw;
+    const available = self._tools.map((x) => x.getName()).join(", ");
+    const unknownText = `Unknown tool: ${name}. Available tools: ${available}.`;
+    const invalidText = `Invalid JSON arguments for tool ${name}: ${reason}.`;
 
-    if (tool === undefined) {
-      const available = self._tools.map((x) => x.getName()).join(", ");
-      return {
-        result: makeBuiltInError(`Unknown tool: ${name}. Available tools: ${available}.`),
-        isError: true,
-        arguments: loggedArguments,
-      };
-    } else if (parsed.reason !== null || !parsedValueIsObject) {
-      return {
-        result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${reason}.`),
-        isError: true,
-        arguments: loggedArguments,
-      };
+    if (tool === null) {
+      return new PreparedToolCall(call, null, {}, unknownText, loggedArguments);
+    } else if (!isParsed || !isPlainObject) {
+      return new PreparedToolCall(call, tool, {}, invalidText, loggedArguments);
     } else {
-      const result = await tool.run(parsed.value);
-      return {result: result.getText(), isError: result.getIsError(), arguments: parsed.value};
+      return new PreparedToolCall(call, tool, value, null, loggedArguments);
     }
   }
 }
@@ -447,6 +1572,7 @@ class Agent {
  * const agentBuilder = new AgentBuilder();
  * agentBuilder.setModel(model);
  * agentBuilder.addTool(tool);
+ * agentBuilder.setTurnMaxTools(10);
  * const agent = agentBuilder.build();
  */
 class AgentBuilder {
@@ -459,6 +1585,34 @@ class AgentBuilder {
     self._model = null;
     /** @private {Array<Tool>} Tools in the order added. */
     self._tools = [];
+    /** @private {number|null} Most tool calls in one turn or null for no maximum. */
+    self._turnMaxTools = null;
+    /** @private {string} Tool choice, one of the AgentToolChoice values. */
+    self._toolChoice = AgentToolChoice.AUTO;
+    /** @private {boolean} Whether tool calls run without asking. */
+    self._autoApprove = true;
+    /** @private {boolean} Whether onToolProposal was set, which manual approval needs. */
+    self._hasToolProposal = false;
+    /** @private {function(Turn): void} Callback for onThinkingStart, a no-op by default. */
+    self._onThinkingStart = () => {};
+    /** @private {function(Turn): void} Callback for onThinkingEnd, a no-op by default. */
+    self._onThinkingEnd = () => {};
+    /** @private {function(Turn): void} Callback for onReasoning, a no-op by default. */
+    self._onReasoning = () => {};
+    /** @private {function(Turn, ToolRequest): void} Callback for onToolProposal. */
+    self._onToolProposal = () => {};
+    /** @private {function(Turn, ToolRequest): void} Callback for onToolExecuting. */
+    self._onToolExecuting = () => {};
+    /** @private {function(Turn): void} Callback for onToolResults, a no-op by default. */
+    self._onToolResults = () => {};
+    /** @private {function(Turn): void} Callback for onResponse, a no-op by default. */
+    self._onResponse = () => {};
+    /** @private {function(Turn): void} Callback for onError, a no-op by default. */
+    self._onError = () => {};
+    /** @private {function(Turn): void} Callback for onRetry, a no-op by default. */
+    self._onRetry = () => {};
+    /** @private {function(Turn): void} Callback for onCheckpoint, a no-op by default. */
+    self._onCheckpoint = () => {};
   }
 
   /**
@@ -479,6 +1633,136 @@ class AgentBuilder {
   getTools() {
     const self = this;
     return Object.freeze(self._tools.slice());
+  }
+
+  /**
+   * Get the current turnMaxTools.
+   *
+   * @return {number|null} Most tool calls in one turn or null for no maximum.
+   */
+  getTurnMaxTools() {
+    const self = this;
+    return self._turnMaxTools;
+  }
+
+  /**
+   * Get the current toolChoice.
+   *
+   * @return {string} "auto", "required" or "none".
+   */
+  getToolChoice() {
+    const self = this;
+    return self._toolChoice;
+  }
+
+  /**
+   * Get the current autoApprove.
+   *
+   * @return {boolean} True if tool calls run without asking.
+   */
+  getAutoApprove() {
+    const self = this;
+    return self._autoApprove;
+  }
+
+  /**
+   * Get the current onThinkingStart.
+   *
+   * @return {function(Turn): void} Callback for onThinkingStart, a no-op by default.
+   */
+  getOnThinkingStart() {
+    const self = this;
+    return self._onThinkingStart;
+  }
+
+  /**
+   * Get the current onThinkingEnd.
+   *
+   * @return {function(Turn): void} Callback for onThinkingEnd, a no-op by default.
+   */
+  getOnThinkingEnd() {
+    const self = this;
+    return self._onThinkingEnd;
+  }
+
+  /**
+   * Get the current onReasoning.
+   *
+   * @return {function(Turn): void} Callback for onReasoning, a no-op by default.
+   */
+  getOnReasoning() {
+    const self = this;
+    return self._onReasoning;
+  }
+
+  /**
+   * Get the current onToolProposal.
+   *
+   * @return {function(Turn, ToolRequest): void} Callback for onToolProposal, a no-op by default.
+   */
+  getOnToolProposal() {
+    const self = this;
+    return self._onToolProposal;
+  }
+
+  /**
+   * Get the current onToolExecuting.
+   *
+   * @return {function(Turn, ToolRequest): void} Callback for onToolExecuting, a no-op by default.
+   */
+  getOnToolExecuting() {
+    const self = this;
+    return self._onToolExecuting;
+  }
+
+  /**
+   * Get the current onToolResults.
+   *
+   * @return {function(Turn): void} Callback for onToolResults, a no-op by default.
+   */
+  getOnToolResults() {
+    const self = this;
+    return self._onToolResults;
+  }
+
+  /**
+   * Get the current onResponse.
+   *
+   * @return {function(Turn): void} Callback for onResponse, a no-op by default.
+   */
+  getOnResponse() {
+    const self = this;
+    return self._onResponse;
+  }
+
+  /**
+   * Get the current onError.
+   *
+   * @return {function(Turn): void} Callback for onError, a no-op by default.
+   */
+  getOnError() {
+    const self = this;
+    return self._onError;
+  }
+
+  /**
+   * Get the current onRetry.
+   *
+   * @return {function(Turn): void} Callback for onRetry, a no-op by default.
+   */
+  getOnRetry() {
+    const self = this;
+    return self._onRetry;
+  }
+
+  /**
+   * Get the current onCheckpoint.
+   *
+   * @return {function(Turn): void} Callback for onCheckpoint, a no-op by default.
+   */
+  getOnCheckpoint() {
+    const self = this;
+    return self._onCheckpoint;
   }
 
   /**
@@ -507,18 +1791,192 @@ class AgentBuilder {
   }
 
   /**
+   * Set the most tool calls allowed in one turn (default no maximum).
+   *
+   * At the maximum the model gets one final round without tools to summarize and the turn then
+   * resolves with Turn.isCheckpoint true.
+   *
+   * @param {number} count Positive integer.
+   */
+  setTurnMaxTools(count) {
+    const self = this;
+    requirePositiveInteger(count, "Turn max tools");
+    self._turnMaxTools = count;
+  }
+
+  /**
+   * Remove the maximum so a turn is limited only by the model and cancel.
+   */
+  clearTurnMaxTools() {
+    const self = this;
+    self._turnMaxTools = null;
+  }
+
+  /**
+   * Set the tool choice (default "auto"). It is sent with the tools to the model.
+   *
+   * With "required" the model must call a tool in the first round of a turn only. Servers like
+   * vLLM need auto tool choice enabled to accept "auto".
+   *
+   * @param {string} choice "auto", "required" or "none".
+   */
+  setToolChoice(choice) {
+    const self = this;
+    requireOneOf(choice, "Tool choice", TOOL_CHOICES);
+    self._toolChoice = choice;
+  }
+
+  /**
+   * Set whether tool calls run without asking (default true).
+   *
+   * If false, onToolProposal must be set and the turn waits for each request to be approved or
+   * denied.
+   *
+   * @param {boolean} flag True to run tools without asking.
+   */
+  setAutoApprove(flag) {
+    const self = this;
+    requireBoolean(flag, "Auto approve");
+    self._autoApprove = flag;
+  }
+
+  /**
+   * Set the callback called when a model call starts.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnThinkingStart(callback) {
+    const self = this;
+    requireFunction(callback, "onThinkingStart");
+    self._onThinkingStart = callback;
+  }
+
+  /**
+   * Set the callback called when a model call finishes, whatever the outcome.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnThinkingEnd(callback) {
+    const self = this;
+    requireFunction(callback, "onThinkingEnd");
+    self._onThinkingEnd = callback;
+  }
+
+  /**
+   * Set the callback called when a model call returned reasoning text.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnReasoning(callback) {
+    const self = this;
+    requireFunction(callback, "onReasoning");
+    self._onReasoning = callback;
+  }
+
+  /**
+   * Set the callback called for each tool call awaiting approval, never on auto-approve.
+   *
+   * @param {function(Turn, ToolRequest): void} callback Function taking Turn and ToolRequest.
+   */
+  setOnToolProposal(callback) {
+    const self = this;
+    requireFunction(callback, "onToolProposal");
+    self._onToolProposal = callback;
+    self._hasToolProposal = true;
+  }
+
+  /**
+   * Set the callback called right before a tool runs.
+   *
+   * @param {function(Turn, ToolRequest): void} callback Function taking Turn and ToolRequest.
+   */
+  setOnToolExecuting(callback) {
+    const self = this;
+    requireFunction(callback, "onToolExecuting");
+    self._onToolExecuting = callback;
+  }
+
+  /**
+   * Set the callback called after all tool calls of a round are answered.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnToolResults(callback) {
+    const self = this;
+    requireFunction(callback, "onToolResults");
+    self._onToolResults = callback;
+  }
+
+  /**
+   * Set the callback called when the turn resolved.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnResponse(callback) {
+    const self = this;
+    requireFunction(callback, "onResponse");
+    self._onResponse = callback;
+  }
+
+  /**
+   * Set the callback called when a failure rejected the turn, never on cancel.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnError(callback) {
+    const self = this;
+    requireFunction(callback, "onError");
+    self._onError = callback;
+  }
+
+  /**
+   * Set the callback called when a model call is retried after a transient failure.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnRetry(callback) {
+    const self = this;
+    requireFunction(callback, "onRetry");
+    self._onRetry = callback;
+  }
+
+  /**
+   * Set the callback called at the end of every completed round.
+   *
+   * @param {function(Turn): void} callback Function taking Turn.
+   */
+  setOnCheckpoint(callback) {
+    const self = this;
+    requireFunction(callback, "onCheckpoint");
+    self._onCheckpoint = callback;
+  }
+
+  /**
    * Build the agent. Later changes to this builder do not affect it.
    *
    * @return {Agent} The new agent.
    */
   build() {
     const self = this;
+    const hasNoProposalHandler = !self._autoApprove && !self._hasToolProposal;
     if (self._model === null) {
       throw new Error("Model must be set.");
+    } else if (hasNoProposalHandler) {
+      throw new Error("onToolProposal must be set when autoApprove is false.");
     } else {
       return new Agent(self);
     }
   }
 }
 
-export {Agent, AgentBuilder, AgentLimits, AgentTurnResponse, TurnSettler};
+export {
+  Agent,
+  AgentBuilder,
+  AgentCallbacks,
+  AgentToolChoice,
+  AgentTurnResponse,
+  AgentTurnResponseBuilder,
+  PreparedToolCall,
+  RoundPlan,
+  TurnSettler,
+};

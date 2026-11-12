@@ -7,7 +7,7 @@
 export {Model, ModelBuilder} from "./model.js";
 export {Prompt} from "./prompt.js";
 export {FetchTransportStrategy} from "./transport.js";
-export {Agent, AgentBuilder} from "./agent.js";
+export {Agent, AgentBuilder, AgentToolChoice} from "./agent.js";
 export {Turn, TurnResponse, TurnResponseType} from "./turn.js";
 export {
   Tool,
@@ -15,5 +15,6 @@ export {
   ToolCall,
   ToolObjectParamsBuilder,
   ToolProperty,
+  ToolRequest,
   ToolResult,
 } from "./tool.js";

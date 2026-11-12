@@ -240,6 +240,36 @@ function isObject(value) {
 }
 
 /**
+ * Determine if a value is thenable, meaning an object or function with a then function.
+ *
+ * @example
+ * isThenable(Promise.resolve(1));  // true
+ * isThenable({then: () => {}});  // true
+ * isThenable(5);  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value has a then function.
+ */
+function isThenable(value) {
+  const isContainer = isObject(value) || typeof value === "function";
+  return isContainer && typeof value.then === "function";
+}
+
+/**
+ * Values allowed for the tool choice of an agent.
+ *
+ * AUTO lets the model choose, REQUIRED makes it call a tool in the first round of a turn and NONE
+ * stops it calling tools.
+ *
+ * @readonly
+ * @enum {string}
+ */
+const AgentToolChoice = Object.freeze({AUTO: "auto", REQUIRED: "required", NONE: "none"});
+
+/** The values of AgentToolChoice in one frozen list. */
+const TOOL_CHOICES = Object.freeze(Object.values(AgentToolChoice));
+
+/**
  * Immutable outcome of trying to parse JSON text.
  *
  * Tells apart text which is not valid JSON from text which is valid JSON holding null.
@@ -446,8 +476,11 @@ function requireTool(value, name) {
 }
 
 export {
+  AgentToolChoice,
   JsonParseResult,
+  TOOL_CHOICES,
   isObject,
+  isThenable,
   tryParseJson,
   parseJsonOrDefault,
   getJsonTextOrDefault,
