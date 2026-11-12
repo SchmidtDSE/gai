@@ -17,6 +17,7 @@ import {
   raceAbort,
 } from "./request.js";
 import {
+  getStringOrDefault,
   requireArray,
   requireBoolean,
   requireFiniteInRange,
@@ -426,10 +427,10 @@ class Model {
     const self = this;
     const userMessages = messages.filter((x) => x.role === "user");
     const lastUser = userMessages[userMessages.length - 1];
-    if (lastUser !== undefined && typeof lastUser.content === "string") {
-      return lastUser.content;
-    } else {
+    if (lastUser === undefined) {
       return "";
+    } else {
+      return getStringOrDefault(lastUser.content, "");
     }
   }
 

@@ -5,6 +5,7 @@
  */
 
 import {
+  getStringOrDefault,
   isObject,
   parseJsonOrDefault,
   requireFunction,
@@ -232,11 +233,7 @@ class Tool {
     const self = this;
     try {
       const text = self._onError(error);
-      if (typeof text === "string") {
-        return text;
-      } else {
-        return defaultOnError(error);
-      }
+      return getStringOrDefault(text, defaultOnError(error));
     } catch (e) {
       return defaultOnError(error);
     }
