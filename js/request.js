@@ -53,6 +53,33 @@ function isClientHeaderHost(url, suffixes) {
 }
 
 /**
+ * Build one chat message for the request body, optionally marking it for prompt caching.
+ *
+ * Providers that support prompt caching (for example through OpenRouter) cache everything up to
+ * and including a message part carrying an ephemeral cache_control marker. Those markers can only
+ * be attached to structured content parts, so a plain string message is rewritten as a single
+ * text part with the marker. Messages that are not marked, and messages whose content is already
+ * structured (such as tool results or multi-part content), are passed through unchanged so their
+ * shape is never altered. The input message is never mutated.
+ *
+ * @example
+ * buildRequestMessage({role: "user", content: "hi"}, true);
+ * // {role: "user", content: [{type: "text", text: "hi", cache_control: {type: "ephemeral"}}]}
+ *
+ * @param {Object} message Chat message in OpenAI format.
+ * @param {boolean} isCached True if this message should carry the cache marker.
+ * @return {Object} The message to send, either the original or a copy with a cache marker.
+ */
+function buildRequestMessage(message, isCached) {
+  if (isCached && typeof message.content === "string") {
+    const part = {type: "text", text: message.content, cache_control: {type: "ephemeral"}};
+    return {...message, content: [part]};
+  } else {
+    return message;
+  }
+}
+
+/**
  * Build the JSON request body for a conversation.
  *
  * Prompt caching marks only the first user message so the cached prefix stays stable.
@@ -70,13 +97,7 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   const firstUserIndex = messages.findIndex((x) => x.role === "user");
 
   const getMessage = (message, index) => {
-    const isCached = model.getPromptCache() && index === firstUserIndex;
-    if (isCached && typeof message.content === "string") {
-      const part = {type: "text", text: message.content, cache_control: {type: "ephemeral"}};
-      return {...message, content: [part]};
-    } else {
-      return message;
-    }
+    return buildRequestMessage(message, model.getPromptCache() && index === firstUserIndex);
   };
 
   let body = {
@@ -397,6 +418,7 @@ export {
   ParsedResponse,
   isClientHeaderHost,
   buildRequestBody,
+  buildRequestMessage,
   buildRequestHeaders,
   parseResponse,
   isTransientError,
