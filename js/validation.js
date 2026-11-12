@@ -213,7 +213,38 @@ function requireOneOf(value, name, allowed) {
 }
 
 /**
- * Check that a value is an AbortSignal.
+ * Check if a value exposes the accessor style of abort signal.
+ *
+ * This is the style of ToolAbortSignal: getAborted, getReason, addAbortListener and
+ * removeAbortListener functions.
+ *
+ * @example
+ * hasAbortAccessors({
+ *   getAborted: () => false,
+ *   getReason: () => undefined,
+ *   addAbortListener: () => {},
+ *   removeAbortListener: () => {},
+ * });  // true
+ * hasAbortAccessors(new AbortController().signal);  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if all four accessor functions are present.
+ */
+function hasAbortAccessors(value) {
+  return (
+    isObject(value) &&
+    ["getAborted", "getReason", "addAbortListener", "removeAbortListener"].every(
+      (name) => typeof value[name] === "function",
+    )
+  );
+}
+
+/**
+ * Check that a value acts like an abort signal.
+ *
+ * Duck typed, so any signal-like object is accepted: either one like the browser AbortSignal
+ * with an aborted boolean and addEventListener and removeEventListener functions or one with
+ * the accessors described by hasAbortAccessors.
  *
  * @example
  * requireAbortSignal(new AbortController().signal, "Signal");  // Accepted
@@ -223,8 +254,13 @@ function requireOneOf(value, name, allowed) {
  * @param {string} name Name of the parameter for the error message.
  */
 function requireAbortSignal(value, name) {
-  if (!(value instanceof AbortSignal)) {
-    throw new Error(`${name} must be an AbortSignal.`);
+  const nativeLike =
+    isObject(value) &&
+    typeof value.aborted === "boolean" &&
+    typeof value.addEventListener === "function" &&
+    typeof value.removeEventListener === "function";
+  if (!nativeLike && !hasAbortAccessors(value)) {
+    throw new Error(`${name} must be an abort signal.`);
   }
 }
 
@@ -555,6 +591,7 @@ export {
   DEFAULT_TIMER,
   JsonParseResult,
   TOOL_CHOICES,
+  hasAbortAccessors,
   isObject,
   isScalar,
   isThenable,

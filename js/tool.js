@@ -8,6 +8,7 @@
 import {
   DEFAULT_TIMER,
   getStringOrDefault,
+  hasAbortAccessors,
   isObject,
   isScalar,
   makeAbortError,
@@ -24,6 +25,124 @@ import {
   requireToolName,
   requireToolParams,
 } from "./validation.js";
+
+/**
+ * Immutable view of an abort signal with accessor methods.
+ *
+ * The browser AbortSignal only has properties so this wraps one to give getAborted, getReason
+ * and listener methods. The wrapped signal is left untouched.
+ *
+ * @example
+ * const controller = new AbortController();
+ * const signal = new ToolAbortSignal(controller.signal);
+ * signal.getAborted();  // false
+ * controller.abort();
+ * signal.getAborted();  // true
+ */
+class ToolAbortSignal {
+  /**
+   * Create a view of a signal.
+   *
+   * @param {AbortSignal} signal The signal to wrap.
+   */
+  constructor(signal) {
+    const self = this;
+    /** @private {AbortSignal} The wrapped signal. */
+    self._signal = signal;
+    Object.freeze(self);
+  }
+
+  /**
+   * Determine if the signal has aborted.
+   *
+   * @return {boolean} True if aborted.
+   */
+  getAborted() {
+    const self = this;
+    return self._signal.aborted;
+  }
+
+  /**
+   * Get why the signal aborted.
+   *
+   * @return {*} The abort reason or undefined if the signal has not aborted.
+   */
+  getReason() {
+    const self = this;
+    return self._signal.reason;
+  }
+
+  /**
+   * Call a listener once when the signal aborts.
+   *
+   * @example
+   * signal.addAbortListener(() => console.log("aborted"));
+   *
+   * @param {function(): void} listener Function to call on abort.
+   */
+  addAbortListener(listener) {
+    const self = this;
+    self._signal.addEventListener("abort", listener, {once: true});
+  }
+
+  /**
+   * Stop a listener added with addAbortListener from being called.
+   *
+   * @param {function(): void} listener The listener to remove.
+   */
+  removeAbortListener(listener) {
+    const self = this;
+    self._signal.removeEventListener("abort", listener);
+  }
+}
+
+/**
+ * Abort signal which never aborts, used when a caller has none.
+ *
+ * @example
+ * const signal = new NoOpAbortSignal();
+ * signal.getAborted();  // false
+ */
+class NoOpAbortSignal {
+  /**
+   * Create a signal which never aborts.
+   */
+  constructor() {
+    Object.freeze(this);
+  }
+
+  /**
+   * Determine if the signal has aborted.
+   *
+   * @return {boolean} Always false.
+   */
+  getAborted() {
+    return false;
+  }
+
+  /**
+   * Get why the signal aborted.
+   *
+   * @return {*} Always undefined.
+   */
+  getReason() {
+    return undefined;
+  }
+
+  /**
+   * Ignore a listener as the signal never aborts.
+   *
+   * @param {function(): void} listener Ignored.
+   */
+  addAbortListener(listener) {}
+
+  /**
+   * Ignore a listener as none was added.
+   *
+   * @param {function(): void} listener Ignored.
+   */
+  removeAbortListener(listener) {}
+}
 
 /**
  * Immutable tool call requested by a model.
@@ -307,16 +426,21 @@ class Tool {
    * const cancellable = await tool.run({expression: "5 + 5"}, controller.signal);
    *
    * @param {Object} args Parsed arguments.
-   * @param {AbortSignal=} signal Optional signal which aborts the run, for example of a turn.
+   * @param {AbortSignal|ToolAbortSignal=} signal Optional signal which aborts the run, for
+   *     example of a turn. Any signal-like object is accepted, see requireAbortSignal.
    * @return {Promise<ToolResult>} Text for the model and whether it is an error.
    */
   async run(args, signal) {
     const self = this;
-    if (signal !== undefined) {
+    let parentSignal;
+    if (signal === undefined) {
+      parentSignal = new NoOpAbortSignal();
+    } else {
       requireAbortSignal(signal, "Signal");
+      parentSignal = hasAbortAccessors(signal) ? signal : new ToolAbortSignal(signal);
     }
 
-    const outcome = await self._tryExecute(args, signal);
+    const outcome = await self._tryExecute(args, parentSignal);
     if (outcome.error === null) {
       return new ToolResult(outcome.text, false);
     } else {
@@ -361,41 +485,41 @@ class Tool {
    *
    * @private
    * @param {Object} args Parsed arguments.
-   * @param {AbortSignal|undefined} parentSignal Signal of the caller or undefined if none.
+   * @param {ToolAbortSignal|NoOpAbortSignal} parentSignal Signal of the caller.
    * @return {Promise<{text: ?string, error: *}>} Text on success or the thrown value on failure.
    */
   async _tryExecute(args, parentSignal) {
     const self = this;
     const controller = new AbortController();
+    const ownSignal = new ToolAbortSignal(controller.signal);
     const timerId = self._startTimer(controller);
 
     /**
      * Abort the run because the caller's signal aborted.
      *
      * @example
-     * parentSignal.addEventListener("abort", onParentAbort, {once: true});
+     * parentSignal.addAbortListener(onParentAbort);
      */
     const onParentAbort = () => controller.abort(makeAbortError());
-    if (parentSignal !== undefined) {
-      parentSignal.addEventListener("abort", onParentAbort, {once: true});
-      if (parentSignal.aborted) {
-        onParentAbort();
-      }
+    parentSignal.addAbortListener(onParentAbort);
+    if (parentSignal.getAborted()) {
+      onParentAbort();
     }
 
     try {
-      const value = await raceAbort(self._callExecute(args, controller.signal), controller.signal);
+      const value = await raceAbort(
+        self._callExecute(args, controller.signal, ownSignal),
+        controller.signal,
+      );
       return {text: self._toText(value), error: null};
     } catch (e) {
-      const error = controller.signal.aborted ? controller.signal.reason : e;
+      const error = ownSignal.getAborted() ? ownSignal.getReason() : e;
       return {text: null, error: error};
     } finally {
       if (timerId !== null) {
         self._timer.clear(timerId);
       }
-      if (parentSignal !== undefined) {
-        parentSignal.removeEventListener("abort", onParentAbort);
-      }
+      parentSignal.removeAbortListener(onParentAbort);
     }
   }
 
@@ -404,13 +528,14 @@ class Tool {
    *
    * @private
    * @param {Object} args Parsed arguments.
-   * @param {AbortSignal} signal Signal given to execute.
+   * @param {AbortSignal} signal Native signal given to execute.
+   * @param {ToolAbortSignal} view View of the same signal.
    * @return {Promise<*>} What execute returned.
    */
-  async _callExecute(args, signal) {
+  async _callExecute(args, signal, view) {
     const self = this;
-    if (signal.aborted) {
-      throw signal.reason;
+    if (view.getAborted()) {
+      throw view.getReason();
     }
     return await self._execute(args, signal);
   }
@@ -1617,7 +1742,9 @@ class ToolRequestAndCall {
 
 export {
   CANCELLED_REASON,
+  NoOpAbortSignal,
   Tool,
+  ToolAbortSignal,
   ToolBuilder,
   ToolCall,
   ToolDecision,

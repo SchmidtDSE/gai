@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ToolBuilder, ToolResult} from "gai";
+import {NoOpAbortSignal, ToolAbortSignal, ToolBuilder, ToolResult} from "gai";
 import {
   EXPRESSION_DESCRIPTION,
   KALKER_DESCRIPTION,
@@ -302,7 +302,86 @@ function buildToolTests() {
     QUnit.test("run rejects a signal which is not an AbortSignal", async function (assert) {
       const tool = makeBuilder().build();
       const error = await getRejection(tool.run({}, "notasignal"));
-      assert.strictEqual(error.message, "Signal must be an AbortSignal.");
+      assert.strictEqual(error.message, "Signal must be an abort signal.");
+    });
+
+    QUnit.test("run accepts a duck typed signal with accessors", async function (assert) {
+      let listener = null;
+      let removed = 0;
+      const fake = {
+        getAborted: () => false,
+        getReason: () => undefined,
+        addAbortListener: (l) => {
+          listener = l;
+        },
+        removeAbortListener: () => {
+          removed += 1;
+        },
+      };
+      const tool = makeBuilder(() => new Promise(() => {})).build();
+      const pending = tool.run({}, fake);
+      await tick();
+      listener();
+      const result = await pending;
+      assert.ok(result.getIsError());
+      assert.deepEqual(JSON.parse(result.getText()), {
+        success: false,
+        error: "Request was cancelled.",
+      });
+      assert.strictEqual(removed, 1);
+    });
+
+    QUnit.test("run accepts a duck typed native-like signal", async function (assert) {
+      const listeners = [];
+      const fake = {
+        aborted: false,
+        addEventListener: (type, l) => listeners.push(l),
+        removeEventListener: () => {},
+      };
+      const tool = makeBuilder(() => new Promise(() => {})).build();
+      const pending = tool.run({}, fake);
+      await tick();
+      listeners[0]();
+      assert.ok((await pending).getIsError());
+    });
+
+    QUnit.test("ToolAbortSignal reflects the wrapped signal", function (assert) {
+      const controller = new AbortController();
+      const signal = new ToolAbortSignal(controller.signal);
+      let calls = 0;
+      const listener = () => {
+        calls += 1;
+      };
+      signal.addAbortListener(listener);
+      assert.strictEqual(signal.getAborted(), false);
+      assert.strictEqual(signal.getReason(), undefined);
+      controller.abort("why");
+      assert.strictEqual(signal.getAborted(), true);
+      assert.strictEqual(signal.getReason(), "why");
+      assert.strictEqual(calls, 1);
+      assert.ok(Object.isFrozen(signal));
+    });
+
+    QUnit.test("ToolAbortSignal removes listeners", function (assert) {
+      const controller = new AbortController();
+      const signal = new ToolAbortSignal(controller.signal);
+      let calls = 0;
+      const listener = () => {
+        calls += 1;
+      };
+      signal.addAbortListener(listener);
+      signal.removeAbortListener(listener);
+      controller.abort();
+      assert.strictEqual(calls, 0);
+    });
+
+    QUnit.test("NoOpAbortSignal never aborts and ignores listeners", function (assert) {
+      const signal = new NoOpAbortSignal();
+      signal.addAbortListener(() => {});
+      signal.removeAbortListener(() => {});
+      assert.strictEqual(signal.getAborted(), false);
+      assert.strictEqual(signal.getReason(), undefined);
+      assert.ok(Object.isFrozen(signal));
     });
 
     QUnit.test("there is no execute timeout by default", function (assert) {
