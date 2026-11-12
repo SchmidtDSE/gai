@@ -9,3 +9,11 @@ export {Prompt} from "./prompt.js";
 export {FetchTransportStrategy} from "./transport.js";
 export {Agent, AgentBuilder} from "./agent.js";
 export {Turn, TurnResponse, TurnResponseType} from "./turn.js";
+export {
+  Tool,
+  ToolBuilder,
+  ToolCall,
+  ToolObjectParamsBuilder,
+  ToolProperty,
+  ToolResult,
+} from "./tool.js";

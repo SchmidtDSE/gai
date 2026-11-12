@@ -4,13 +4,69 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {isObject} from "validation";
+import {
+  getArrayOrDefault,
+  getAsString,
+  getJsonTextOrDefault,
+  getIfNoneOrDefault,
+  getStringOrDefault,
+  isObject,
+  parseJsonOrDefault,
+  tryParseJson,
+} from "validation";
 
 /**
  * Register the validation tests with QUnit.
  */
 function buildValidationTests() {
   QUnit.module("Validation", function () {
+    QUnit.test("getArrayOrDefault returns arrays and defaults non-arrays", function (assert) {
+      const items = [1, 2];
+      assert.strictEqual(getArrayOrDefault(items, []), items);
+      assert.deepEqual(getArrayOrDefault([], [1]), []);
+      assert.deepEqual(getArrayOrDefault("abc", []), []);
+      assert.deepEqual(getArrayOrDefault({length: 1}, []), []);
+      assert.strictEqual(getArrayOrDefault(undefined, null), null);
+      assert.strictEqual(getArrayOrDefault(null, 5), 5);
+    });
+
+    QUnit.test("getIfNoneOrDefault defaults only null and undefined", function (assert) {
+      assert.strictEqual(getIfNoneOrDefault(null, "none"), "none");
+      assert.strictEqual(getIfNoneOrDefault(undefined, "none"), "none");
+      assert.strictEqual(getIfNoneOrDefault("", "none"), "");
+      assert.strictEqual(getIfNoneOrDefault(0, "none"), 0);
+      assert.strictEqual(getIfNoneOrDefault(false, "none"), false);
+      assert.strictEqual(getIfNoneOrDefault("abc", "none"), "abc");
+    });
+
+    QUnit.test("getStringOrDefault returns strings and defaults non-strings", function (assert) {
+      assert.strictEqual(getStringOrDefault("abc", "none"), "abc");
+      assert.strictEqual(getStringOrDefault("", "none"), "");
+      assert.strictEqual(getStringOrDefault(5, "none"), "none");
+      assert.strictEqual(getStringOrDefault(null, null), null);
+      assert.strictEqual(getStringOrDefault(undefined, "none", false), "none");
+    });
+
+    QUnit.test("getStringOrDefault handles emptiness", function (assert) {
+      assert.strictEqual(getStringOrDefault("  ", "none", false), "none");
+      assert.strictEqual(getStringOrDefault("", "none", false), "none");
+      assert.strictEqual(getStringOrDefault("  ", "none", true), "  ");
+      assert.strictEqual(getStringOrDefault("x", "none", false), "x");
+    });
+
+    QUnit.test("getAsString passes strings and serializes objects", function (assert) {
+      assert.strictEqual(getAsString("abc"), "abc");
+      assert.strictEqual(getAsString(""), "");
+      assert.strictEqual(getAsString({a: 1}), "{\"a\":1}");
+      assert.strictEqual(getAsString([1, 2]), "[1,2]");
+    });
+
+    QUnit.test("getAsString returns empty string for other values", function (assert) {
+      assert.strictEqual(getAsString(5), "");
+      assert.strictEqual(getAsString(null), "");
+      assert.strictEqual(getAsString(undefined), "");
+    });
+
     QUnit.test("isObject accepts non-null objects", function (assert) {
       assert.ok(isObject({}));
       assert.ok(isObject({send: () => {}}));
@@ -23,6 +79,39 @@ function buildValidationTests() {
       assert.notOk(isObject("text"));
       assert.notOk(isObject(5));
       assert.notOk(isObject(() => {}));
+    });
+
+    QUnit.test("tryParseJson parses valid text", function (assert) {
+      const result = tryParseJson("{\"a\": [1, 2]}");
+      assert.ok(result.getIsValid());
+      assert.deepEqual(result.getValue(), {a: [1, 2]});
+      assert.strictEqual(result.getErrorMessage(), null);
+      assert.ok(Object.isFrozen(result));
+    });
+
+    QUnit.test("tryParseJson tells valid null from invalid text", function (assert) {
+      const valid = tryParseJson("null");
+      assert.ok(valid.getIsValid());
+      assert.strictEqual(valid.getValue(), null);
+
+      const invalid = tryParseJson("{oops");
+      assert.notOk(invalid.getIsValid());
+      assert.strictEqual(invalid.getValue(), null);
+      assert.strictEqual(typeof invalid.getErrorMessage(), "string");
+      assert.notOk(tryParseJson(undefined).getIsValid());
+    });
+
+    QUnit.test("parseJsonOrDefault parses valid text and defaults invalid text", function (assert) {
+      assert.deepEqual(parseJsonOrDefault("{\"a\": 1}", null), {a: 1});
+      assert.strictEqual(parseJsonOrDefault("null", 5), null);
+      assert.strictEqual(parseJsonOrDefault("{oops", 5), 5);
+      assert.strictEqual(parseJsonOrDefault(undefined, "none"), "none");
+    });
+
+    QUnit.test("getJsonTextOrDefault keeps valid text, defaults invalid", function (assert) {
+      assert.strictEqual(getJsonTextOrDefault("{\"a\": 1}", "{}"), "{\"a\": 1}");
+      assert.strictEqual(getJsonTextOrDefault("{oops", "{}"), "{}");
+      assert.strictEqual(getJsonTextOrDefault(undefined, "{}"), "{}");
     });
   });
 }
