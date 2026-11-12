@@ -418,26 +418,20 @@ class Agent {
     const parsedValueIsObject = parsedValueIsObjectAny && !parsedValueIsArray;
     const reason = getIfNoneOrDefault(parsed.reason, "expected a JSON object");
 
-    const getLoggedArguments = () => {
-      if (parsed.reason === null) {
-        return parsed.value;
-      } else {
-        return raw;
-      }
-    };
+    const loggedArguments = parsed.reason === null ? parsed.value : raw;
 
     if (tool === undefined) {
       const available = self._tools.map((x) => x.getName()).join(", ");
       return {
         result: makeBuiltInError(`Unknown tool: ${name}. Available tools: ${available}.`),
         isError: true,
-        arguments: getLoggedArguments(),
+        arguments: loggedArguments,
       };
     } else if (parsed.reason !== null || !parsedValueIsObject) {
       return {
         result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${reason}.`),
         isError: true,
-        arguments: getLoggedArguments(),
+        arguments: loggedArguments,
       };
     } else {
       const result = await tool.run(parsed.value);
