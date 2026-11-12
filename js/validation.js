@@ -255,8 +255,19 @@ function isThenable(value) {
   return isContainer && typeof value.then === "function";
 }
 
-/** Values allowed for the tool choice of an agent. */
-const TOOL_CHOICES = Object.freeze(["auto", "required", "none"]);
+/**
+ * Values allowed for the tool choice of an agent.
+ *
+ * AUTO lets the model choose, REQUIRED makes it call a tool in the first round of a turn and NONE
+ * stops it calling tools.
+ *
+ * @readonly
+ * @enum {string}
+ */
+const AgentToolChoice = Object.freeze({AUTO: "auto", REQUIRED: "required", NONE: "none"});
+
+/** The values of AgentToolChoice in one frozen list. */
+const TOOL_CHOICES = Object.freeze(Object.values(AgentToolChoice));
 
 /**
  * Immutable outcome of trying to parse JSON text.
@@ -465,6 +476,7 @@ function requireTool(value, name) {
 }
 
 export {
+  AgentToolChoice,
   JsonParseResult,
   TOOL_CHOICES,
   isObject,

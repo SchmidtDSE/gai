@@ -188,15 +188,25 @@ class AgentCallbacks {
    */
   toolProposal(turn, request) {
     const self = this;
-    const guarded = async (guardedTurn, guardedRequest) => {
-      try {
-        await self._onToolProposal(guardedTurn, guardedRequest);
-      } catch (error) {
-        guardedRequest.deny(APPROVAL_FAILED_REASON);
-        throw error;
-      }
-    };
-    fireCallback(guarded, turn, request);
+    fireCallback((x, y) => self._proposeOrDeny(x, y), turn, request);
+  }
+
+  /**
+   * Call onToolProposal and deny the request if it fails, then rethrow so the failure is logged.
+   *
+   * @private
+   * @param {Turn} turn The turn.
+   * @param {ToolRequest} request The request to approve or deny.
+   * @return {Promise<void>} Rejects with whatever the callback threw or rejected with.
+   */
+  async _proposeOrDeny(turn, request) {
+    const self = this;
+    try {
+      await self._onToolProposal(turn, request);
+    } catch (error) {
+      request.deny(APPROVAL_FAILED_REASON);
+      throw error;
+    }
   }
 
   /**

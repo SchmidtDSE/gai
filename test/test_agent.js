@@ -421,13 +421,7 @@ function buildAgentTests() {
     });
 
     QUnit.test("turn settler runs rounds until resolveState says settled", async function (assert) {
-      const outcome = new AgentTurnResponse(
-        null,
-        "text",
-        Object.freeze([]),
-        null,
-        new RoundPlan(null, false),
-      );
+      const outcome = new AgentTurnResponse(null, "text", null, new RoundPlan(null, false));
       let executed = 0;
       const seen = [];
       const settler = new TurnSettler(
@@ -718,6 +712,31 @@ function buildAgentTests() {
       const body = JSON.parse(transport.calls[0].message);
       assert.notOk("tools" in body);
       assert.notOk("tool_choice" in body);
+    });
+
+    QUnit.test("an internal failure rejects the turn instead of hanging", async function (assert) {
+      let reads = 0;
+      const brokenPrompt = {
+        getCompleteResponse: async () => "text",
+        getReasoning: () => null,
+        getToolCalls: () => {
+          reads += 1;
+          if (reads > 1) {
+            throw new Error("broken prompt");
+          }
+          return [];
+        },
+        cancel: () => {},
+      };
+      const model = {_sendConversation: () => brokenPrompt};
+      const original = console.error;
+      console.error = () => {};
+      try {
+        const error = await getRejection(makeAgent(model).send("hi").getCompleteLog());
+        assert.strictEqual(error.message, "broken prompt");
+      } finally {
+        console.error = original;
+      }
     });
   });
 }

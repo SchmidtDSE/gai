@@ -10,6 +10,7 @@ import {
   getJsonTextOrDefault,
   getIfNoneOrDefault,
   getStringOrDefault,
+  AgentToolChoice,
   TOOL_CHOICES,
   isObject,
   isThenable,
@@ -46,6 +47,7 @@ function buildValidationTests() {
     QUnit.test("TOOL_CHOICES lists the three tool choices and is frozen", function (assert) {
       assert.deepEqual([...TOOL_CHOICES], ["auto", "required", "none"]);
       assert.ok(Object.isFrozen(TOOL_CHOICES));
+      assert.deepEqual([...TOOL_CHOICES], Object.values(AgentToolChoice));
     });
 
     QUnit.test("getIfNoneOrDefault defaults only null and undefined", function (assert) {

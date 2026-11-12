@@ -11,6 +11,7 @@ import {makeAbortError, raceAbort} from "./request.js";
 import {ToolRequest, ToolRequestState, ToolRequestStatus} from "./tool_request.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
+  AgentToolChoice,
   TOOL_CHOICES,
   getIfNoneOrDefault,
   getJsonTextOrDefault,
@@ -25,17 +26,6 @@ import {
   requireTool,
   tryParseJson,
 } from "./validation.js";
-
-/**
- * Values allowed for the tool choice of an agent.
- *
- * AUTO lets the model choose, REQUIRED makes it call a tool in the first round of a turn and NONE
- * stops it calling tools.
- *
- * @readonly
- * @enum {string}
- */
-const AgentToolChoice = Object.freeze({AUTO: "auto", REQUIRED: "required", NONE: "none"});
 
 /** Text of the tool result for a call the user denied. */
 const DENIED_TEXT = "The user denied this tool call.";
@@ -185,7 +175,7 @@ class PreparedToolCall {
 }
 
 /**
- * Immutable outcome of one round of a turn: a model call and the tools it asked for.
+ * Immutable outcome of the model call of one round.
  *
  * On success the error is null. On failure the prompt and content may be null.
  */
@@ -195,19 +185,15 @@ class AgentTurnResponse {
    *
    * @param {Prompt|null} prompt Prompt returned by the model or null if sending threw.
    * @param {string|null} content Complete response text or null on failure.
-   * @param {Array<Object>} toolResults One entry per tool call answered with id, name, arguments,
-   *     result and error.
    * @param {*} error What the call threw or null on success.
    * @param {RoundPlan} plan Plan the round followed.
    */
-  constructor(prompt, content, toolResults, error, plan) {
+  constructor(prompt, content, error, plan) {
     const self = this;
     /** @private {Prompt|null} Prompt returned by the model. */
     self._prompt = prompt;
     /** @private {string|null} Complete response text. */
     self._content = content;
-    /** @private {Array<Object>} Results of the tool calls answered, in order. */
-    self._toolResults = toolResults;
     /** @private {*} What the call threw or null. */
     self._error = error;
     /** @private {RoundPlan} Plan the round followed. */
@@ -233,16 +219,6 @@ class AgentTurnResponse {
   getContent() {
     const self = this;
     return self._content;
-  }
-
-  /**
-   * Get the results of the tool calls answered after the model call.
-   *
-   * @return {Array<Object>} Frozen list in call order, empty if no tools were requested.
-   */
-  getToolResults() {
-    const self = this;
-    return self._toolResults;
   }
 
   /**
@@ -529,6 +505,7 @@ class Agent {
     const self = this;
     return self._callbacks.getOnCheckpoint();
   }
+
   /**
    * Send a message. The work starts on the next microtask.
    *
@@ -548,9 +525,22 @@ class Agent {
 
     Promise.resolve()
       .then(() => self._run(state, turn, message))
-      .catch((error) => console.error("Gai internal error", error));
+      .catch((error) => self._failTurn(state, error));
 
     return turn;
+  }
+
+  /**
+   * Log an unexpected internal failure and reject the turn so it does not hang.
+   *
+   * @private
+   * @param {TurnState} state State to reject, which does nothing if it already settled.
+   * @param {*} error The failure.
+   */
+  _failTurn(state, error) {
+    const self = this;
+    console.error("Gai internal error", error);
+    state.reject(error);
   }
 
   /**
@@ -623,19 +613,19 @@ class Agent {
    * @param {Turn} turn Turn passed to callbacks.
    * @param {Array<Object>} messages Conversation to send and extend.
    * @param {number} round Number of the round starting at 1.
-   * @return {Promise<AgentTurnResponse>} The prompt, content, tool results and error where error
+   * @return {Promise<AgentTurnResponse>} The prompt, content and error where error
    *     is null on success.
    */
   async _executeTurn(state, turn, messages, round) {
     const self = this;
     const plan = self._planRound(state, round);
 
-    let response = new AgentTurnResponse(null, null, Object.freeze([]), null, plan);
+    let response = new AgentTurnResponse(null, null, null, plan);
     if (!state.isCancelled()) {
       try {
         response = await self._callAndRun(state, turn, messages, plan);
       } catch (error) {
-        response = new AgentTurnResponse(null, null, Object.freeze([]), error, plan);
+        response = new AgentTurnResponse(null, null, error, plan);
       }
     }
     return response;
@@ -657,20 +647,18 @@ class Agent {
     const self = this;
     const modelResponse = await self._callModel(state, turn, messages, plan);
 
-    let toolResults = Object.freeze([]);
     if (modelResponse.getError() === null && !state.isCancelled()) {
       const toolCalls = modelResponse.getPrompt().getToolCalls();
       self._recordModelOutput(state, turn, modelResponse);
       if (toolCalls.length > 0 && !plan.isFinal()) {
         const content = modelResponse.getContent();
-        toolResults = await self._runToolCalls(state, turn, messages, content, toolCalls);
+        await self._runToolCalls(state, turn, messages, content, toolCalls);
       }
     }
 
     return new AgentTurnResponse(
       modelResponse.getPrompt(),
       modelResponse.getContent(),
-      toolResults,
       modelResponse.getError(),
       plan,
     );
@@ -690,11 +678,6 @@ class Agent {
    */
   async _callModel(state, turn, messages, plan) {
     const self = this;
-    const onRetry = () => {
-      state.addRetry();
-      self._callbacks.retry(turn);
-    };
-
     let prompt = null;
     let content = null;
     let error = null;
@@ -705,7 +688,7 @@ class Agent {
         toSend,
         self._toolDefinitions,
         plan.getToolChoice(),
-        onRetry,
+        () => self._onModelRetry(state, turn),
       );
       state.setActivePrompt(prompt);
       content = await raceAbort(prompt.getCompleteResponse(), state.getSignal());
@@ -714,7 +697,20 @@ class Agent {
     }
     self._callbacks.thinkingEnd(turn);
 
-    return new AgentTurnResponse(prompt, content, Object.freeze([]), error, plan);
+    return new AgentTurnResponse(prompt, content, error, plan);
+  }
+
+  /**
+   * Count a model retry on the turn and fire onRetry.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   */
+  _onModelRetry(state, turn) {
+    const self = this;
+    state.addRetry();
+    self._callbacks.retry(turn);
   }
 
   /**
@@ -833,8 +829,6 @@ class Agent {
    * @param {Array<Object>} messages Conversation to extend.
    * @param {string} content Text the model wrote next to the calls, possibly empty.
    * @param {Array<ToolCall>} toolCalls Calls requested, answered in order.
-   * @return {Promise<Array<Object>>} Frozen entries for the calls answered with id, name,
-   *     arguments, result and error.
    */
   async _runToolCalls(state, turn, messages, content, toolCalls) {
     const self = this;
@@ -843,13 +837,9 @@ class Agent {
 
     const prepared = toolCalls.map((x) => self._prepareToolCall(x));
     const remaining = self._getRemainingCalls(state);
-    const requests = prepared.map((x, index) => {
-      if (x.getError() === null && index < remaining) {
-        return self._makeRequest(state, x);
-      } else {
-        return null;
-      }
-    });
+    const requests = prepared.map(
+      (x, index) => self._makeRequestIfRunnable(state, x, index < remaining),
+    );
 
     if (!self._autoApprove) {
       await self._awaitApproval(state, turn, requests);
@@ -857,14 +847,12 @@ class Agent {
 
     const denied = requests.map((x) => x !== null && x.getStatus() === ToolRequestStatus.DENIED);
     const hasDenial = denied.some((x) => x);
-    let results = [];
     if (!state.isCancelled() && hasDenial) {
-      results = self._logDenied(state, prepared, requests, denied);
+      self._logDenied(state, prepared, requests, denied);
       state.cancel();
     } else if (!state.isCancelled()) {
-      results = await self._answerCalls(state, turn, messages, prepared, requests);
+      await self._answerCalls(state, turn, messages, prepared, requests);
     }
-    return Object.freeze(results);
   }
 
   /**
@@ -880,14 +868,24 @@ class Agent {
     return {
       role: "assistant",
       content: getStringOrDefault(content, null, false),
-      tool_calls: toolCalls.map((call) => {
-        const replayArguments = getJsonTextOrDefault(call.getArguments(), "{}");
-        return {
-          id: call.getId(),
-          type: "function",
-          function: {name: call.getName(), arguments: replayArguments},
-        };
-      }),
+      tool_calls: toolCalls.map((call) => self._makeReplayCall(call)),
+    };
+  }
+
+  /**
+   * Make the replay of one call the model made, with malformed arguments replaced by "{}".
+   *
+   * @private
+   * @param {ToolCall} call The call.
+   * @return {Object} Tool call in OpenAI format.
+   */
+  _makeReplayCall(call) {
+    const self = this;
+    const replayArguments = getJsonTextOrDefault(call.getArguments(), "{}");
+    return {
+      id: call.getId(),
+      type: "function",
+      function: {name: call.getName(), arguments: replayArguments},
     };
   }
 
@@ -905,6 +903,24 @@ class Agent {
       return Infinity;
     } else {
       return Math.max(0, max - state.getToolCallCount());
+    }
+  }
+
+  /**
+   * Make the request for a call if it can run and is within the limit.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {PreparedToolCall} prepared The call.
+   * @param {boolean} isWithinLimit False if the call is beyond the turn max tools limit.
+   * @return {ToolRequest|null} The request or null if the call is answered without running.
+   */
+  _makeRequestIfRunnable(state, prepared, isWithinLimit) {
+    const self = this;
+    if (prepared.getError() === null && isWithinLimit) {
+      return self._makeRequest(state, prepared);
+    } else {
+      return null;
     }
   }
 
@@ -959,29 +975,32 @@ class Agent {
    * @param {Array<PreparedToolCall>} prepared The calls.
    * @param {Array<ToolRequest|null>} requests One request per call, null where there is none.
    * @param {Array<boolean>} denied Whether each call was denied.
-   * @return {Array<Object>} Entries logged.
    */
   _logDenied(state, prepared, requests, denied) {
     const self = this;
-    const getText = (request) => {
-      if (request.getReason() === "") {
-        return DENIED_TEXT;
-      } else {
-        return `${DENIED_TEXT} Reason: ${request.getReason()}`;
-      }
-    };
-
-    const entries = [];
     prepared.forEach((x, index) => {
       if (denied[index]) {
-        const text = makeBuiltInError(getText(requests[index]));
+        const text = makeBuiltInError(self._getDeniedText(requests[index]));
         const entry = self._makeEntry(x, text, true);
         state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
-        state.addToolCalls(1);
-        entries.push(entry);
       }
     });
-    return entries;
+  }
+
+  /**
+   * Get the text of the tool result for a denied call.
+   *
+   * @private
+   * @param {ToolRequest} request The denied request.
+   * @return {string} The denial text with the reason if there is one.
+   */
+  _getDeniedText(request) {
+    const self = this;
+    if (request.getReason() === "") {
+      return DENIED_TEXT;
+    } else {
+      return `${DENIED_TEXT} Reason: ${request.getReason()}`;
+    }
   }
 
   /**
@@ -996,21 +1015,17 @@ class Agent {
    * @param {Array<Object>} messages Conversation to extend.
    * @param {Array<PreparedToolCall>} prepared The calls.
    * @param {Array<ToolRequest|null>} requests One request per call, null where it cannot run.
-   * @return {Promise<Array<Object>>} Entries for the calls answered.
    */
   async _answerCalls(state, turn, messages, prepared, requests) {
     const self = this;
-    const results = [];
     for (let index = 0; index < prepared.length; index++) {
       if (!state.isCancelled()) {
         const entry = await self._answerCall(turn, prepared[index], requests[index]);
         messages.push({role: "tool", tool_call_id: entry.id, content: entry.result});
         state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
         state.addToolCalls(1);
-        results.push(entry);
       }
     }
-    return results;
   }
 
   /**
@@ -1293,6 +1308,7 @@ class AgentBuilder {
     const self = this;
     return self._onCheckpoint;
   }
+
   /**
    * Set the model the agent sends to.
    *
@@ -1478,6 +1494,7 @@ class AgentBuilder {
     requireFunction(callback, "onCheckpoint");
     self._onCheckpoint = callback;
   }
+
   /**
    * Build the agent. Later changes to this builder do not affect it.
    *
