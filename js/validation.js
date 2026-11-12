@@ -348,12 +348,21 @@ function requireToolParams(value, name) {
  * @param {string} name Name of the parameter for the error message.
  */
 function requireTool(value, name) {
-  const getIsValid = () => {
-    return isObject(value) && typeof value.getDefinition === "function" &&
-      typeof value.run === "function";
+  /**
+   * Throw the validation error with the reason the value was rejected.
+   *
+   * @param {string} reason Why the value is not a Tool.
+   */
+  const raiseError = (reason) => {
+    throw new Error(`${name} must be a Tool. ${reason}`);
   };
-  if (!getIsValid()) {
-    throw new Error(`${name} must be a Tool.`);
+
+  if (!isObject(value)) {
+    raiseError("Was not an object.");
+  } else if (typeof value.getDefinition !== "function") {
+    raiseError("Missing getDefinition function.");
+  } else if (typeof value.run !== "function") {
+    raiseError("Missing run function.");
   }
 }
 
