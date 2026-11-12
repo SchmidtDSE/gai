@@ -218,21 +218,6 @@ class Tool {
   async run(args) {
     const self = this;
 
-    const tryExecute = async () => {
-      try {
-        const value = await self._execute(args);
-        if (typeof value === "string") {
-          return {text: value, error: null};
-        } else if (value === undefined || value === null) {
-          return {text: "", error: null};
-        } else {
-          return {text: JSON.stringify(value), error: null};
-        }
-      } catch (e) {
-        return {text: null, error: e};
-      }
-    };
-
     const toError = (value) => {
       if (value instanceof Error) {
         return value;
@@ -254,11 +239,34 @@ class Tool {
       }
     };
 
-    const outcome = await tryExecute();
+    const outcome = await self._tryExecute(args);
     if (outcome.error === null) {
       return new ToolResult(outcome.text, false);
     } else {
       return new ToolResult(tryOnError(toError(outcome.error)), true);
+    }
+  }
+
+  /**
+   * Run the execute function and turn its outcome into text.
+   *
+   * @private
+   * @param {Object} args Parsed arguments.
+   * @return {Promise<{text: ?string, error: *}>} Text on success or the thrown value on failure.
+   */
+  async _tryExecute(args) {
+    const self = this;
+    try {
+      const value = await self._execute(args);
+      if (typeof value === "string") {
+        return {text: value, error: null};
+      } else if (value === undefined || value === null) {
+        return {text: "", error: null};
+      } else {
+        return {text: JSON.stringify(value), error: null};
+      }
+    } catch (e) {
+      return {text: null, error: e};
     }
   }
 }
