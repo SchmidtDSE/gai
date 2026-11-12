@@ -1561,6 +1561,60 @@ class ToolRequest {
   }
 }
 
+/**
+ * Immutable pairing of a call the model made with the request offered for it.
+ *
+ * The request is null for a call which is answered without running, such as an unknown tool or a
+ * call beyond the turn limit. The call is the checked call the Agent keeps for the request.
+ *
+ * @example
+ * const pair = new ToolRequestAndCall(request, prepared);
+ * pair.getRequest();  // The ToolRequest or null.
+ * pair.getCall();  // The prepared call.
+ */
+class ToolRequestAndCall {
+  /**
+   * Create a pair. Made by the Agent.
+   *
+   * @param {ToolRequest|null} request The request or null if the call cannot run.
+   * @param {Object} call The prepared call, which has a getCall function.
+   */
+  constructor(request, call) {
+    const self = this;
+    if (request !== null && !(request instanceof ToolRequest)) {
+      throw new Error("Request must be a ToolRequest or null.");
+    }
+    if (!isObject(call) || typeof call.getCall !== "function") {
+      throw new Error("Call must be a prepared call with a getCall function.");
+    }
+    /** @private {ToolRequest|null} The request. */
+    self._request = request;
+    /** @private {Object} The prepared call. */
+    self._call = call;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the request.
+   *
+   * @return {ToolRequest|null} The request or null if the call cannot run.
+   */
+  getRequest() {
+    const self = this;
+    return self._request;
+  }
+
+  /**
+   * Get the call.
+   *
+   * @return {Object} The prepared call.
+   */
+  getCall() {
+    const self = this;
+    return self._call;
+  }
+}
+
 export {
   CANCELLED_REASON,
   Tool,
@@ -1571,6 +1625,7 @@ export {
   ToolProperty,
   ToolPropertyBuilder,
   ToolRequest,
+  ToolRequestAndCall,
   ToolRequestState,
   ToolRequestStatus,
   ToolResult,

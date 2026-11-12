@@ -7,7 +7,7 @@
 
 import {chatIdCounter} from "./prompt.js";
 import {fireCallback} from "./request.js";
-import {ToolRequest, ToolRequestState, ToolRequestStatus} from "./tool.js";
+import {ToolRequest, ToolRequestAndCall, ToolRequestState, ToolRequestStatus} from "./tool.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
   AgentToolChoice,
@@ -1293,24 +1293,37 @@ class Agent {
 
     messages.push(self._makeAssistantMessage(content, toolCalls));
 
-    const prepared = toolCalls.map((x) => self._prepareToolCall(x));
     const remaining = self._getRemainingCalls(state);
-    const requests = prepared.map(
-      (x, index) => self._makeRequestIfRunnable(state, x, index < remaining),
-    );
+    const pairs = toolCalls.map((x, index) => {
+      const prepared = self._prepareToolCall(x);
+      const request = self._makeRequestIfRunnable(state, prepared, index < remaining);
+      return new ToolRequestAndCall(request, prepared);
+    });
 
     if (!self._autoApprove) {
-      await self._awaitApproval(state, turn, requests);
+      await self._awaitApproval(state, turn, pairs);
     }
 
-    const denied = requests.map((x) => x !== null && x.getStatus() === ToolRequestStatus.DENIED);
-    const hasDenial = denied.some((x) => x);
-    if (!state.isCancelled() && hasDenial) {
-      self._logDenied(state, prepared, requests, denied);
+    const denied = pairs.filter((x) => self._isDenied(x));
+    if (!state.isCancelled() && denied.length > 0) {
+      self._logDenied(state, denied);
       state.cancel();
     } else if (!state.isCancelled()) {
-      await self._answerCalls(state, turn, messages, prepared, requests);
+      await self._answerCalls(state, turn, messages, pairs);
     }
+  }
+
+  /**
+   * Determine if the user denied the request of a pair.
+   *
+   * @private
+   * @param {ToolRequestAndCall} pair The pair.
+   * @return {boolean} True if the pair has a request and it was denied.
+   */
+  _isDenied(pair) {
+    const self = this;
+    const request = pair.getRequest();
+    return request !== null && request.getStatus() === ToolRequestStatus.DENIED;
   }
 
   /**
@@ -1415,11 +1428,11 @@ class Agent {
    * @private
    * @param {TurnState} state State of the turn.
    * @param {Turn} turn Turn passed to callbacks.
-   * @param {Array<ToolRequest|null>} requests One request per call, null where there is none.
+   * @param {Array<ToolRequestAndCall>} pairs One pair per call, the request null where none.
    */
-  async _awaitApproval(state, turn, requests) {
+  async _awaitApproval(state, turn, pairs) {
     const self = this;
-    const live = requests.filter((x) => x !== null);
+    const live = pairs.map((x) => x.getRequest()).filter((x) => x !== null);
     live.forEach((x) => self._callbacks.toolProposal(turn, x));
     await Promise.all(live.map((x) => x._getDecision()));
     live.forEach((x) => state.clearPending(x));
@@ -1430,18 +1443,14 @@ class Agent {
    *
    * @private
    * @param {TurnState} state State to add to.
-   * @param {Array<PreparedToolCall>} prepared The calls.
-   * @param {Array<ToolRequest|null>} requests One request per call, null where there is none.
-   * @param {Array<boolean>} denied Whether each call was denied.
+   * @param {Array<ToolRequestAndCall>} denied The pairs whose request was denied.
    */
-  _logDenied(state, prepared, requests, denied) {
+  _logDenied(state, denied) {
     const self = this;
-    prepared.forEach((x, index) => {
-      if (denied[index]) {
-        const text = makeBuiltInError(self._getDeniedText(requests[index]));
-        const entry = self._makeEntry(x, text, true);
-        state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
-      }
+    denied.forEach((x) => {
+      const text = makeBuiltInError(self._getDeniedText(x.getRequest()));
+      const entry = self._makeEntry(x.getCall(), text, true);
+      state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
     });
   }
 
@@ -1471,17 +1480,17 @@ class Agent {
    * @param {TurnState} state State of the turn.
    * @param {Turn} turn Turn passed to callbacks.
    * @param {Array<Object>} messages Conversation to extend.
-   * @param {Array<PreparedToolCall>} prepared The calls.
-   * @param {Array<ToolRequest|null>} requests One request per call, null where it cannot run.
+   * @param {Array<ToolRequestAndCall>} pairs One pair per call, the request null where it
+   *     cannot run.
    */
-  async _answerCalls(state, turn, messages, prepared, requests) {
+  async _answerCalls(state, turn, messages, pairs) {
     const self = this;
-    for (let index = 0; index < prepared.length; index++) {
+    for (const pair of pairs) {
       if (!state.isCancelled()) {
         const entry = await self._answerCall(
           turn,
-          prepared[index],
-          requests[index],
+          pair.getCall(),
+          pair.getRequest(),
           state.getSignal(),
         );
         messages.push({role: "tool", tool_call_id: entry.id, content: entry.result});
