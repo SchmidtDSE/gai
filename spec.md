@@ -269,8 +269,8 @@ The rest of the Tool section of this specification should be built out with the 
 | Richer params: enums, defaults, arrays, nested objects | Component 5 summary: "support scalar types only"; `addProperty` JSDoc says arrays and nested objects must be a plain object | In scope, as a new `ToolPropertyBuilder` (the 4-argument `addProperty` from the spec example is unchanged) |
 | Getters `getName/getDescription/getParams/getExecute/getOnError`, `getDefinition` | `### Tool`, `### Notes` | Already built (Component 5); only the new fields get getters |
 | `clear*` methods on `ToolBuilder` | Not in the spec (`### Notes` only says `set` and `on` replace prior values, already tested). The only `clear*` in the spec are for optional numeric settings | In scope only for the new optional settings: `clearExecuteTimeout`, `ToolPropertyBuilder.clearEnumValues/clearDefaultValue`. No `clearParams` etc. (conventional default) |
-| Validating model arguments against the schema (required, type, enum) before `execute` | Not in spec. The summaries say malformed JSON is reported back, nothing about schema checks | Out of scope, see open question 3 |
-| `strict` function calling and `additionalProperties: false` | Not in spec | Out of scope, see open question 2 |
+| Validating model arguments against the schema (required, type, enum) before `execute` | Not in spec. The summaries say malformed JSON is reported back, nothing about schema checks | Out of scope, decision 3 |
+| `strict` function calling and `additionalProperties: false` | Not in spec | Out of scope (decision 2) |
 | Convenience functions to build MCP-based tools (last sentence of `### Tool`) | `### Tool` plus Component 8 ("`McpClient` ... use of the built `queryTool`") | Out of scope, Component 8 owns it |
 | Parallel tool execution, tool result size limits, streaming tool output | Component 6 "Out of scope" | Out of scope, not owned by a component |
 | Docs and `quickstart.md` for tools; `getTools` JSDoc site | Component 11 | Out of scope, Component 11 |
