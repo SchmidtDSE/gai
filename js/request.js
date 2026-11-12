@@ -345,6 +345,20 @@ function isTransientError(error) {
 }
 
 /**
+ * Timer hooks used for response and tool timeouts.
+ *
+ * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
+ */
+
+/**
+ * Wrapper around the global timer functions, replaceable in tests.
+ */
+const DEFAULT_TIMER = Object.freeze({
+  set: (callback, millis) => setTimeout(callback, millis),
+  clear: (id) => clearTimeout(id),
+});
+
+/**
  * Make the error used when a request is cancelled.
  *
  * @return {Error} Error whose name is AbortError.
@@ -411,6 +425,7 @@ function fireCallback(callback, ...args) {
 }
 
 export {
+  DEFAULT_TIMER,
   GAI_VERSION,
   fireCallback,
   ParsedResponse,

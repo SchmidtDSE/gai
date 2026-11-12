@@ -8,6 +8,7 @@ import {Prompt, PromptState, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
 import {DEFAULT_REASONING_TYPE, findReasoningStrategy} from "./reasoning.js";
 import {
+  DEFAULT_TIMER,
   buildRequestBody,
   buildRequestHeaders,
   fireCallback,
@@ -85,20 +86,6 @@ function makeRandomSessionId() {
   };
   return Math.floor(getRandom() * MAX_SESSION_ID) + 1;
 }
-
-/**
- * Timer hooks used for response timeouts.
- *
- * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
- */
-
-/**
- * Wrapper around the global timer functions, replaceable in tests.
- */
-const DEFAULT_TIMER = Object.freeze({
-  set: (callback, millis) => setTimeout(callback, millis),
-  clear: (id) => clearTimeout(id),
-});
 
 /**
  * Immutable model which sends messages to an OpenAI API compatible endpoint.

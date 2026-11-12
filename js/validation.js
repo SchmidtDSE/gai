@@ -213,6 +213,22 @@ function requireOneOf(value, name, allowed) {
 }
 
 /**
+ * Check that a value is an AbortSignal.
+ *
+ * @example
+ * requireAbortSignal(new AbortController().signal, "Signal");  // Accepted
+ * requireAbortSignal("signal", "Signal");  // Throws
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireAbortSignal(value, name) {
+  if (!(value instanceof AbortSignal)) {
+    throw new Error(`${name} must be an AbortSignal.`);
+  }
+}
+
+/**
  * Check that a value is an array of non-empty strings.
  *
  * @param {*} value The value to check.
@@ -490,6 +506,7 @@ export {
   getStringOrDefault,
   getArrayOrDefault,
   getAsString,
+  requireAbortSignal,
   requireArray,
   requireBoolean,
   requireInteger,
