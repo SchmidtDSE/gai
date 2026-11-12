@@ -323,11 +323,21 @@ function requireToolName(value, name) {
  * @param {string} name Name of the parameter for the error message.
  */
 function requireToolParams(value, name) {
-  const getIsValid = () => {
-    return isObject(value) && !Array.isArray(value) && value.type === "object";
+  /**
+   * Throw the validation error with the reason the value was rejected.
+   *
+   * @param {string} reason Why the value is not valid tool parameters.
+   */
+  const raiseError = (reason) => {
+    throw new Error(`${name} must be an object with type "object". ${reason}`);
   };
-  if (!getIsValid()) {
-    throw new Error(`${name} must be an object with type "object".`);
+
+  if (!isObject(value)) {
+    raiseError("Was not an object.");
+  } else if (Array.isArray(value)) {
+    raiseError("Was an array.");
+  } else if (value.type !== "object") {
+    raiseError("Type was " + value.type + ".");
   }
 }
 
