@@ -411,15 +411,7 @@ class Agent {
     const raw = call.getArguments();
     const tool = self._toolsByName.get(name);
 
-    const getText = () => {
-      if (raw.trim() === "") {
-        return "{}";
-      } else {
-        return raw;
-      }
-    };
-
-    const parsedResult = tryParseJson(getText());
+    const parsedResult = tryParseJson(getStringOrDefault(raw, "{}", false));
     const parsed = {value: parsedResult.getValue(), reason: parsedResult.getErrorMessage()};
     const getIsObject = () => {
       return isObject(parsed.value) && !Array.isArray(parsed.value);
