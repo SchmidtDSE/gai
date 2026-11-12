@@ -4,13 +4,28 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {isObject, tryParseJson} from "validation";
+import {getStringOrDefault, isObject, tryParseJson} from "validation";
 
 /**
  * Register the validation tests with QUnit.
  */
 function buildValidationTests() {
   QUnit.module("Validation", function () {
+    QUnit.test("getStringOrDefault returns strings and defaults non-strings", function (assert) {
+      assert.strictEqual(getStringOrDefault("abc", "none"), "abc");
+      assert.strictEqual(getStringOrDefault("", "none"), "");
+      assert.strictEqual(getStringOrDefault(5, "none"), "none");
+      assert.strictEqual(getStringOrDefault(null, null), null);
+      assert.strictEqual(getStringOrDefault(undefined, "none", false), "none");
+    });
+
+    QUnit.test("getStringOrDefault handles emptiness", function (assert) {
+      assert.strictEqual(getStringOrDefault("  ", "none", false), "none");
+      assert.strictEqual(getStringOrDefault("", "none", false), "none");
+      assert.strictEqual(getStringOrDefault("  ", "none", true), "  ");
+      assert.strictEqual(getStringOrDefault("x", "none", false), "x");
+    });
+
     QUnit.test("isObject accepts non-null objects", function (assert) {
       assert.ok(isObject({}));
       assert.ok(isObject({send: () => {}}));

@@ -29,6 +29,31 @@ function requireString(value, name) {
 }
 
 /**
+ * Get a value if it is a string, or a default otherwise.
+ *
+ * @example
+ * getStringOrDefault("abc", "none");  // "abc"
+ * getStringOrDefault(5, "none");  // "none"
+ * getStringOrDefault("  ", "none", false);  // "none"
+ *
+ * @param {*} target The value to check.
+ * @param {*} defaultValue What to return if the value is not an acceptable string.
+ * @param {boolean=} emptyAllowed If false, a string empty after trimming is not acceptable.
+ *     Defaults to true.
+ * @return {*} The target if it is an acceptable string or the default value otherwise.
+ */
+function getStringOrDefault(target, defaultValue, emptyAllowed) {
+  const safeEmptyAllowed = emptyAllowed === undefined ? true : emptyAllowed;
+  if (typeof target !== "string") {
+    return defaultValue;
+  } else if (!safeEmptyAllowed && target.trim() === "") {
+    return defaultValue;
+  } else {
+    return target;
+  }
+}
+
+/**
  * Check that a value is an array.
  *
  * @param {*} value The value to check.
@@ -306,6 +331,7 @@ export {
   tryParseJson,
   requireNonEmptyString,
   requireString,
+  getStringOrDefault,
   requireArray,
   requireBoolean,
   requireInteger,

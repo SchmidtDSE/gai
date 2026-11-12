@@ -6,7 +6,7 @@
 
 import {findReasoningStrategy} from "./reasoning.js";
 import {ToolCall} from "./tool_call.js";
-import {isObject, tryParseJson} from "./validation.js";
+import {getStringOrDefault, isObject, tryParseJson} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -228,12 +228,11 @@ function extractThinkBlocks(content) {
  * @return {string|null} First non-empty reasoning field or null.
  */
 function getStructuredReasoning(message) {
-  const isText = (x) => typeof x === "string" && x.trim() !== "";
+  const isText = (x) => getStringOrDefault(x, null, false) !== null;
 
   if (isText(message.reasoning)) {
     return message.reasoning;
-  }
-  if (isText(message.reasoning_content)) {
+  } else if (isText(message.reasoning_content)) {
     return message.reasoning_content;
   }
 
@@ -268,27 +267,13 @@ function parseToolCalls(message) {
   const getCall = (entry, index) => {
     const safeEntry = entry || {};
     const fn = safeEntry.function || {};
-    const getId = () => {
-      if (typeof safeEntry.id === "string" && safeEntry.id !== "") {
-        return safeEntry.id;
-      } else {
-        return "call_" + index;
-      }
-    };
-    const getName = () => {
-      if (typeof fn.name === "string") {
-        return fn.name;
-      } else {
-        return "";
-      }
-    };
+    const getId = () => getStringOrDefault(safeEntry.id, "call_" + index, false);
+    const getName = () => getStringOrDefault(fn.name, "");
     const getArguments = () => {
-      if (typeof fn.arguments === "string") {
-        return fn.arguments;
-      } else if (isObject(fn.arguments)) {
+      if (isObject(fn.arguments)) {
         return JSON.stringify(fn.arguments);
       } else {
-        return "";
+        return getStringOrDefault(fn.arguments, "");
       }
     };
     return new ToolCall(getId(), getName(), getArguments());
@@ -338,14 +323,7 @@ function parseResponse(body) {
     reportMissingMessage();
   }
 
-  const getText = () => {
-    if (hasContent) {
-      return rawContent;
-    } else {
-      return "";
-    }
-  };
-  const extracted = extractThinkBlocks(getText());
+  const extracted = extractThinkBlocks(getStringOrDefault(rawContent, ""));
   const structured = getStructuredReasoning(message);
   const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
