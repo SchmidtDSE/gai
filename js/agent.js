@@ -6,7 +6,16 @@
 
 import {chatIdCounter} from "./prompt.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
-import {isObject, requireModel, requireNonEmptyString, requireTool} from "./validation.js";
+import {
+  getIfNoneOrDefault,
+  getJsonTextOrDefault,
+  getStringOrDefault,
+  isObject,
+  requireModel,
+  requireNonEmptyString,
+  requireTool,
+  tryParseJson,
+} from "./validation.js";
 
 /**
  * Built-in limits of an agent.
@@ -96,6 +105,81 @@ class AgentTurnResponse {
 }
 
 /**
+ * Runs the rounds of one turn until it settles.
+ *
+ * Make one per turn. It counts rounds and remembers whether the turn settled. The lambdas it is
+ * given take no parameters, so the data of the current round is read back from the settler:
+ * getLatestResponse and getRounds are current by the time resolveState is called.
+ */
+class TurnSettler {
+  /**
+   * Create a settler.
+   *
+   * @param {function(): Promise<AgentTurnResponse>} executeTurn Makes one round without
+   *     parameters.
+   * @param {function(): boolean} resolveState Records the latest round and returns true if the
+   *     turn is over and false if another round is needed.
+   */
+  constructor(executeTurn, resolveState) {
+    const self = this;
+    /** @private {function(): Promise<AgentTurnResponse>} Makes one round. */
+    self._executeTurn = executeTurn;
+    /** @private {function(): boolean} Records a round and says if the turn is over. */
+    self._resolveState = resolveState;
+    /** @private {number} Rounds made so far. */
+    self._rounds = 0;
+    /** @private {boolean} True once the turn is over. */
+    self._settled = false;
+    /** @private {AgentTurnResponse|null} Outcome of the latest round. */
+    self._latestResponse = null;
+  }
+
+  /**
+   * Get the number of rounds made so far including the current one.
+   *
+   * @return {number} Round count.
+   */
+  getRounds() {
+    const self = this;
+    return self._rounds;
+  }
+
+  /**
+   * Get the outcome of the latest round.
+   *
+   * @return {AgentTurnResponse|null} The outcome or null before the first round.
+   */
+  getLatestResponse() {
+    const self = this;
+    return self._latestResponse;
+  }
+
+  /**
+   * Determine if the turn is over.
+   *
+   * @return {boolean} True if the last round settled the turn.
+   */
+  getSettled() {
+    const self = this;
+    return self._settled;
+  }
+
+  /**
+   * Run rounds until the turn settles.
+   *
+   * @return {Promise<void>} Resolves once the turn has settled.
+   */
+  async settle() {
+    const self = this;
+    while (!self._settled) {
+      self._rounds += 1;
+      self._latestResponse = await self._executeTurn();
+      self._settled = self._resolveState();
+    }
+  }
+}
+
+/**
  * Immutable agent. Make one with AgentBuilder.
  *
  * Without tools, a send is a single model call. With tools, a send loops: the model asks for
@@ -181,13 +265,11 @@ class Agent {
     const self = this;
     const messages = [{role: "user", content: message}];
 
-    let rounds = 0;
-    let settled = false;
-    while (!settled) {
-      rounds += 1;
-      const agentTurnResponse = await self._executeTurn(messages);
-      settled = self._resolveState(state, agentTurnResponse, rounds);
-    }
+    const settler = new TurnSettler(
+      () => self._executeTurn(messages),
+      () => self._resolveState(state, settler.getLatestResponse(), settler.getRounds()),
+    );
+    await settler.settle();
   }
 
   /**
@@ -235,35 +317,38 @@ class Agent {
     const add = (type, payload) => state.addResponse(new TurnResponse(type, payload));
     const toolResults = agentTurnResponse.getToolResults();
 
-    let settled = true;
-    if (agentTurnResponse.getError() === null) {
-      const reasoning = agentTurnResponse.getPrompt().getReasoning();
-      if (reasoning !== null) {
-        add(TurnResponseType.REASONING, reasoning);
-      }
-
-      const content = agentTurnResponse.getContent();
-      if (content !== "" || toolResults.length === 0) {
-        add(TurnResponseType.CHAT, content);
-      }
-
-      toolResults.forEach((x) => add(TurnResponseType.TOOL_CALL, JSON.stringify(x)));
-
-      if (toolResults.length === 0) {
-        state.resolve();
-      } else if (rounds >= AgentLimits.MAX_ROUNDS) {
-        const limit = AgentLimits.MAX_ROUNDS;
-        state.reject(new Error(
-          `Agent stopped after ${limit} rounds of tool calls without a final answer.`,
-        ));
-      } else {
-        settled = false;
-      }
-    } else {
+    const hadError = agentTurnResponse.getError() !== null;
+    if (hadError) {
       state.reject(agentTurnResponse.getError());
+      return true;
     }
 
-    return settled;
+    const reasoning = agentTurnResponse.getPrompt().getReasoning();
+    if (reasoning !== null) {
+      add(TurnResponseType.REASONING, reasoning);
+    }
+
+    const content = agentTurnResponse.getContent();
+    if (content !== "" || toolResults.length === 0) {
+      add(TurnResponseType.CHAT, content);
+    }
+
+    toolResults.forEach((x) => add(TurnResponseType.TOOL_CALL, JSON.stringify(x)));
+
+    const noToolResults = toolResults.length === 0;
+    const exhaustedRounds = rounds >= AgentLimits.MAX_ROUNDS;
+    if (noToolResults) {
+      state.resolve();
+      return true;
+    } else if (exhaustedRounds) {
+      const limit = AgentLimits.MAX_ROUNDS;
+      state.reject(new Error(
+        `Agent stopped after ${limit} rounds of tool calls without a final answer.`,
+      ));
+      return true;
+    } else {
+      return false;
+    }
   }
 
   /**
@@ -278,41 +363,19 @@ class Agent {
   async _executeToolCalls(messages, content, toolCalls) {
     const self = this;
 
-    const tryParseText = (text) => {
-      try {
-        JSON.parse(text);
-        return true;
-      } catch (e) {
-        return false;
-      }
-    };
-
-    const getReplayArguments = (call) => {
-      if (tryParseText(call.getArguments())) {
-        return call.getArguments();
-      } else {
-        return "{}";
-      }
-    };
-
-    const getAssistantContent = () => {
-      if (content === "") {
-        return null;
-      } else {
-        return content;
-      }
-    };
-
     const results = [];
     if (toolCalls.length > 0) {
       messages.push({
         role: "assistant",
-        content: getAssistantContent(),
-        tool_calls: toolCalls.map((call) => ({
-          id: call.getId(),
-          type: "function",
-          function: {name: call.getName(), arguments: getReplayArguments(call)},
-        })),
+        content: getStringOrDefault(content, null, false),
+        tool_calls: toolCalls.map((call) => {
+          const replayArguments = getJsonTextOrDefault(call.getArguments(), "{}");
+          return {
+            id: call.getId(),
+            type: "function",
+            function: {name: call.getName(), arguments: replayArguments},
+          };
+        }),
       });
 
       for (const call of toolCalls) {
@@ -348,54 +411,27 @@ class Agent {
     const raw = call.getArguments();
     const tool = self._toolsByName.get(name);
 
-    const getText = () => {
-      if (raw.trim() === "") {
-        return "{}";
-      } else {
-        return raw;
-      }
-    };
+    const parsedResult = tryParseJson(getStringOrDefault(raw, "{}", false));
+    const parsed = {value: parsedResult.getValue(), reason: parsedResult.getErrorMessage()};
+    const parsedValueIsObjectAny = isObject(parsed.value);
+    const parsedValueIsArray = Array.isArray(parsed.value);
+    const parsedValueIsObject = parsedValueIsObjectAny && !parsedValueIsArray;
+    const reason = getIfNoneOrDefault(parsed.reason, "expected a JSON object");
 
-    const tryParse = () => {
-      try {
-        return {value: JSON.parse(getText()), reason: null};
-      } catch (e) {
-        return {value: null, reason: e.message};
-      }
-    };
-
-    const parsed = tryParse();
-    const getIsObject = () => {
-      return isObject(parsed.value) && !Array.isArray(parsed.value);
-    };
-    const getReason = () => {
-      if (parsed.reason !== null) {
-        return parsed.reason;
-      } else {
-        return "expected a JSON object";
-      }
-    };
-
-    const getLoggedArguments = () => {
-      if (parsed.reason === null) {
-        return parsed.value;
-      } else {
-        return raw;
-      }
-    };
+    const loggedArguments = parsed.reason === null ? parsed.value : raw;
 
     if (tool === undefined) {
       const available = self._tools.map((x) => x.getName()).join(", ");
       return {
         result: makeBuiltInError(`Unknown tool: ${name}. Available tools: ${available}.`),
         isError: true,
-        arguments: getLoggedArguments(),
+        arguments: loggedArguments,
       };
-    } else if (parsed.reason !== null || !getIsObject()) {
+    } else if (parsed.reason !== null || !parsedValueIsObject) {
       return {
-        result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${getReason()}.`),
+        result: makeBuiltInError(`Invalid JSON arguments for tool ${name}: ${reason}.`),
         isError: true,
-        arguments: getLoggedArguments(),
+        arguments: loggedArguments,
       };
     } else {
       const result = await tool.run(parsed.value);
@@ -485,4 +521,4 @@ class AgentBuilder {
   }
 }
 
-export {Agent, AgentBuilder, AgentLimits, AgentTurnResponse};
+export {Agent, AgentBuilder, AgentLimits, AgentTurnResponse, TurnSettler};

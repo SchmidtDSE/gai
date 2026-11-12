@@ -5,8 +5,8 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
-import {ToolCall} from "./tool_call.js";
-import {isObject} from "./validation.js";
+import {ToolCall} from "./tool.js";
+import {getArrayOrDefault, getAsString, getStringOrDefault, tryParseJson} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -53,6 +53,33 @@ function isClientHeaderHost(url, suffixes) {
 }
 
 /**
+ * Build one chat message for the request body, optionally marking it for prompt caching.
+ *
+ * Providers that support prompt caching (for example through OpenRouter) cache everything up to
+ * and including a message part carrying an ephemeral cache_control marker. Those markers can only
+ * be attached to structured content parts, so a plain string message is rewritten as a single
+ * text part with the marker. Messages that are not marked, and messages whose content is already
+ * structured (such as tool results or multi-part content), are passed through unchanged so their
+ * shape is never altered. The input message is never mutated.
+ *
+ * @example
+ * buildRequestMessage({role: "user", content: "hi"}, true);
+ * // {role: "user", content: [{type: "text", text: "hi", cache_control: {type: "ephemeral"}}]}
+ *
+ * @param {Object} message Chat message in OpenAI format.
+ * @param {boolean} isCached True if this message should carry the cache marker.
+ * @return {Object} The message to send, either the original or a copy with a cache marker.
+ */
+function buildRequestMessage(message, isCached) {
+  if (isCached && typeof message.content === "string") {
+    const part = {type: "text", text: message.content, cache_control: {type: "ephemeral"}};
+    return {...message, content: [part]};
+  } else {
+    return message;
+  }
+}
+
+/**
  * Build the JSON request body for a conversation.
  *
  * Prompt caching marks only the first user message so the cached prefix stays stable.
@@ -70,13 +97,7 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   const firstUserIndex = messages.findIndex((x) => x.role === "user");
 
   const getMessage = (message, index) => {
-    const isCached = model.getPromptCache() && index === firstUserIndex;
-    if (isCached && typeof message.content === "string") {
-      const part = {type: "text", text: message.content, cache_control: {type: "ephemeral"}};
-      return {...message, content: [part]};
-    } else {
-      return message;
-    }
+    return buildRequestMessage(message, model.getPromptCache() && index === firstUserIndex);
   };
 
   let body = {
@@ -207,12 +228,11 @@ function extractThinkBlocks(content) {
  * @return {string|null} First non-empty reasoning field or null.
  */
 function getStructuredReasoning(message) {
-  const isText = (x) => typeof x === "string" && x.trim() !== "";
+  const isText = (x) => getStringOrDefault(x, null, false) !== null;
 
   if (isText(message.reasoning)) {
     return message.reasoning;
-  }
-  if (isText(message.reasoning_content)) {
+  } else if (isText(message.reasoning_content)) {
     return message.reasoning_content;
   }
 
@@ -236,44 +256,17 @@ function getStructuredReasoning(message) {
  * @return {Array<ToolCall>} Tool calls, empty if there are none.
  */
 function parseToolCalls(message) {
-  const getList = () => {
-    if (message && Array.isArray(message.tool_calls)) {
-      return message.tool_calls;
-    } else {
-      return [];
-    }
-  };
+  const safeMessage = message || {};
 
   const getCall = (entry, index) => {
     const safeEntry = entry || {};
     const fn = safeEntry.function || {};
-    const getId = () => {
-      if (typeof safeEntry.id === "string" && safeEntry.id !== "") {
-        return safeEntry.id;
-      } else {
-        return "call_" + index;
-      }
-    };
-    const getName = () => {
-      if (typeof fn.name === "string") {
-        return fn.name;
-      } else {
-        return "";
-      }
-    };
-    const getArguments = () => {
-      if (typeof fn.arguments === "string") {
-        return fn.arguments;
-      } else if (isObject(fn.arguments)) {
-        return JSON.stringify(fn.arguments);
-      } else {
-        return "";
-      }
-    };
-    return new ToolCall(getId(), getName(), getArguments());
+    const getId = () => getStringOrDefault(safeEntry.id, "call_" + index, false);
+    const getName = () => getStringOrDefault(fn.name, "");
+    return new ToolCall(getId(), getName(), getAsString(fn.arguments));
   };
 
-  return getList().map(getCall);
+  return getArrayOrDefault(safeMessage.tool_calls, []).map(getCall);
 }
 
 /**
@@ -287,14 +280,6 @@ function parseToolCalls(message) {
  * @return {ParsedResponse} Content, reasoning and tool calls.
  */
 function parseResponse(body) {
-  const tryParse = () => {
-    try {
-      return JSON.parse(body);
-    } catch (e) {
-      return null;
-    }
-  };
-
   const getHasChoice = (choices) => {
     if (Array.isArray(choices)) {
       return choices[0] !== undefined && choices[0] !== null;
@@ -307,7 +292,7 @@ function parseResponse(body) {
     throw new Error("Malformed response from model: missing choices[0].message.content.");
   };
 
-  const parsed = tryParse();
+  const parsed = tryParseJson(body).getValue();
   if (parsed === null) {
     throw new Error("Malformed response from model: body is not valid JSON.");
   }
@@ -325,14 +310,8 @@ function parseResponse(body) {
     reportMissingMessage();
   }
 
-  const getText = () => {
-    if (hasContent) {
-      return rawContent;
-    } else {
-      return "";
-    }
-  };
-  const extracted = extractThinkBlocks(getText());
+  const text = getStringOrDefault(rawContent, "");
+  const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
   const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
@@ -405,6 +384,7 @@ export {
   ParsedResponse,
   isClientHeaderHost,
   buildRequestBody,
+  buildRequestMessage,
   buildRequestHeaders,
   parseResponse,
   isTransientError,

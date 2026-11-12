@@ -29,6 +29,93 @@ function requireString(value, name) {
 }
 
 /**
+ * Get a value unless it is null or undefined, in which case a default is returned.
+ *
+ * @example
+ * getIfNoneOrDefault(null, "none");  // "none"
+ * getIfNoneOrDefault(undefined, "none");  // "none"
+ * getIfNoneOrDefault("", "none");  // ""
+ *
+ * @param {*} value The value to check.
+ * @param {*} defaultValue What to return if the value is null or undefined.
+ * @return {*} The value if it is neither null nor undefined or the default value otherwise.
+ */
+function getIfNoneOrDefault(value, defaultValue) {
+  if (value === null || value === undefined) {
+    return defaultValue;
+  } else {
+    return value;
+  }
+}
+
+/**
+ * Get a value if it is a string, or a default otherwise.
+ *
+ * @example
+ * getStringOrDefault("abc", "none");  // "abc"
+ * getStringOrDefault(5, "none");  // "none"
+ * getStringOrDefault("  ", "none", false);  // "none"
+ *
+ * @param {*} target The value to check.
+ * @param {*} defaultValue What to return if the value is not an acceptable string.
+ * @param {boolean=} emptyAllowed If false, a string empty after trimming is not acceptable.
+ *     Defaults to true.
+ * @return {*} The target if it is an acceptable string or the default value otherwise.
+ */
+function getStringOrDefault(target, defaultValue, emptyAllowed) {
+  const safeEmptyAllowed = emptyAllowed === undefined ? true : emptyAllowed;
+  if (typeof target !== "string") {
+    return defaultValue;
+  } else if (!safeEmptyAllowed && target.trim() === "") {
+    return defaultValue;
+  } else {
+    return target;
+  }
+}
+
+/**
+ * Get a value if it is an array, or a default otherwise.
+ *
+ * @example
+ * getArrayOrDefault([1, 2], []);  // [1, 2]
+ * getArrayOrDefault("abc", []);  // []
+ * getArrayOrDefault(undefined, null);  // null
+ *
+ * @param {*} target The value to check.
+ * @param {*} defaultValue What to return if the target is not an array.
+ * @return {*} The target if it is an array or the default value otherwise.
+ */
+function getArrayOrDefault(target, defaultValue) {
+  if (Array.isArray(target)) {
+    return target;
+  } else {
+    return defaultValue;
+  }
+}
+
+/**
+ * Get a value as a string, serializing objects as JSON.
+ *
+ * Strings are returned unchanged, non-null objects (including arrays) are serialized with
+ * JSON.stringify, and anything else yields an empty string.
+ *
+ * @example
+ * getAsString("abc");  // "abc"
+ * getAsString({a: 1});  // "{\"a\":1}"
+ * getAsString(5);  // ""
+ *
+ * @param {*} value The value to convert.
+ * @return {string} The value as a string or an empty string if it has no string form.
+ */
+function getAsString(value) {
+  if (isObject(value)) {
+    return JSON.stringify(value);
+  } else {
+    return getStringOrDefault(value, "");
+  }
+}
+
+/**
  * Check that a value is an array.
  *
  * @param {*} value The value to check.
@@ -153,6 +240,119 @@ function isObject(value) {
 }
 
 /**
+ * Immutable outcome of trying to parse JSON text.
+ *
+ * Tells apart text which is not valid JSON from text which is valid JSON holding null.
+ */
+class JsonParseResult {
+  /**
+   * Create a result.
+   *
+   * @param {boolean} isValid True if the text parsed.
+   * @param {*} value The parsed value or null if the text did not parse.
+   * @param {string|null} errorMessage Why parsing failed or null if it parsed.
+   */
+  constructor(isValid, value, errorMessage) {
+    const self = this;
+    /** @private {boolean} True if the text parsed. */
+    self._isValid = isValid;
+    /** @private {*} The parsed value or null. */
+    self._value = value;
+    /** @private {string|null} Why parsing failed or null. */
+    self._errorMessage = errorMessage;
+    Object.freeze(self);
+  }
+
+  /**
+   * Determine if the text was valid JSON.
+   *
+   * @return {boolean} True if it parsed, even if the value is null.
+   */
+  getIsValid() {
+    const self = this;
+    return self._isValid;
+  }
+
+  /**
+   * Get the parsed value.
+   *
+   * @return {*} The value or null if the text was not valid JSON.
+   */
+  getValue() {
+    const self = this;
+    return self._value;
+  }
+
+  /**
+   * Get why parsing failed.
+   *
+   * @return {string|null} The parser message or null if the text was valid JSON.
+   */
+  getErrorMessage() {
+    const self = this;
+    return self._errorMessage;
+  }
+}
+
+/**
+ * Parse JSON text without throwing.
+ *
+ * @example
+ * const result = tryParseJson("{\"a\": 1}");
+ * result.getIsValid();  // true
+ * result.getValue();  // {a: 1}
+ *
+ * @param {string} text The text to parse.
+ * @return {JsonParseResult} The value if the text parsed or the error message if not.
+ */
+function tryParseJson(text) {
+  try {
+    return new JsonParseResult(true, JSON.parse(text), null);
+  } catch (e) {
+    return new JsonParseResult(false, null, e.message);
+  }
+}
+
+/**
+ * Parse JSON text, falling back to a default value if it is not valid JSON.
+ *
+ * @example
+ * parseJsonOrDefault("{\"a\": 1}", null);  // {a: 1}
+ * parseJsonOrDefault("{oops", null);  // null
+ *
+ * @param {string} text The text to parse.
+ * @param {*} defaultValue What to return if the text is not valid JSON.
+ * @return {*} The parsed value or the default value.
+ */
+function parseJsonOrDefault(text, defaultValue) {
+  const result = tryParseJson(text);
+  if (result.getIsValid()) {
+    return result.getValue();
+  } else {
+    return defaultValue;
+  }
+}
+
+/**
+ * Get JSON text unchanged if it is valid JSON, or a default text otherwise.
+ *
+ * @example
+ * getJsonTextOrDefault("{\"a\": 1}", "{}");  // "{\"a\": 1}"
+ * getJsonTextOrDefault("{oops", "{}");  // "{}"
+ *
+ * @param {string} text The text to check.
+ * @param {string} defaultText What to return if the text is not valid JSON.
+ * @return {string} The text itself if it parses or the default text otherwise.
+ */
+function getJsonTextOrDefault(text, defaultText) {
+  if (tryParseJson(text).getIsValid()) {
+    return text;
+  } else {
+    return defaultText;
+  }
+}
+
+/**
  * Check that a value is a transport strategy.
  *
  * @param {*} strategy The value to check.
@@ -202,11 +402,21 @@ function requireToolName(value, name) {
  * @param {string} name Name of the parameter for the error message.
  */
 function requireToolParams(value, name) {
-  const getIsValid = () => {
-    return isObject(value) && !Array.isArray(value) && value.type === "object";
+  /**
+   * Throw the validation error with the reason the value was rejected.
+   *
+   * @param {string} reason Why the value is not valid tool parameters.
+   */
+  const raiseError = (reason) => {
+    throw new Error(`${name} must be an object with type "object". ${reason}`);
   };
-  if (!getIsValid()) {
-    throw new Error(`${name} must be an object with type "object".`);
+
+  if (!isObject(value)) {
+    raiseError("Was not an object.");
+  } else if (Array.isArray(value)) {
+    raiseError("Was an array.");
+  } else if (value.type !== "object") {
+    raiseError("Type was " + value.type + ".");
   }
 }
 
@@ -217,19 +427,36 @@ function requireToolParams(value, name) {
  * @param {string} name Name of the parameter for the error message.
  */
 function requireTool(value, name) {
-  const getIsValid = () => {
-    return isObject(value) && typeof value.getDefinition === "function" &&
-      typeof value.run === "function";
+  /**
+   * Throw the validation error with the reason the value was rejected.
+   *
+   * @param {string} reason Why the value is not a Tool.
+   */
+  const raiseError = (reason) => {
+    throw new Error(`${name} must be a Tool. ${reason}`);
   };
-  if (!getIsValid()) {
-    throw new Error(`${name} must be a Tool.`);
+
+  if (!isObject(value)) {
+    raiseError("Was not an object.");
+  } else if (typeof value.getDefinition !== "function") {
+    raiseError("Missing getDefinition function.");
+  } else if (typeof value.run !== "function") {
+    raiseError("Missing run function.");
   }
 }
 
 export {
+  JsonParseResult,
   isObject,
+  tryParseJson,
+  parseJsonOrDefault,
+  getJsonTextOrDefault,
   requireNonEmptyString,
   requireString,
+  getIfNoneOrDefault,
+  getStringOrDefault,
+  getArrayOrDefault,
+  getAsString,
   requireArray,
   requireBoolean,
   requireInteger,
