@@ -5,7 +5,7 @@
  */
 
 import {ToolRequest} from "gai";
-import {ToolDecision, ToolRequestState, ToolRequestStatus} from "../js/tool_request.js";
+import {ToolDecision, ToolRequestState, ToolRequestStatus} from "../js/tool.js";
 
 /**
  * Make a pending request.

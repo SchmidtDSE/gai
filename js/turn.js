@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {CANCELLED_REASON} from "./tool_request.js";
+import {CANCELLED_REASON} from "./tool.js";
 
 /**
  * Kinds of response a turn can contain.

@@ -5,7 +5,7 @@
  */
 
 import {ToolRequest, Turn, TurnResponse, TurnResponseType} from "gai";
-import {CANCELLED_REASON, ToolRequestState} from "../js/tool_request.js";
+import {CANCELLED_REASON, ToolRequestState} from "../js/tool.js";
 import {TurnState} from "../js/turn.js";
 import {getRejection} from "test_helpers";
 

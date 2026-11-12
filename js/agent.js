@@ -8,7 +8,7 @@
 import {AgentCallbacks} from "./agent_callbacks.js";
 import {chatIdCounter} from "./prompt.js";
 import {makeAbortError, raceAbort} from "./request.js";
-import {ToolRequest, ToolRequestState, ToolRequestStatus} from "./tool_request.js";
+import {ToolRequest, ToolRequestState, ToolRequestStatus} from "./tool.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
   AgentToolChoice,
