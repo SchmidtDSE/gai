@@ -33,7 +33,170 @@ class ChatIdCounter {
 const chatIdCounter = new ChatIdCounter();
 
 /**
- * Immutable record of a user message and the promise of its response.
+ * Mutable internal state of a prompt, shared between the Prompt and the Model running it.
+ *
+ * Not part of the public API.
+ */
+class PromptState {
+  /**
+   * Create state for a pending prompt.
+   */
+  constructor() {
+    const self = this;
+    self._reasoning = null;
+    self._error = null;
+    self._retryCount = 0;
+    self._cancelled = false;
+    self._settled = false;
+    self._controller = null;
+    self._promise = new Promise((resolve, reject) => {
+      self._resolve = resolve;
+      self._reject = reject;
+    });
+  }
+
+  /**
+   * Get the promise of the response.
+   *
+   * @return {Promise<string>} Settles when the prompt does.
+   */
+  getPromise() {
+    const self = this;
+    return self._promise;
+  }
+
+  /**
+   * Resolve the response unless already settled.
+   *
+   * @param {string} content The complete response.
+   */
+  resolve(content) {
+    const self = this;
+    if (!self._settled) {
+      self._settled = true;
+      self._resolve(content);
+    }
+  }
+
+  /**
+   * Reject the response unless already settled.
+   *
+   * @param {Error} error The failure.
+   */
+  reject(error) {
+    const self = this;
+    if (!self._settled) {
+      self._settled = true;
+      self._reject(error);
+    }
+  }
+
+  /**
+   * Check if the prompt has resolved or rejected.
+   *
+   * @return {boolean} True if settled.
+   */
+  isSettled() {
+    const self = this;
+    return self._settled;
+  }
+
+  /**
+   * Mark the prompt cancelled and abort the current attempt. No effect once settled.
+   */
+  cancel() {
+    const self = this;
+    if (self._settled || self._cancelled) {
+      return;
+    }
+    self._cancelled = true;
+    if (self._controller !== null) {
+      self._controller.abort();
+    }
+  }
+
+  /**
+   * Check if cancel was requested.
+   *
+   * @return {boolean} True if cancelled.
+   */
+  isCancelled() {
+    const self = this;
+    return self._cancelled;
+  }
+
+  /**
+   * Set the controller of the attempt in progress.
+   *
+   * @param {AbortController} controller Controller to abort on cancel.
+   */
+  setController(controller) {
+    const self = this;
+    self._controller = controller;
+  }
+
+  /**
+   * Get the reasoning text.
+   *
+   * @return {string|null} Reasoning or null.
+   */
+  getReasoning() {
+    const self = this;
+    return self._reasoning;
+  }
+
+  /**
+   * Set the reasoning text.
+   *
+   * @param {string|null} reasoning Reasoning or null.
+   */
+  setReasoning(reasoning) {
+    const self = this;
+    self._reasoning = reasoning;
+  }
+
+  /**
+   * Get the latest error.
+   *
+   * @return {Error|null} Error or null.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
+
+  /**
+   * Set the latest error.
+   *
+   * @param {Error|null} error Error or null.
+   */
+  setError(error) {
+    const self = this;
+    self._error = error;
+  }
+
+  /**
+   * Get the number of retries made.
+   *
+   * @return {number} Retry count.
+   */
+  getRetryCount() {
+    const self = this;
+    return self._retryCount;
+  }
+
+  /**
+   * Record that a retry is starting.
+   */
+  incrementRetryCount() {
+    const self = this;
+    self._retryCount += 1;
+  }
+}
+
+/**
+ * Record of a user message and its pending response. The Prompt itself is frozen; changing
+ * status is held in an internal PromptState.
  */
 class Prompt {
   /**
@@ -41,13 +204,13 @@ class Prompt {
    *
    * @param {number} chatId Integer identifying this prompt.
    * @param {string} userMessage The message sent by the user.
-   * @param {Promise<string>} responsePromise Resolves to the model's complete response.
+   * @param {PromptState} state Internal state which settles the response.
    */
-  constructor(chatId, userMessage, responsePromise) {
+  constructor(chatId, userMessage, state) {
     const self = this;
     self._chatId = chatId;
     self._userMessage = userMessage;
-    self._responsePromise = responsePromise;
+    self._state = state;
 
     self._handleUnobservedPrompt();
 
@@ -64,7 +227,7 @@ class Prompt {
    */
   _handleUnobservedPrompt() {
     const self = this;
-    self._responsePromise.catch(() => {});
+    self._state.getPromise().catch(() => {});
   }
 
   /**
@@ -90,12 +253,62 @@ class Prompt {
   /**
    * Get the complete response from the model.
    *
-   * @return {Promise<string>} Resolves to the response text or rejects on failure.
+   * @return {Promise<string>} Resolves to the response text or rejects on failure. Rejects with
+   *     an Error named AbortError if cancelled.
    */
   getCompleteResponse() {
     const self = this;
-    return self._responsePromise;
+    return self._state.getPromise();
+  }
+
+  /**
+   * Cancel the request. Idempotent and a no-op once the prompt has settled. Cancelling is not an
+   * error: the response rejects with an AbortError and onError is not called.
+   */
+  cancel() {
+    const self = this;
+    self._state.cancel();
+  }
+
+  /**
+   * Check if cancel was requested before the prompt settled.
+   *
+   * @return {boolean} True if cancelled.
+   */
+  isCancelled() {
+    const self = this;
+    return self._state.isCancelled();
+  }
+
+  /**
+   * Get the model's reasoning text.
+   *
+   * @return {string|null} Reasoning, or null until the response arrives or if there was none.
+   */
+  getReasoning() {
+    const self = this;
+    return self._state.getReasoning();
+  }
+
+  /**
+   * Get the latest error.
+   *
+   * @return {Error|null} The failure (including one being retried) or null.
+   */
+  getError() {
+    const self = this;
+    return self._state.getError();
+  }
+
+  /**
+   * Get the number of automatic retries made so far.
+   *
+   * @return {number} 0 or 1.
+   */
+  getRetryCount() {
+    const self = this;
+    return self._state.getRetryCount();
   }
 }
 
-export {Prompt, ChatIdCounter, chatIdCounter};
+export {Prompt, PromptState, ChatIdCounter, chatIdCounter};
