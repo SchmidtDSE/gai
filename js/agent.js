@@ -9,6 +9,61 @@ import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {requireModel, requireNonEmptyString} from "./validation.js";
 
 /**
+ * Immutable outcome of one model call made for a turn.
+ *
+ * On success the error is null. On failure the prompt and content may be null.
+ */
+class AgentTurnResponse {
+  /**
+   * Create a new outcome.
+   *
+   * @param {Prompt|null} prompt Prompt returned by the model or null if sending threw.
+   * @param {string|null} content Complete response text or null on failure.
+   * @param {*} error What the call threw or null on success.
+   */
+  constructor(prompt, content, error) {
+    const self = this;
+    /** @private {Prompt|null} Prompt returned by the model. */
+    self._prompt = prompt;
+    /** @private {string|null} Complete response text. */
+    self._content = content;
+    /** @private {*} What the call threw or null. */
+    self._error = error;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the prompt returned by the model.
+   *
+   * @return {Prompt|null} The prompt or null if sending threw.
+   */
+  getPrompt() {
+    const self = this;
+    return self._prompt;
+  }
+
+  /**
+   * Get the complete response text.
+   *
+   * @return {string|null} The content or null on failure.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get what the call threw.
+   *
+   * @return {*} The error or null on success.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
+}
+
+/**
  * Immutable agent. Make one with AgentBuilder.
  *
  * Without tools, a send is a single model call. Each send is independent of earlier ones.
@@ -71,29 +126,54 @@ class Agent {
    */
   async _run(state, message) {
     const self = this;
+    const agentTurnResponse = await self._executeTurn(message);
+    self._resolveState(state, agentTurnResponse);
+  }
 
-    const add = (type, payload) => state.addResponse(new TurnResponse(type, payload));
+  /**
+   * Send a message to the model and capture the outcome without throwing.
+   *
+   * @private
+   * @param {string} message The user message.
+   * @return {AgentTurnResponse} The prompt, content and error where error is null on success.
+   */
+  async _executeTurn(message) {
+    const self = this;
 
     let prompt = null;
     let content = null;
     let error = null;
     try {
-      // Component 5 replaces this single model call with the tool loop.
       prompt = self._model.sendMessage(message);
       content = await prompt.getCompleteResponse();
     } catch (e) {
       error = e;
     }
 
-    if (error === null) {
-      const reasoning = prompt.getReasoning();
+    return new AgentTurnResponse(prompt, content, error);
+  }
+
+  /**
+   * Record the outcome of a model call on a turn state and settle it.
+   *
+   * @private
+   * @param {TurnState} state State to update and settle.
+   * @param {AgentTurnResponse} agentTurnResponse Outcome of the model call.
+   */
+  _resolveState(state, agentTurnResponse) {
+    const self = this;
+
+    const add = (type, payload) => state.addResponse(new TurnResponse(type, payload));
+
+    if (agentTurnResponse.getError() === null) {
+      const reasoning = agentTurnResponse.getPrompt().getReasoning();
       if (reasoning !== null) {
         add(TurnResponseType.REASONING, reasoning);
       }
-      add(TurnResponseType.CHAT, content);
+      add(TurnResponseType.CHAT, agentTurnResponse.getContent());
       state.resolve();
     } else {
-      state.reject(error);
+      state.reject(agentTurnResponse.getError());
     }
   }
 }
@@ -146,9 +226,10 @@ class AgentBuilder {
     const self = this;
     if (self._model === null) {
       throw new Error("Model must be set.");
+    } else {
+      return new Agent(self);
     }
-    return new Agent(self);
   }
 }
 
-export {Agent, AgentBuilder};
+export {Agent, AgentBuilder, AgentTurnResponse};

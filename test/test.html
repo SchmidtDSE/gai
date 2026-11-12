@@ -19,7 +19,9 @@
         "test_request": "./test_request.js",
         "test_prompt_lifecycle": "./test_prompt_lifecycle.js",
         "test_agent": "./test_agent.js",
-        "test_turn": "./test_turn.js"
+        "test_turn": "./test_turn.js",
+        "test_validation": "./test_validation.js",
+        "validation": "../js/validation.js"
       }
     }
   </script>
@@ -32,6 +34,7 @@
     import {buildPromptLifecycleTests} from "test_prompt_lifecycle";
     import {buildAgentTests} from "test_agent";
     import {buildTurnTests} from "test_turn";
+    import {buildValidationTests} from "test_validation";
 
     buildScaffoldTests();
     buildModelTests();
@@ -40,5 +43,6 @@
     buildPromptLifecycleTests();
     buildAgentTests();
     buildTurnTests();
+    buildValidationTests();
   </script>
 </body>

@@ -129,14 +129,25 @@ function requireStringArray(value, name) {
 }
 
 /**
+ * Determine if a value is a non-null object.
+ *
+ * Arrays and functions are not special-cased beyond typeof semantics: arrays count as objects.
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value is non-null and typeof object.
+ */
+function isObject(value) {
+  return value !== null && typeof value === "object";
+}
+
+/**
  * Check that a value is a transport strategy.
  *
  * @param {*} strategy The value to check.
  */
 function requireStrategy(strategy) {
   const getIsValid = () => {
-    const isObject = strategy !== null && typeof strategy === "object";
-    return isObject && typeof strategy.send === "function";
+    return isObject(strategy) && typeof strategy.send === "function";
   };
   if (!getIsValid()) {
     throw new Error("Transport strategy must be an object with a send function.");
@@ -150,8 +161,7 @@ function requireStrategy(strategy) {
  */
 function requireModel(model) {
   const getIsValid = () => {
-    const isObject = model !== null && typeof model === "object";
-    return isObject && typeof model.sendMessage === "function";
+    return isObject(model) && typeof model.sendMessage === "function";
   };
   if (!getIsValid()) {
     throw new Error("Model must be an object with a sendMessage function.");
@@ -159,6 +169,7 @@ function requireModel(model) {
 }
 
 export {
+  isObject,
   requireNonEmptyString,
   requireString,
   requireBoolean,
