@@ -39,13 +39,59 @@ function makeHttpError(status) {
  */
 function makeMock(handlers) {
   const calls = [];
-  const list = typeof handlers === "string" ? [async () => handlers] : handlers;
+  let list = handlers;
+  if (typeof handlers === "string") {
+    list = [async () => handlers];
+  }
   return {
     calls: calls,
     send: (url, message, method, headers, signal) => {
       const call = {url, message, method, headers, signal};
       calls.push(call);
       return list[Math.min(calls.length - 1, list.length - 1)](call);
+    },
+  };
+}
+
+/**
+ * Create a mock model which consumes replies in order and records messages.
+ *
+ * Not a Model subclass: it only has the surface Agent uses.
+ *
+ * @example
+ * const model = makeMockModel([{content: "5 + 5 = 10", reasoning: "Add."}]);
+ *
+ * @param {Array<{content: string, reasoning: (string|undefined)}|Error>} replies Replies in
+ *     order (the last repeats). An Error makes the response reject.
+ * @return {Object} Model with sendMessage and a calls array of messages received.
+ */
+function makeMockModel(replies) {
+  const calls = [];
+  return {
+    calls: calls,
+    sendMessage: (message) => {
+      calls.push(message);
+      const reply = replies[Math.min(calls.length - 1, replies.length - 1)];
+      const failed = reply instanceof Error;
+      const getReasoning = () => {
+        if (failed || !reply.reasoning) {
+          return null;
+        } else {
+          return reply.reasoning;
+        }
+      };
+      const promise = failed ? Promise.reject(reply) : Promise.resolve(reply.content);
+      promise.catch(() => {});
+      return {
+        getChatId: () => calls.length,
+        getUserMessage: () => message,
+        getCompleteResponse: () => promise,
+        getReasoning: getReasoning,
+        getError: () => failed ? reply : null,
+        getRetryCount: () => 0,
+        isCancelled: () => false,
+        cancel: () => {},
+      };
     },
   };
 }
@@ -96,12 +142,13 @@ function makeModel(transport, configure) {
  * @return {Promise<Error|null>} The error or null if it resolved.
  */
 async function getRejection(promise) {
+  let rejection = null;
   try {
     await promise;
-    return null;
   } catch (e) {
-    return e;
+    rejection = e;
   }
+  return rejection;
 }
 
 /**
@@ -113,4 +160,13 @@ function tick() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-export {makeBody, makeHttpError, makeMock, makeFakeTimer, makeModel, getRejection, tick};
+export {
+  makeBody,
+  makeHttpError,
+  makeMock,
+  makeMockModel,
+  makeFakeTimer,
+  makeModel,
+  getRejection,
+  tick,
+};
