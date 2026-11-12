@@ -74,6 +74,26 @@ function getStringOrDefault(target, defaultValue, emptyAllowed) {
 }
 
 /**
+ * Get a value if it is an array, or a default otherwise.
+ *
+ * @example
+ * getArrayOrDefault([1, 2], []);  // [1, 2]
+ * getArrayOrDefault("abc", []);  // []
+ * getArrayOrDefault(undefined, null);  // null
+ *
+ * @param {*} target The value to check.
+ * @param {*} defaultValue What to return if the target is not an array.
+ * @return {*} The target if it is an array or the default value otherwise.
+ */
+function getArrayOrDefault(target, defaultValue) {
+  if (Array.isArray(target)) {
+    return target;
+  } else {
+    return defaultValue;
+  }
+}
+
+/**
  * Get a value as a string, serializing objects as JSON.
  *
  * Strings are returned unchanged, non-null objects (including arrays) are serialized with
@@ -435,6 +455,7 @@ export {
   requireString,
   getIfNoneOrDefault,
   getStringOrDefault,
+  getArrayOrDefault,
   getAsString,
   requireArray,
   requireBoolean,

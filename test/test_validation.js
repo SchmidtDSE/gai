@@ -5,6 +5,7 @@
  */
 
 import {
+  getArrayOrDefault,
   getAsString,
   getJsonTextOrDefault,
   getIfNoneOrDefault,
@@ -19,6 +20,16 @@ import {
  */
 function buildValidationTests() {
   QUnit.module("Validation", function () {
+    QUnit.test("getArrayOrDefault returns arrays and defaults non-arrays", function (assert) {
+      const items = [1, 2];
+      assert.strictEqual(getArrayOrDefault(items, []), items);
+      assert.deepEqual(getArrayOrDefault([], [1]), []);
+      assert.deepEqual(getArrayOrDefault("abc", []), []);
+      assert.deepEqual(getArrayOrDefault({length: 1}, []), []);
+      assert.strictEqual(getArrayOrDefault(undefined, null), null);
+      assert.strictEqual(getArrayOrDefault(null, 5), 5);
+    });
+
     QUnit.test("getIfNoneOrDefault defaults only null and undefined", function (assert) {
       assert.strictEqual(getIfNoneOrDefault(null, "none"), "none");
       assert.strictEqual(getIfNoneOrDefault(undefined, "none"), "none");

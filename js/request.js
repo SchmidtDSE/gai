@@ -6,7 +6,7 @@
 
 import {findReasoningStrategy} from "./reasoning.js";
 import {ToolCall} from "./tool_call.js";
-import {getAsString, getStringOrDefault, tryParseJson} from "./validation.js";
+import {getArrayOrDefault, getAsString, getStringOrDefault, tryParseJson} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -256,13 +256,7 @@ function getStructuredReasoning(message) {
  * @return {Array<ToolCall>} Tool calls, empty if there are none.
  */
 function parseToolCalls(message) {
-  const getList = () => {
-    if (message && Array.isArray(message.tool_calls)) {
-      return message.tool_calls;
-    } else {
-      return [];
-    }
-  };
+  const safeMessage = message || {};
 
   const getCall = (entry, index) => {
     const safeEntry = entry || {};
@@ -272,7 +266,7 @@ function parseToolCalls(message) {
     return new ToolCall(getId(), getName(), getAsString(fn.arguments));
   };
 
-  return getList().map(getCall);
+  return getArrayOrDefault(safeMessage.tool_calls, []).map(getCall);
 }
 
 /**
