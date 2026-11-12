@@ -5,7 +5,7 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
-import {ToolCall} from "./tool_call.js";
+import {ToolCall} from "./tool.js";
 import {getArrayOrDefault, getAsString, getStringOrDefault, tryParseJson} from "./validation.js";
 
 /**
