@@ -311,6 +311,35 @@ function makeRecordingTool(name, seen) {
 }
 
 /**
+ * Make a tool which waits to be released and records when it started and finished. It ignores
+ * its abort signal, so it only ends when released.
+ *
+ * @example
+ * const releases = [];
+ * const tool = makeSlowTool("slow", [], releases, []);
+ * releases.forEach((x) => x());
+ *
+ * @param {string} name Tool name.
+ * @param {Array<string>} seen Array receiving "name:start" and "name:end".
+ * @param {Array<function(): void>} releases Array receiving the function which finishes the tool.
+ * @param {Array<AbortSignal>} signals Array receiving the signal given to each run.
+ * @return {Tool} The tool.
+ */
+function makeSlowTool(name, seen, releases, signals) {
+  const builder = new ToolBuilder();
+  builder.setName(name);
+  builder.setDescription("Waits for release.");
+  builder.setExecute(async (args, signal) => {
+    seen.push(name + ":start");
+    signals.push(signal);
+    await new Promise((resolve) => releases.push(resolve));
+    seen.push(name + ":end");
+    return "slow done";
+  });
+  return builder.build();
+}
+
+/**
  * Make a reply which asks for tools.
  *
  * @example
@@ -486,6 +515,7 @@ export {
   makeMockModel,
   makeAsk,
   makeRecordingTool,
+  makeSlowTool,
   makeFakeTimer,
   makeModel,
   getRejection,

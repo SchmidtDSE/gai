@@ -4,7 +4,6 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ToolBuilder} from "gai";
 import {
   getRejection,
   makeAsk,
@@ -12,29 +11,9 @@ import {
   makeKalkerTool,
   makeMockModel,
   makeRecordingTool,
+  makeSlowTool,
   tick,
 } from "test_helpers";
-
-/**
- * Make a tool which waits to be released and records when it started and finished.
- *
- * @param {string} name Tool name.
- * @param {Array<string>} seen Array receiving "name:start" and "name:end".
- * @param {Array<function(): void>} releases Array receiving the function which finishes the tool.
- * @return {Tool} The tool.
- */
-function makeSlowTool(name, seen, releases) {
-  const builder = new ToolBuilder();
-  builder.setName(name);
-  builder.setDescription("Waits for release.");
-  builder.setExecute(async () => {
-    seen.push(name + ":start");
-    await new Promise((resolve) => releases.push(resolve));
-    seen.push(name + ":end");
-    return "slow done";
-  });
-  return builder.build();
-}
 
 /**
  * Register the cancel tests with QUnit.
@@ -124,33 +103,41 @@ function buildAgentCancelTests() {
       assert.deepEqual(seen, []);
     });
 
-    QUnit.test("cancel during a running tool lets it finish and skips the rest", async function (
+    QUnit.test("cancel during a running tool aborts it and skips the rest", async function (
       assert,
     ) {
       const seen = [];
       const releases = [];
+      const signals = [];
       const model = makeMockModel([
         makeAsk([["slow", {}], ["slow", {}]]),
         {content: "never"},
       ]);
-      const {agent, events} = makeEventAgent(model, [makeSlowTool("slow", seen, releases)]);
+      const {agent, events} = makeEventAgent(
+        model,
+        [makeSlowTool("slow", seen, releases, signals)],
+      );
       const turn = agent.send("hi");
       await tick();
       assert.deepEqual(seen, ["slow:start"]);
+      assert.notOk(signals[0].aborted);
 
       turn.cancel();
-      releases.forEach((x) => x());
       const error = await getRejection(turn.getCompleteLog());
       await tick();
 
       assert.strictEqual(error.name, "AbortError");
-      assert.deepEqual(seen, ["slow:start", "slow:end"]);
+      assert.ok(signals[0].aborted);
+      assert.deepEqual(seen, ["slow:start"]);
       assert.strictEqual(model.conversations.length, 1);
       const responses = turn.getResponses();
       assert.deepEqual(responses.map((x) => x.getType()), ["toolCall"]);
-      assert.strictEqual(JSON.parse(responses[0].getPayload()).result, "slow done");
+      const entry = JSON.parse(responses[0].getPayload());
+      assert.ok(entry.error);
+      assert.strictEqual(JSON.parse(entry.result).error, "Request was cancelled.");
       assert.notOk(events.includes("toolResults"));
       assert.notOk(events.includes("checkpoint"));
+      releases.forEach((x) => x());
     });
 
     QUnit.test("cancel after the turn settled does nothing", async function (assert) {

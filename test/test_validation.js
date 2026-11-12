@@ -15,6 +15,7 @@ import {
   isObject,
   isThenable,
   parseJsonOrDefault,
+  requireAbortSignal,
   tryParseJson,
 } from "validation";
 
@@ -132,6 +133,13 @@ function buildValidationTests() {
       assert.strictEqual(getJsonTextOrDefault("{\"a\": 1}", "{}"), "{\"a\": 1}");
       assert.strictEqual(getJsonTextOrDefault("{oops", "{}"), "{}");
       assert.strictEqual(getJsonTextOrDefault(undefined, "{}"), "{}");
+    });
+
+    QUnit.test("requireAbortSignal accepts only abort signals", function (assert) {
+      requireAbortSignal(new AbortController().signal, "Signal");
+      ["signal", null, undefined, {aborted: false}, new AbortController()].forEach((x) => {
+        assert.throws(() => requireAbortSignal(x, "Signal"), /Signal must be an AbortSignal\./);
+      });
     });
   });
 }

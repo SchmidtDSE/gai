@@ -10,6 +10,7 @@ import {
   makeAsk,
   makeBody,
   makeEventAgent,
+  makeFakeTimer,
   makeKalkerTool,
   makeMock,
   makeMockModel,
@@ -740,6 +741,52 @@ function buildAgentTests() {
       } finally {
         console.error = original;
       }
+    });
+
+    QUnit.test("the agent passes the signal of the turn to execute", async function (assert) {
+      const signals = [];
+      const builder = new ToolBuilder();
+      builder.setName("a");
+      builder.setDescription("Records signals.");
+      builder.setExecute(async (args, signal) => {
+        signals.push(signal);
+        return "signal ok";
+      });
+      const model = makeMockModel([makeAsk([["a", {}]]), {content: "done"}]);
+      const log = await makeToolAgent(model, [builder.build()]).send("hi").getCompleteLog();
+
+      assert.ok(signals[0] instanceof AbortSignal);
+      assert.notOk(signals[0].aborted);
+      const messages = model.conversations[1].messages;
+      assert.strictEqual(messages[messages.length - 1].content, "signal ok");
+      assert.strictEqual(log[log.length - 1].getPayload(), "done");
+    });
+
+    QUnit.test("a tool timeout is reported to the model and the turn continues", async function (
+      assert,
+    ) {
+      const timer = makeFakeTimer();
+      const builder = new ToolBuilder();
+      builder.setName("slowpoke");
+      builder.setDescription("Never finishes.");
+      builder.setExecute(() => new Promise(() => {}));
+      builder.setExecuteTimeout(2);
+      builder._setTimer(timer);
+      const model = makeMockModel([makeAsk([["slowpoke", {}]]), {content: "recovered"}]);
+      const turn = makeToolAgent(model, [builder.build()]).send("hi");
+      await tick();
+      timer.fireAll();
+      const log = await turn.getCompleteLog();
+
+      const entry = JSON.parse(log[0].getPayload());
+      assert.ok(entry.error);
+      assert.strictEqual(
+        JSON.parse(entry.result).error,
+        "Tool slowpoke timed out after 2 seconds.",
+      );
+      assert.strictEqual(log[log.length - 1].getPayload(), "recovered");
+      assert.notOk(turn.isCancelled());
+      assert.strictEqual(turn.getError(), null);
     });
   });
 }

@@ -1462,8 +1462,8 @@ class Agent {
   /**
    * Answer the calls in order, logging each as it finishes and counting it.
    *
-   * Cancel is checked before each call so a tool already running finishes and later ones are
-   * skipped.
+   * Cancel is checked before each call so later ones are skipped. A tool already running is
+   * aborted through the signal given to it and its call is logged as a failure.
    *
    * @private
    * @param {TurnState} state State of the turn.
@@ -1476,7 +1476,12 @@ class Agent {
     const self = this;
     for (let index = 0; index < prepared.length; index++) {
       if (!state.isCancelled()) {
-        const entry = await self._answerCall(turn, prepared[index], requests[index]);
+        const entry = await self._answerCall(
+          turn,
+          prepared[index],
+          requests[index],
+          state.getSignal(),
+        );
         messages.push({role: "tool", tool_call_id: entry.id, content: entry.result});
         state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
         state.addToolCalls(1);
@@ -1494,9 +1499,10 @@ class Agent {
    * @param {Turn} turn Turn passed to callbacks.
    * @param {PreparedToolCall} prepared The call.
    * @param {ToolRequest|null} request Its request or null if it cannot run.
+   * @param {AbortSignal} signal Signal of the turn, aborted on cancel, passed to the tool.
    * @return {Promise<Object>} Frozen entry with id, name, arguments, result and error.
    */
-  async _answerCall(turn, prepared, request) {
+  async _answerCall(turn, prepared, request, signal) {
     const self = this;
     if (prepared.getError() !== null) {
       return self._makeEntry(prepared, makeBuiltInError(prepared.getError()), true);
@@ -1504,7 +1510,7 @@ class Agent {
       return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
     } else {
       self._callbacks.toolExecuting(turn, request);
-      const result = await prepared.getTool().run(prepared.getArguments());
+      const result = await prepared.getTool().run(prepared.getArguments(), signal);
       return self._makeEntry(prepared, result.getText(), result.getIsError());
     }
   }

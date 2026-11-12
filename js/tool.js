@@ -5,14 +5,18 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {DEFAULT_TIMER, makeAbortError, raceAbort} from "./request.js";
 import {
   getStringOrDefault,
   isObject,
   parseJsonOrDefault,
+  requireAbortSignal,
+  requireArray,
   requireBoolean,
   requireFunction,
   requireNonEmptyString,
   requireOneOf,
+  requirePositiveInteger,
   requireString,
   requireToolName,
   requireToolParams,
@@ -128,10 +132,14 @@ class Tool {
     self._description = builder.getDescription();
     /** @private {Object} Frozen JSON schema of the arguments. */
     self._params = builder.getParams();
-    /** @private {function(Object): *} Function which does the work. */
+    /** @private {function(Object, AbortSignal): *} Function which does the work. */
     self._execute = builder.getExecute();
     /** @private {function(Error): string} Function turning a failure into text. */
     self._onError = builder.getOnError();
+    /** @private {number|null} Seconds execute may take or null for no limit. */
+    self._executeTimeout = builder.getExecuteTimeout();
+    /** @private {TimerHooks} Timer hooks used for the execute timeout. */
+    self._timer = builder.getTimer();
     Object.freeze(self);
   }
 
@@ -168,7 +176,7 @@ class Tool {
   /**
    * Get the execute function.
    *
-   * @return {function(Object): *} The function.
+   * @return {function(Object, AbortSignal): *} The function.
    */
   getExecute() {
     const self = this;
@@ -183,6 +191,26 @@ class Tool {
   getOnError() {
     const self = this;
     return self._onError;
+  }
+
+  /**
+   * Get the execute timeout.
+   *
+   * @return {number|null} Seconds execute may take or null if there is no limit.
+   */
+  getExecuteTimeout() {
+    const self = this;
+    return self._executeTimeout;
+  }
+
+  /**
+   * Get the timer.
+   *
+   * @return {TimerHooks} Timer hooks used for the execute timeout.
+   */
+  getTimer() {
+    const self = this;
+    return self._timer;
   }
 
   /**
@@ -204,21 +232,30 @@ class Tool {
   }
 
   /**
-   * Run the tool. Never rejects: a failure is turned into text by onError.
+   * Run the tool. Never rejects for a tool failure: a failure is turned into text by onError.
    *
    * A string result is used as is, undefined or null become an empty string and anything else
-   * is written out as JSON.
+   * is written out as JSON. Execute is given a signal which aborts when the optional signal
+   * passed here aborts or the execute timeout elapses. A tool which ignores that signal is
+   * still stopped waiting on, so an abort is reported as an AbortError and a timeout as a
+   * TimeoutError, both through onError.
    *
    * @example
    * const result = await tool.run({expression: "5 + 5"});
+   * const controller = new AbortController();
+   * const cancellable = await tool.run({expression: "5 + 5"}, controller.signal);
    *
    * @param {Object} args Parsed arguments.
+   * @param {AbortSignal=} signal Optional signal which aborts the run, for example of a turn.
    * @return {Promise<ToolResult>} Text for the model and whether it is an error.
    */
-  async run(args) {
+  async run(args, signal) {
     const self = this;
+    if (signal !== undefined) {
+      requireAbortSignal(signal, "Signal");
+    }
 
-    const outcome = await self._tryExecute(args);
+    const outcome = await self._tryExecute(args, signal);
     if (outcome.error === null) {
       return new ToolResult(outcome.text, false);
     } else {
@@ -263,21 +300,101 @@ class Tool {
    *
    * @private
    * @param {Object} args Parsed arguments.
+   * @param {AbortSignal|undefined} parentSignal Signal of the caller or undefined if none.
    * @return {Promise<{text: ?string, error: *}>} Text on success or the thrown value on failure.
    */
-  async _tryExecute(args) {
+  async _tryExecute(args, parentSignal) {
     const self = this;
-    try {
-      const value = await self._execute(args);
-      if (typeof value === "string") {
-        return {text: value, error: null};
-      } else if (value === undefined || value === null) {
-        return {text: "", error: null};
-      } else {
-        return {text: JSON.stringify(value), error: null};
+    const controller = new AbortController();
+    const timerId = self._startTimer(controller);
+    const onParentAbort = () => controller.abort(makeAbortError());
+    if (parentSignal !== undefined) {
+      parentSignal.addEventListener("abort", onParentAbort, {once: true});
+      if (parentSignal.aborted) {
+        onParentAbort();
       }
+    }
+
+    try {
+      const value = await raceAbort(self._callExecute(args, controller.signal), controller.signal);
+      return {text: self._toText(value), error: null};
     } catch (e) {
-      return {text: null, error: e};
+      const error = controller.signal.aborted ? controller.signal.reason : e;
+      return {text: null, error: error};
+    } finally {
+      if (timerId !== null) {
+        self._timer.clear(timerId);
+      }
+      if (parentSignal !== undefined) {
+        parentSignal.removeEventListener("abort", onParentAbort);
+      }
+    }
+  }
+
+  /**
+   * Call the execute function unless the run was already aborted.
+   *
+   * @private
+   * @param {Object} args Parsed arguments.
+   * @param {AbortSignal} signal Signal given to execute.
+   * @return {Promise<*>} What execute returned.
+   */
+  async _callExecute(args, signal) {
+    const self = this;
+    if (signal.aborted) {
+      throw signal.reason;
+    }
+    return await self._execute(args, signal);
+  }
+
+  /**
+   * Start the execute timeout if there is one.
+   *
+   * @private
+   * @param {AbortController} controller Controller aborted with a TimeoutError on timeout.
+   * @return {*} Timer id for the timer hooks or null if there is no timeout.
+   */
+  _startTimer(controller) {
+    const self = this;
+    if (self._executeTimeout === null) {
+      return null;
+    } else {
+      return self._timer.set(
+        () => controller.abort(self._makeTimeoutError()),
+        self._executeTimeout * 1000,
+      );
+    }
+  }
+
+  /**
+   * Make the error used when execute takes too long.
+   *
+   * @private
+   * @return {!Error} Error whose name is TimeoutError.
+   */
+  _makeTimeoutError() {
+    const self = this;
+    const seconds = self._executeTimeout;
+    const error = new Error(`Tool ${self._name} timed out after ${seconds} seconds.`);
+    error.name = "TimeoutError";
+    return error;
+  }
+
+  /**
+   * Turn what execute returned into text.
+   *
+   * @private
+   * @param {*} value Returned value.
+   * @return {string} The string itself, empty for undefined or null and JSON otherwise.
+   */
+  _toText(value) {
+    const self = this;
+    if (typeof value === "string") {
+      return value;
+    } else if (value === undefined || value === null) {
+      return "";
+    } else {
+      return JSON.stringify(value);
     }
   }
 }
@@ -304,10 +421,14 @@ class ToolBuilder {
     self._description = null;
     /** @private {Object} Frozen JSON schema of the arguments. */
     self._params = EMPTY_PARAMS;
-    /** @private {function(Object): *|null} Function which does the work or null if unset. */
+    /** @private {function(Object, AbortSignal): *|null} Function which does the work or null. */
     self._execute = null;
     /** @private {function(Error): string} Function turning a failure into text. */
     self._onError = defaultOnError;
+    /** @private {number|null} Seconds execute may take or null for no limit. */
+    self._executeTimeout = null;
+    /** @private {TimerHooks} Timer hooks used for the execute timeout. */
+    self._timer = DEFAULT_TIMER;
   }
 
   /**
@@ -343,7 +464,7 @@ class ToolBuilder {
   /**
    * Get the execute function.
    *
-   * @return {function(Object): *|null} Function or null if not set.
+   * @return {function(Object, AbortSignal): *|null} Function or null if not set.
    */
   getExecute() {
     const self = this;
@@ -358,6 +479,26 @@ class ToolBuilder {
   getOnError() {
     const self = this;
     return self._onError;
+  }
+
+  /**
+   * Get the execute timeout.
+   *
+   * @return {number|null} Seconds execute may take or null if there is no limit.
+   */
+  getExecuteTimeout() {
+    const self = this;
+    return self._executeTimeout;
+  }
+
+  /**
+   * Get the current timer.
+   *
+   * @return {TimerHooks} Timer hooks used for the execute timeout.
+   */
+  getTimer() {
+    const self = this;
+    return self._timer;
   }
 
   /**
@@ -397,8 +538,18 @@ class ToolBuilder {
   /**
    * Set the function which does the work.
    *
-   * @param {function(Object): *} execute Takes the parsed arguments and returns a string (or
-   *     a promise of one). Other values are written out as JSON.
+   * It is called with the parsed arguments and an AbortSignal which aborts when the turn is
+   * cancelled or the execute timeout elapses. Using the signal is optional, a tool which ignores
+   * it is still stopped waiting on, and a function taking only the arguments keeps working.
+   *
+   * @example
+   * builder.setExecute(async (args, signal) => {
+   *   const response = await fetch(args.url, {signal});
+   *   return await response.text();
+   * });
+   *
+   * @param {function(Object, AbortSignal): *} execute Takes the parsed arguments and a signal
+   *     and returns a string (or a promise of one). Other values are written out as JSON.
    */
   setExecute(execute) {
     const self = this;
@@ -415,6 +566,37 @@ class ToolBuilder {
     const self = this;
     requireFunction(onError, "OnError");
     self._onError = onError;
+  }
+
+  /**
+   * Set how long execute may take. There is no timeout unless this is called. A timeout fails
+   * only that call, which is reported to the model through onError, and does not end the turn.
+   *
+   * @param {number} timeoutSeconds Positive integer number of seconds.
+   */
+  setExecuteTimeout(timeoutSeconds) {
+    const self = this;
+    requirePositiveInteger(timeoutSeconds, "Execute timeout");
+    self._executeTimeout = timeoutSeconds;
+  }
+
+  /**
+   * Remove the execute timeout so that execute may take any time.
+   */
+  clearExecuteTimeout() {
+    const self = this;
+    self._executeTimeout = null;
+  }
+
+  /**
+   * Replace the timer used for the execute timeout. Intended for tests.
+   *
+   * @private
+   * @param {TimerHooks} timer Timer hooks.
+   */
+  _setTimer(timer) {
+    const self = this;
+    self._timer = timer;
   }
 
   /**
@@ -493,11 +675,346 @@ class ToolCall {
   }
 }
 
-/** Property types addProperty accepts. */
+/** Scalar property types. */
 const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"]);
 
+/** Every property type ToolPropertyBuilder accepts. */
+const ALL_PROPERTY_TYPES = Object.freeze([...PROPERTY_TYPES, "array", "object"]);
+
 /**
- * Immutable property of a tool's arguments.
+ * Check if a value fits a scalar property type.
+ *
+ * @example
+ * isValueOfType(5, "integer");  // true
+ * isValueOfType(5.5, "integer");  // false
+ * isValueOfType("5", "number");  // false
+ *
+ * @param {*} value The value to check.
+ * @param {string} type One of string, number, integer or boolean.
+ * @return {boolean} True if the value is of that type.
+ */
+function isValueOfType(value, type) {
+  if (type === "string") {
+    return typeof value === "string";
+  } else if (type === "number") {
+    return typeof value === "number" && Number.isFinite(value);
+  } else if (type === "integer") {
+    return Number.isInteger(value);
+  } else {
+    return typeof value === "boolean";
+  }
+}
+
+/**
+ * Builder for one property of a tool's arguments. Supports enums, defaults, arrays and nested
+ * objects in addition to plain scalars.
+ *
+ * @example
+ * const unitBuilder = new ToolPropertyBuilder();
+ * unitBuilder.setName("unit");
+ * unitBuilder.setType("string");
+ * unitBuilder.setDescription("Unit of the result.");
+ * unitBuilder.setEnumValues(["meters", "feet"]);
+ * unitBuilder.setDefaultValue("meters");
+ * paramsBuilder.addToolProperty(unitBuilder.build());
+ */
+class ToolPropertyBuilder {
+  /**
+   * Create a builder with nothing set, optional by default.
+   */
+  constructor() {
+    const self = this;
+    /** @private {string|null} Property name or null if unset. */
+    self._name = null;
+    /** @private {string|null} JSON schema type or null if unset. */
+    self._type = null;
+    /** @private {string|null} Description or null if unset. */
+    self._description = null;
+    /** @private {boolean} True if the model must provide it. */
+    self._required = false;
+    /** @private {Array<string|number|boolean>|null} Allowed values or null if any. */
+    self._enumValues = null;
+    /** @private {string|number|boolean|null} Default value or null if none. */
+    self._defaultValue = null;
+    /** @private {string|null} Scalar type of array items or null if unset. */
+    self._itemsType = null;
+    /** @private {Object|null} Frozen object schema of array items or null if unset. */
+    self._itemsParams = null;
+    /** @private {Object|null} Frozen object schema of an object property or null if unset. */
+    self._objectParams = null;
+  }
+
+  /**
+   * Get the name.
+   *
+   * @return {string|null} Name or null if not set.
+   */
+  getName() {
+    const self = this;
+    return self._name;
+  }
+
+  /**
+   * Get the type.
+   *
+   * @return {string|null} Type or null if not set.
+   */
+  getType() {
+    const self = this;
+    return self._type;
+  }
+
+  /**
+   * Get the description.
+   *
+   * @return {string|null} Description or null if not set.
+   */
+  getDescription() {
+    const self = this;
+    return self._description;
+  }
+
+  /**
+   * Check if the property is required.
+   *
+   * @return {boolean} True if required, false by default.
+   */
+  getRequired() {
+    const self = this;
+    return self._required;
+  }
+
+  /**
+   * Get the allowed values.
+   *
+   * @return {Array<string|number|boolean>|null} Frozen values or null if not set.
+   */
+  getEnumValues() {
+    const self = this;
+    return self._enumValues;
+  }
+
+  /**
+   * Get the default value.
+   *
+   * @return {string|number|boolean|null} Default or null if not set.
+   */
+  getDefaultValue() {
+    const self = this;
+    return self._defaultValue;
+  }
+
+  /**
+   * Get the scalar type of array items.
+   *
+   * @return {string|null} Type or null if not set.
+   */
+  getItemsType() {
+    const self = this;
+    return self._itemsType;
+  }
+
+  /**
+   * Get the object schema of array items.
+   *
+   * @return {Object|null} Frozen schema or null if not set.
+   */
+  getItemsParams() {
+    const self = this;
+    return self._itemsParams;
+  }
+
+  /**
+   * Get the object schema of an object property.
+   *
+   * @return {Object|null} Frozen schema or null if not set.
+   */
+  getObjectParams() {
+    const self = this;
+    return self._objectParams;
+  }
+
+  /**
+   * Set the name.
+   *
+   * @param {string} name Non-empty name.
+   */
+  setName(name) {
+    const self = this;
+    requireNonEmptyString(name, "Name");
+    self._name = name;
+  }
+
+  /**
+   * Set the type.
+   *
+   * @param {string} type One of string, number, integer, boolean, array or object.
+   */
+  setType(type) {
+    const self = this;
+    requireOneOf(type, "Type", ALL_PROPERTY_TYPES);
+    self._type = type;
+  }
+
+  /**
+   * Set the description.
+   *
+   * @param {string} description Non-empty description for the model.
+   */
+  setDescription(description) {
+    const self = this;
+    requireNonEmptyString(description, "Description");
+    self._description = description;
+  }
+
+  /**
+   * Set if the model must provide the property.
+   *
+   * @param {boolean} required True if required.
+   */
+  setRequired(required) {
+    const self = this;
+    requireBoolean(required, "Required");
+    self._required = required;
+  }
+
+  /**
+   * Restrict the property to a list of values. Only for scalar types, checked on build.
+   *
+   * @param {Array<string|number|boolean>} values Non-empty array without duplicates.
+   */
+  setEnumValues(values) {
+    const self = this;
+    requireArray(values, "Enum values");
+    if (values.length === 0) {
+      throw new Error("Enum values must not be empty.");
+    } else if (!values.every((x) => ["string", "number", "boolean"].includes(typeof x))) {
+      throw new Error("Enum values must be strings, numbers or booleans.");
+    } else if (new Set(values).size !== values.length) {
+      throw new Error("Enum values must not contain duplicates.");
+    }
+    self._enumValues = Object.freeze(values.slice());
+  }
+
+  /**
+   * Allow any value again.
+   */
+  clearEnumValues() {
+    const self = this;
+    self._enumValues = null;
+  }
+
+  /**
+   * Set the value the tool uses if the model leaves the property out. Only for scalar types,
+   * checked on build.
+   *
+   * @param {string|number|boolean} value Value matching the type and the enum if set.
+   */
+  setDefaultValue(value) {
+    const self = this;
+    if (!["string", "number", "boolean"].includes(typeof value)) {
+      throw new Error("Default value must be a string, number or boolean.");
+    }
+    self._defaultValue = value;
+  }
+
+  /**
+   * Remove the default value.
+   */
+  clearDefaultValue() {
+    const self = this;
+    self._defaultValue = null;
+  }
+
+  /**
+   * Set the scalar type of array items, replacing any items schema.
+   *
+   * @param {string} type One of string, number, integer or boolean.
+   */
+  setItemsType(type) {
+    const self = this;
+    requireOneOf(type, "Items type", PROPERTY_TYPES);
+    self._itemsType = type;
+    self._itemsParams = null;
+  }
+
+  /**
+   * Set the schema of array items which are objects, replacing any items type.
+   *
+   * @param {Object} params Object schema, for example from ToolObjectParamsBuilder.build.
+   */
+  setItemsParams(params) {
+    const self = this;
+    requireToolParams(params, "Items params");
+    self._itemsParams = deepFreezeJsonCopy(params, "Items params");
+    self._itemsType = null;
+  }
+
+  /**
+   * Set the schema of an object property.
+   *
+   * @param {Object} params Object schema, for example from ToolObjectParamsBuilder.build.
+   */
+  setObjectParams(params) {
+    const self = this;
+    requireToolParams(params, "Object params");
+    self._objectParams = deepFreezeJsonCopy(params, "Object params");
+  }
+
+  /**
+   * Build the property.
+   *
+   * @return {ToolProperty} The new property.
+   */
+  build() {
+    const self = this;
+    const type = self._type;
+    const isScalar = PROPERTY_TYPES.includes(type);
+    const values = self._enumValues;
+    const hasItems = self._itemsType !== null || self._itemsParams !== null;
+    const isTyped = (x) => isValueOfType(x, type);
+    const isInEnum = values !== null && values.includes(self._defaultValue);
+
+    /**
+     * Throw the validation error with the reason the property was rejected.
+     *
+     * @param {string} reason Why the property is not valid.
+     */
+    const raiseError = (reason) => {
+      throw new Error(`Property ${self._name} is not valid. ${reason}`);
+    };
+
+    if (self._name === null) {
+      throw new Error("Name must be set.");
+    } else if (type === null) {
+      throw new Error("Type must be set.");
+    } else if (self._description === null) {
+      throw new Error("Description must be set.");
+    } else if (values !== null && !isScalar) {
+      raiseError("Enum values are only allowed for scalar types.");
+    } else if (values !== null && !values.every(isTyped)) {
+      raiseError(`Enum values must all be of type ${type}.`);
+    } else if (self._defaultValue !== null && !isScalar) {
+      raiseError("A default value is only allowed for scalar types.");
+    } else if (self._defaultValue !== null && !isTyped(self._defaultValue)) {
+      raiseError(`Default value must be of type ${type}.`);
+    } else if (values !== null && self._defaultValue !== null && !isInEnum) {
+      raiseError("Default value must be one of the enum values.");
+    } else if (type === "array" && !hasItems) {
+      raiseError("An array needs an items type or items params.");
+    } else if (type !== "array" && hasItems) {
+      raiseError("Items are only allowed for arrays.");
+    } else if (type === "object" && self._objectParams === null) {
+      raiseError("An object needs object params.");
+    } else if (type !== "object" && self._objectParams !== null) {
+      raiseError("Object params are only allowed for objects.");
+    }
+    return new ToolProperty(self);
+  }
+}
+
+/**
+ * Immutable property of a tool's arguments. Make one with ToolPropertyBuilder.
  *
  * @example
  * const property = builder.getProperties()[0];
@@ -505,23 +1022,31 @@ const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"])
  */
 class ToolProperty {
   /**
-   * Create a property.
+   * Create a property from a builder. Use ToolPropertyBuilder.build instead of calling this
+   * directly.
    *
-   * @param {string} name Property name.
-   * @param {string} type JSON schema type.
-   * @param {string} description Description for the model.
-   * @param {boolean} required True if the model must provide it.
+   * @param {ToolPropertyBuilder} builder Builder which is valid.
    */
-  constructor(name, type, description, required) {
+  constructor(builder) {
     const self = this;
     /** @private {string} Property name. */
-    self._name = name;
+    self._name = builder.getName();
     /** @private {string} JSON schema type. */
-    self._type = type;
+    self._type = builder.getType();
     /** @private {string} Description for the model. */
-    self._description = description;
+    self._description = builder.getDescription();
     /** @private {boolean} True if the model must provide it. */
-    self._required = required;
+    self._required = builder.getRequired();
+    /** @private {Array<string|number|boolean>|null} Frozen allowed values or null. */
+    self._enumValues = builder.getEnumValues();
+    /** @private {string|number|boolean|null} Default value or null. */
+    self._defaultValue = builder.getDefaultValue();
+    /** @private {string|null} Scalar type of array items or null. */
+    self._itemsType = builder.getItemsType();
+    /** @private {Object|null} Frozen object schema of array items or null. */
+    self._itemsParams = builder.getItemsParams();
+    /** @private {Object|null} Frozen object schema of an object property or null. */
+    self._objectParams = builder.getObjectParams();
     Object.freeze(self);
   }
 
@@ -564,6 +1089,56 @@ class ToolProperty {
     const self = this;
     return self._required;
   }
+
+  /**
+   * Get the allowed values.
+   *
+   * @return {Array<string|number|boolean>|null} Frozen values or null if any value is allowed.
+   */
+  getEnumValues() {
+    const self = this;
+    return self._enumValues;
+  }
+
+  /**
+   * Get the default value.
+   *
+   * @return {string|number|boolean|null} Default or null if none.
+   */
+  getDefaultValue() {
+    const self = this;
+    return self._defaultValue;
+  }
+
+  /**
+   * Get the scalar type of array items.
+   *
+   * @return {string|null} Type or null if not an array of scalars.
+   */
+  getItemsType() {
+    const self = this;
+    return self._itemsType;
+  }
+
+  /**
+   * Get the object schema of array items.
+   *
+   * @return {Object|null} Frozen schema or null if not an array of objects.
+   */
+  getItemsParams() {
+    const self = this;
+    return self._itemsParams;
+  }
+
+  /**
+   * Get the object schema of an object property.
+   *
+   * @return {Object|null} Frozen schema or null if not an object.
+   */
+  getObjectParams() {
+    const self = this;
+    return self._objectParams;
+  }
 }
 
 /**
@@ -595,8 +1170,8 @@ class ToolObjectParamsBuilder {
   }
 
   /**
-   * Add a property. Arrays and nested objects are not supported here so pass a plain object
-   * to ToolBuilder.setParams for those.
+   * Add a scalar property. Use ToolPropertyBuilder with addToolProperty for enums, defaults,
+   * arrays and nested objects.
    *
    * @param {boolean} required True if the model must provide it.
    * @param {string} name Non-empty name not already added.
@@ -610,10 +1185,28 @@ class ToolObjectParamsBuilder {
     requireOneOf(type, "Type", PROPERTY_TYPES);
     requireNonEmptyString(description, "Description");
 
-    if (self._properties.some((x) => x.getName() === name)) {
-      throw new Error(`Property ${name} was already added.`);
+    const propertyBuilder = new ToolPropertyBuilder();
+    propertyBuilder.setName(name);
+    propertyBuilder.setType(type);
+    propertyBuilder.setDescription(description);
+    propertyBuilder.setRequired(required);
+    self.addToolProperty(propertyBuilder.build());
+  }
+
+  /**
+   * Add a built property.
+   *
+   * @param {ToolProperty} toolProperty Property from ToolPropertyBuilder.build whose name was not
+   *     already added.
+   */
+  addToolProperty(toolProperty) {
+    const self = this;
+    if (!(toolProperty instanceof ToolProperty)) {
+      throw new Error("Tool property must be a ToolProperty.");
+    } else if (self._properties.some((x) => x.getName() === toolProperty.getName())) {
+      throw new Error(`Property ${toolProperty.getName()} was already added.`);
     }
-    self._properties.push(new ToolProperty(name, type, description, required));
+    self._properties.push(toolProperty);
   }
 
   /**
@@ -626,13 +1219,45 @@ class ToolObjectParamsBuilder {
     const self = this;
     const properties = {};
     self._properties.forEach((x) => {
-      properties[x.getName()] = Object.freeze({type: x.getType(), description: x.getDescription()});
+      properties[x.getName()] = self._buildPropertySchema(x);
     });
     const required = self._properties.filter((x) => x.getRequired()).map((x) => x.getName());
 
     const schema = {type: "object", properties: Object.freeze(properties)};
     if (required.length > 0) {
       schema.required = Object.freeze(required);
+    }
+    return Object.freeze(schema);
+  }
+
+  /**
+   * Build the schema of one property.
+   *
+   * @private
+   * @param {ToolProperty} property The property.
+   * @return {Object} Frozen schema with the type and description and, where set, enum, default,
+   *     items or the nested properties and required list.
+   */
+  _buildPropertySchema(property) {
+    const self = this;
+    const schema = {type: property.getType(), description: property.getDescription()};
+    if (property.getEnumValues() !== null) {
+      schema.enum = property.getEnumValues();
+    }
+    if (property.getDefaultValue() !== null) {
+      schema.default = property.getDefaultValue();
+    }
+    if (property.getItemsType() !== null) {
+      schema.items = Object.freeze({type: property.getItemsType()});
+    } else if (property.getItemsParams() !== null) {
+      schema.items = property.getItemsParams();
+    }
+    if (property.getObjectParams() !== null) {
+      const nested = property.getObjectParams();
+      schema.properties = nested.properties;
+      if (nested.required !== undefined) {
+        schema.required = nested.required;
+      }
     }
     return Object.freeze(schema);
   }
@@ -907,6 +1532,7 @@ export {
   ToolDecision,
   ToolObjectParamsBuilder,
   ToolProperty,
+  ToolPropertyBuilder,
   ToolRequest,
   ToolRequestState,
   ToolRequestStatus,
