@@ -620,15 +620,15 @@ class Agent {
     const self = this;
     const plan = self._planRound(state, round);
 
-    let response = new AgentTurnResponse(null, null, null, plan);
-    if (!state.isCancelled()) {
+    if (state.isCancelled()) {
+      return new AgentTurnResponse(null, null, null, plan);
+    } else {
       try {
-        response = await self._callAndRun(state, turn, messages, plan);
+        return await self._callAndRun(state, turn, messages, plan);
       } catch (error) {
-        response = new AgentTurnResponse(null, null, error, plan);
+        return new AgentTurnResponse(null, null, error, plan);
       }
     }
-    return response;
   }
 
   /**
