@@ -218,14 +218,6 @@ class Tool {
   async run(args) {
     const self = this;
 
-    const toError = (value) => {
-      if (value instanceof Error) {
-        return value;
-      } else {
-        return new Error(String(value));
-      }
-    };
-
     const tryOnError = (error) => {
       try {
         const text = self._onError(error);
@@ -243,7 +235,22 @@ class Tool {
     if (outcome.error === null) {
       return new ToolResult(outcome.text, false);
     } else {
-      return new ToolResult(tryOnError(toError(outcome.error)), true);
+      return new ToolResult(tryOnError(self._toError(outcome.error)), true);
+    }
+  }
+
+  /**
+   * Turn a thrown value into an Error.
+   *
+   * @private
+   * @param {*} value The thrown value.
+   * @return {!Error} The value itself if it is an Error or a new Error wrapping its text.
+   */
+  _toError(value) {
+    if (value instanceof Error) {
+      return value;
+    } else {
+      return new Error(String(value));
     }
   }
 
