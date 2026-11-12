@@ -6,11 +6,11 @@
 
 import {
   isObject,
+  parseJsonOrDefault,
   requireFunction,
   requireNonEmptyString,
   requireToolName,
   requireToolParams,
-  tryParseJson,
 } from "./validation.js";
 
 /**
@@ -35,12 +35,7 @@ function deepFreezeJsonCopy(value, name) {
   };
 
   const tryCopy = () => {
-    const result = tryParseJson(tryStringify());
-    if (result.getIsValid()) {
-      return result.getValue();
-    } else {
-      return undefined;
-    }
+    return parseJsonOrDefault(tryStringify(), undefined);
   };
 
   const freeze = (x) => {

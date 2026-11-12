@@ -4,7 +4,14 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {getAsString, getStringOrDefault, isObject, tryParseJson} from "validation";
+import {
+  getAsString,
+  getJsonTextOrDefault,
+  getStringOrDefault,
+  isObject,
+  parseJsonOrDefault,
+  tryParseJson,
+} from "validation";
 
 /**
  * Register the validation tests with QUnit.
@@ -71,6 +78,19 @@ function buildValidationTests() {
       assert.strictEqual(invalid.getValue(), null);
       assert.strictEqual(typeof invalid.getErrorMessage(), "string");
       assert.notOk(tryParseJson(undefined).getIsValid());
+    });
+
+    QUnit.test("parseJsonOrDefault parses valid text and defaults invalid text", function (assert) {
+      assert.deepEqual(parseJsonOrDefault("{\"a\": 1}", null), {a: 1});
+      assert.strictEqual(parseJsonOrDefault("null", 5), null);
+      assert.strictEqual(parseJsonOrDefault("{oops", 5), 5);
+      assert.strictEqual(parseJsonOrDefault(undefined, "none"), "none");
+    });
+
+    QUnit.test("getJsonTextOrDefault keeps valid text, defaults invalid", function (assert) {
+      assert.strictEqual(getJsonTextOrDefault("{\"a\": 1}", "{}"), "{\"a\": 1}");
+      assert.strictEqual(getJsonTextOrDefault("{oops", "{}"), "{}");
+      assert.strictEqual(getJsonTextOrDefault(undefined, "{}"), "{}");
     });
   });
 }

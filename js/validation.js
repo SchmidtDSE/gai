@@ -274,6 +274,45 @@ function tryParseJson(text) {
 }
 
 /**
+ * Parse JSON text, falling back to a default value if it is not valid JSON.
+ *
+ * @example
+ * parseJsonOrDefault("{\"a\": 1}", null);  // {a: 1}
+ * parseJsonOrDefault("{oops", null);  // null
+ *
+ * @param {string} text The text to parse.
+ * @param {*} defaultValue What to return if the text is not valid JSON.
+ * @return {*} The parsed value or the default value.
+ */
+function parseJsonOrDefault(text, defaultValue) {
+  const result = tryParseJson(text);
+  if (result.getIsValid()) {
+    return result.getValue();
+  } else {
+    return defaultValue;
+  }
+}
+
+/**
+ * Get JSON text unchanged if it is valid JSON, or a default text otherwise.
+ *
+ * @example
+ * getJsonTextOrDefault("{\"a\": 1}", "{}");  // "{\"a\": 1}"
+ * getJsonTextOrDefault("{oops", "{}");  // "{}"
+ *
+ * @param {string} text The text to check.
+ * @param {string} defaultText What to return if the text is not valid JSON.
+ * @return {string} The text itself if it parses or the default text otherwise.
+ */
+function getJsonTextOrDefault(text, defaultText) {
+  if (tryParseJson(text).getIsValid()) {
+    return text;
+  } else {
+    return defaultText;
+  }
+}
+
+/**
  * Check that a value is a transport strategy.
  *
  * @param {*} strategy The value to check.
@@ -370,6 +409,8 @@ export {
   JsonParseResult,
   isObject,
   tryParseJson,
+  parseJsonOrDefault,
+  getJsonTextOrDefault,
   requireNonEmptyString,
   requireString,
   getStringOrDefault,

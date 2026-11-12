@@ -7,6 +7,7 @@
 import {chatIdCounter} from "./prompt.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
+  getJsonTextOrDefault,
   getStringOrDefault,
   isObject,
   requireModel,
@@ -362,11 +363,7 @@ class Agent {
     const self = this;
 
     const getReplayArguments = (call) => {
-      if (tryParseJson(call.getArguments()).getIsValid()) {
-        return call.getArguments();
-      } else {
-        return "{}";
-      }
+      return getJsonTextOrDefault(call.getArguments(), "{}");
     };
 
     const results = [];
