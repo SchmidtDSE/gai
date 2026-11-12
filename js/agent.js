@@ -776,28 +776,102 @@ class Agent {
     const prompt = response.getPrompt();
     const hasToolCalls = prompt !== null && prompt.getToolCalls().length > 0;
 
-    let isOver = true;
     if (state.isCancelled()) {
-      state.reject(makeAbortError());
+      return self._resolveStateCancelled(state, turn, response);
     } else if (response.getError() !== null) {
-      self._rejectWithError(state, turn, response.getError());
+      return self._resolveStateErrored(state, turn, response);
     } else if (!hasToolCalls) {
-      if (response.getPlan().isFinal()) {
-        state.setCheckpoint();
-      }
-      state.resolve();
-      self._callbacks.response(turn);
-      self._callbacks.checkpoint(turn);
+      return self._resolveStateNoToolCalls(state, turn, response);
     } else if (response.getPlan().isFinal()) {
-      const max = self._turnMaxTools;
-      const stopError = new Error(`Agent stopped after ${max} tool calls without a final answer.`);
-      self._rejectWithError(state, turn, stopError);
+      return self._resolveStateExhaustedToolCalls(state, turn, response);
     } else {
-      self._callbacks.toolResults(turn);
-      self._callbacks.checkpoint(turn);
-      isOver = false;
+      return self._resolveStateTurnContinues(state, turn, response);
     }
-    return isOver;
+  }
+
+  /**
+   * Reject a turn which was cancelled.
+   *
+   * @private
+   * @param {TurnState} state State to reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateCancelled(state, turn, response) {
+    const self = this;
+    state.reject(makeAbortError());
+    return true;
+  }
+
+  /**
+   * Reject a turn whose round failed.
+   *
+   * @private
+   * @param {TurnState} state State to reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round, holding the error.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateErrored(state, turn, response) {
+    const self = this;
+    self._rejectWithError(state, turn, response.getError());
+    return true;
+  }
+
+  /**
+   * Resolve a turn whose round asked for no tools.
+   *
+   * A checkpoint is set if the round was the wrap-up round.
+   *
+   * @private
+   * @param {TurnState} state State to resolve.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateNoToolCalls(state, turn, response) {
+    const self = this;
+    if (response.getPlan().isFinal()) {
+      state.setCheckpoint();
+    }
+    state.resolve();
+    self._callbacks.response(turn);
+    self._callbacks.checkpoint(turn);
+    return true;
+  }
+
+  /**
+   * Reject a turn which asked for more tools in its wrap-up round.
+   *
+   * @private
+   * @param {TurnState} state State to reject.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always true as the state is settled.
+   */
+  _resolveStateExhaustedToolCalls(state, turn, response) {
+    const self = this;
+    const max = self._turnMaxTools;
+    const stopError = new Error(`Agent stopped after ${max} tool calls without a final answer.`);
+    self._rejectWithError(state, turn, stopError);
+    return true;
+  }
+
+  /**
+   * Report the tool results of a round and ask for another round.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @return {boolean} Always false as another round is needed.
+   */
+  _resolveStateTurnContinues(state, turn, response) {
+    const self = this;
+    self._callbacks.toolResults(turn);
+    self._callbacks.checkpoint(turn);
+    return false;
   }
 
   /**
