@@ -316,7 +316,8 @@ function parseResponse(body) {
     reportMissingMessage();
   }
 
-  const extracted = extractThinkBlocks(getStringOrDefault(rawContent, ""));
+  const text = hasContent ? rawContent : "";
+  const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
   const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
