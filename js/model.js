@@ -8,20 +8,20 @@ import {Prompt, PromptState, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
 import {DEFAULT_REASONING_TYPE, findReasoningStrategy} from "./reasoning.js";
 import {
-  DEFAULT_TIMER,
   buildRequestBody,
   buildRequestHeaders,
   fireCallback,
   isTransientError,
-  makeAbortError,
   makeTimeoutError,
   parseResponse,
-  raceAbort,
 } from "./request.js";
 import {
+  DEFAULT_TIMER,
   TOOL_CHOICES,
   getIfNoneOrDefault,
   getStringOrDefault,
+  makeAbortError,
+  raceAbort,
   requireArray,
   requireBoolean,
   requireFiniteInRange,

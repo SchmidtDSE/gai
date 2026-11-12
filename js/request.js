@@ -5,6 +5,7 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
+import {ToolCall} from "./tool.js";
 import {
   getArrayOrDefault,
   getAsString,
@@ -149,64 +150,6 @@ function buildRequestHeaders(model, url) {
     headers["X-Client"] = "gai/" + GAI_VERSION;
   }
   return headers;
-}
-
-/**
- * Immutable tool call requested by a model.
- *
- * @example
- * const call = prompt.getToolCalls()[0];
- * call.getName();  // "calculate"
- * JSON.parse(call.getArguments());  // {expression: "5 + 5"}
- */
-class ToolCall {
-  /**
-   * Create a tool call.
-   *
-   * @param {string} id Identifier the tool result must echo.
-   * @param {string} name Name of the requested tool.
-   * @param {string} args Raw JSON text of the arguments as sent by the model.
-   */
-  constructor(id, name, args) {
-    const self = this;
-    /** @private {string} Identifier the tool result must echo. */
-    self._id = id;
-    /** @private {string} Name of the requested tool. */
-    self._name = name;
-    /** @private {string} Raw JSON text of the arguments. */
-    self._arguments = args;
-    Object.freeze(self);
-  }
-
-  /**
-   * Get the identifier of this call.
-   *
-   * @return {string} Call identifier.
-   */
-  getId() {
-    const self = this;
-    return self._id;
-  }
-
-  /**
-   * Get the name of the requested tool.
-   *
-   * @return {string} Tool name, which may be empty if the model omitted it.
-   */
-  getName() {
-    const self = this;
-    return self._name;
-  }
-
-  /**
-   * Get the arguments as raw JSON text.
-   *
-   * @return {string} Raw JSON text, not validated.
-   */
-  getArguments() {
-    const self = this;
-    return self._arguments;
-  }
 }
 
 /**
@@ -402,31 +345,6 @@ function isTransientError(error) {
 }
 
 /**
- * Timer hooks used for response and tool timeouts.
- *
- * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
- */
-
-/**
- * Wrapper around the global timer functions, replaceable in tests.
- */
-const DEFAULT_TIMER = Object.freeze({
-  set: (callback, millis) => setTimeout(callback, millis),
-  clear: (id) => clearTimeout(id),
-});
-
-/**
- * Make the error used when a request is cancelled.
- *
- * @return {Error} Error whose name is AbortError.
- */
-function makeAbortError() {
-  const error = new Error("Request was cancelled.");
-  error.name = "AbortError";
-  return error;
-}
-
-/**
  * Make the error used when a request times out.
  *
  * @param {number} seconds The timeout that elapsed.
@@ -436,24 +354,6 @@ function makeTimeoutError(seconds) {
   const error = new Error(`Request timed out after ${seconds} seconds`);
   error.timedOut = true;
   return error;
-}
-
-/**
- * Race a promise against an abort signal so that strategies ignoring the signal still abort.
- *
- * @param {Promise<*>} promise The promise to wait for.
- * @param {AbortSignal} signal Signal whose abort rejects the result with an AbortError.
- * @return {Promise<*>} Settles with promise or rejects when the signal aborts.
- */
-function raceAbort(promise, signal) {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(makeAbortError());
-    if (signal.aborted) {
-      onAbort();
-    }
-    signal.addEventListener("abort", onAbort, {once: true});
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }
 
 /**
@@ -482,18 +382,14 @@ function fireCallback(callback, ...args) {
 }
 
 export {
-  DEFAULT_TIMER,
   GAI_VERSION,
   fireCallback,
   ParsedResponse,
-  ToolCall,
   isClientHeaderHost,
   buildRequestBody,
   buildRequestMessage,
   buildRequestHeaders,
   parseResponse,
   isTransientError,
-  makeAbortError,
   makeTimeoutError,
-  raceAbort,
 };

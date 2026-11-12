@@ -6,7 +6,7 @@
  */
 
 import {chatIdCounter} from "./prompt.js";
-import {fireCallback, makeAbortError, raceAbort} from "./request.js";
+import {fireCallback} from "./request.js";
 import {ToolRequest, ToolRequestState, ToolRequestStatus} from "./tool.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
@@ -16,6 +16,8 @@ import {
   getJsonTextOrDefault,
   getStringOrDefault,
   isObject,
+  makeAbortError,
+  raceAbort,
   requireBoolean,
   requireFunction,
   requireModel,
