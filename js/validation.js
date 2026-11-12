@@ -491,6 +491,93 @@ function requireStrategy(strategy) {
 }
 
 /**
+ * Check that a value is a transport strategy which can also return response headers.
+ *
+ * @param {*} strategy The value to check.
+ */
+function requireResponseStrategy(strategy) {
+  const getIsValid = () => {
+    return isObject(strategy) && typeof strategy.sendWithResponse === "function";
+  };
+  if (!getIsValid()) {
+    throw new Error("Transport strategy must be an object with a sendWithResponse function.");
+  }
+}
+
+/**
+ * Check that a value is a plain object of HTTP headers with string values.
+ *
+ * @example
+ * requireHeaders({Authorization: "Bearer abc"}, "Headers");  // Accepted
+ * requireHeaders({Authorization: 5}, "Headers");  // Throws
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireHeaders(value, name) {
+  /**
+   * Throw the validation error with the reason the value was rejected.
+   *
+   * @param {string} reason Why the value is not valid headers.
+   */
+  const raiseError = (reason) => {
+    throw new Error(`${name} must be an object of string values. ${reason}`);
+  };
+
+  if (!isObject(value)) {
+    raiseError("Was not an object.");
+  } else if (Array.isArray(value)) {
+    raiseError("Was an array.");
+  } else {
+    Object.entries(value).forEach(([key, x]) => {
+      if (typeof x !== "string") {
+        raiseError(`Value of ${key} was not a string.`);
+      }
+    });
+  }
+}
+
+/**
+ * Determine if a value is a string parsing as an http or https URL.
+ *
+ * @example
+ * isHttpUrl("https://example.com/mcp");  // true
+ * isHttpUrl("ftp://example.com");  // false
+ * isHttpUrl("example");  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value is an http: or https: URL.
+ */
+function isHttpUrl(value) {
+  let parsed = null;
+  try {
+    parsed = new URL(value);
+  } catch (e) {
+    parsed = null;
+  }
+
+  if (parsed === null) {
+    return false;
+  } else if (["http:", "https:"].includes(parsed.protocol)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+/**
+ * Check that a value is an http or https URL.
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireHttpUrl(value, name) {
+  if (typeof value !== "string" || !isHttpUrl(value)) {
+    throw new Error(`${name} must be an http or https URL.`);
+  }
+}
+
+/**
  * Check that a value is a model, meaning an object with a _sendConversation function.
  *
  * @param {*} model The value to check.
@@ -618,6 +705,7 @@ export {
   JsonParseResult,
   TOOL_CHOICES,
   hasAbortAccessors,
+  isHttpUrl,
   isObject,
   isScalar,
   isThenable,
@@ -643,6 +731,9 @@ export {
   requireOneOf,
   requireStringArray,
   requireStrategy,
+  requireResponseStrategy,
+  requireHeaders,
+  requireHttpUrl,
   requireModel,
   requireToolName,
   requireToolParams,

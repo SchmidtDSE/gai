@@ -13,12 +13,16 @@ import {
   getStringOrDefault,
   AgentToolChoice,
   TOOL_CHOICES,
+  isHttpUrl,
   isObject,
   isScalar,
   isThenable,
   isValueOfType,
   parseJsonOrDefault,
   requireAbortSignal,
+  requireHeaders,
+  requireHttpUrl,
+  requireResponseStrategy,
   tryParseJson,
 } from "validation";
 
@@ -189,6 +193,37 @@ function buildValidationTests() {
         assert.throws(() => requireAbortSignal(x, "Signal"), /Signal must be an abort signal\./);
       });
       assert.expect(rejected.length);
+    });
+
+    QUnit.test("requireResponseStrategy needs a sendWithResponse function", function (assert) {
+      requireResponseStrategy({sendWithResponse: () => {}});
+      [null, undefined, {}, {send: () => {}}, {sendWithResponse: 5}, "x"].forEach((x) => {
+        assert.throws(
+          () => requireResponseStrategy(x),
+          /Transport strategy must be an object with a sendWithResponse function\./,
+        );
+      });
+      assert.expect(6);
+    });
+
+    QUnit.test("requireHeaders accepts plain objects of strings only", function (assert) {
+      requireHeaders({}, "Headers");
+      requireHeaders({A: "1", B: ""}, "Headers");
+      assert.throws(() => requireHeaders(null, "Headers"), /Headers must be an object.*Was not/);
+      assert.throws(() => requireHeaders("a", "Headers"), /Was not an object/);
+      assert.throws(() => requireHeaders(["a"], "Headers"), /Was an array/);
+      assert.throws(() => requireHeaders({A: 1}, "Mine"), /Mine must be.*Value of A was not/);
+      assert.throws(() => requireHeaders({A: "1", B: null}, "Headers"), /Value of B was not/);
+    });
+
+    QUnit.test("isHttpUrl and requireHttpUrl accept http and https only", function (assert) {
+      assert.true(isHttpUrl("http://localhost:8000/mcp"));
+      assert.true(isHttpUrl("https://example.com"));
+      ["ftp://example.com", "example.com", "", "javascript:alert(1)", null, 5].forEach((x) => {
+        assert.false(isHttpUrl(x));
+        assert.throws(() => requireHttpUrl(x, "Url"), /Url must be an http or https URL\./);
+      });
+      requireHttpUrl("https://example.com", "Url");
     });
 
     QUnit.test("hasAbortAccessors detects the accessor style only", function (assert) {

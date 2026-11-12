@@ -4,7 +4,14 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {AgentBuilder, ModelBuilder, ToolBuilder, ToolCall, ToolObjectParamsBuilder} from "gai";
+import {
+  AgentBuilder,
+  ModelBuilder,
+  ToolBuilder,
+  ToolCall,
+  ToolObjectParamsBuilder,
+  TransportResponse,
+} from "gai";
 
 /**
  * Create a canned OpenAI style response body.
@@ -436,6 +443,142 @@ function makeEventAgent(model, tools, configure) {
 }
 
 /**
+ * Make a JSON response to an MCP request.
+ *
+ * @example
+ * const response = makeJsonResponse(call.request.id, {tools: []});
+ *
+ * @param {number} id The id of the request answered.
+ * @param {Object} result The result member.
+ * @param {Object<string, string>=} headers Extra response headers.
+ * @return {TransportResponse} A 200 response with a JSON body.
+ */
+function makeJsonResponse(id, result, headers) {
+  const body = JSON.stringify({jsonrpc: "2.0", id: id, result: result});
+  return new TransportResponse(
+    200,
+    {"Content-Type": "application/json", ...(headers || {})},
+    body,
+  );
+}
+
+/**
+ * Make an event stream response to an MCP request, with an empty priming event, a progress
+ * notification and a comment before the response.
+ *
+ * @param {number} id The id of the request answered.
+ * @param {Object} result The result member.
+ * @return {TransportResponse} A 200 response with a text/event-stream body.
+ */
+function makeSseResponse(id, result) {
+  const progress = {jsonrpc: "2.0", method: "notifications/progress", params: {progress: 1}};
+  const answer = {jsonrpc: "2.0", id: id, result: result};
+  const body = [
+    "id: 0\ndata:\n",
+    ": keep alive\n",
+    "data: " + JSON.stringify(progress) + "\n",
+    "data: " + JSON.stringify(answer) + "\n",
+  ].join("\n");
+  return new TransportResponse(200, {"Content-Type": "text/event-stream"}, body);
+}
+
+/**
+ * Make a JSON response to an MCP request holding a JSON-RPC error.
+ *
+ * @param {number} id The id of the request answered.
+ * @param {number} code The JSON-RPC error code.
+ * @param {string} message The error message.
+ * @param {Object=} data Error data.
+ * @return {TransportResponse} A 200 response with a JSON body.
+ */
+function makeRpcErrorResponse(id, code, message, data) {
+  const error = {code: code, message: message, data: data};
+  const body = JSON.stringify({jsonrpc: "2.0", id: id, error: error});
+  return new TransportResponse(200, {"Content-Type": "application/json"}, body);
+}
+
+/**
+ * Make an MCP handler which answers initialize.
+ *
+ * @example
+ * const mock = makeMcpMock({initialize: makeInitializeReply("session-1")});
+ *
+ * @param {string=} sessionId Value of the Mcp-Session-Id header, left out if not given.
+ * @param {string=} version Protocol version chosen, 2025-11-25 by default.
+ * @return {function(Object): TransportResponse} Handler for makeMcpMock.
+ */
+function makeInitializeReply(sessionId, version) {
+  return (call) => {
+    const result = {
+      protocolVersion: version === undefined ? "2025-11-25" : version,
+      capabilities: {tools: {}},
+      serverInfo: {name: "mock", version: "1"},
+    };
+    const headers = sessionId === undefined ? {} : {"Mcp-Session-Id": sessionId};
+    return makeJsonResponse(call.request.id, result, headers);
+  };
+}
+
+/**
+ * Make the result of a tools/call holding one text item.
+ *
+ * @param {string} text The text.
+ * @param {boolean=} isError Set isError on the result.
+ * @return {Object} The result member.
+ */
+function makeToolResult(text, isError) {
+  return {content: [{type: "text", text: text}], isError: isError === true};
+}
+
+/**
+ * Create a mock MCP transport which records calls and runs one handler per JSON-RPC method.
+ *
+ * A handler gets the call ({url, message, method, headers, signal, request, key} where request is
+ * the parsed JSON-RPC message or null for DELETE and key is the JSON-RPC method or "DELETE")
+ * and returns a TransportResponse or any other value, which becomes the result of a JSON
+ * response. Notifications without a handler get a 202 and DELETE without a handler a 200. A
+ * handler may throw or reject, for example with makeHttpError.
+ *
+ * @example
+ * const mock = makeMcpMock({
+ *   "initialize": makeInitializeReply("session-1"),
+ *   "tools/call": () => makeToolResult("rows"),
+ * });
+ *
+ * @param {Object<string, function(Object): *>} handlers Handlers by JSON-RPC method.
+ * @return {Object} Strategy with sendWithResponse and a calls array.
+ */
+function makeMcpMock(handlers) {
+  const calls = [];
+  return {
+    calls: calls,
+    sendWithResponse: async (url, message, method, headers, signal) => {
+      const request = method === "DELETE" ? null : JSON.parse(message);
+      const key = request === null ? "DELETE" : request.method;
+      const call = {url, message, method, headers, signal, request, key};
+      calls.push(call);
+
+      const handler = handlers[key];
+      const isNotification = request !== null && request.id === undefined;
+      if (handler === undefined && isNotification) {
+        return new TransportResponse(202, {}, "");
+      } else if (handler === undefined && request === null) {
+        return new TransportResponse(200, {}, "");
+      } else if (handler === undefined) {
+        throw new Error("No handler for " + key);
+      }
+
+      const reply = await handler(call);
+      if (reply instanceof TransportResponse) {
+        return reply;
+      } else {
+        return makeJsonResponse(request.id, reply);
+      }
+    },
+  };
+}
+
+/**
  * Create a fake timer which fires only when told to.
  *
  * @return {Object} Timer with set, clear, a timers array and fireAll.
@@ -511,8 +654,14 @@ export {
   makeEventAgent,
   makeEventRecorder,
   makeHttpError,
+  makeInitializeReply,
+  makeJsonResponse,
+  makeMcpMock,
   makeMock,
   makeMockModel,
+  makeRpcErrorResponse,
+  makeSseResponse,
+  makeToolResult,
   makeAsk,
   makeRecordingTool,
   makeSlowTool,

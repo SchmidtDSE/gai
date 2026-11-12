@@ -204,6 +204,26 @@ class ToolCall {
 }
 
 /**
+ * Get an optional signal as an object with the accessor style of ToolAbortSignal.
+ *
+ * @example
+ * toAbortSignalView(undefined).getAborted();  // false, as the signal never aborts
+ * toAbortSignalView(new AbortController().signal).getAborted();  // false
+ *
+ * @param {AbortSignal|ToolAbortSignal=} signal Any signal-like object, see requireAbortSignal, or
+ *     undefined for no signal.
+ * @return {ToolAbortSignal|NoOpAbortSignal|Object} A view which can be asked if it aborted.
+ */
+function toAbortSignalView(signal) {
+  if (signal === undefined) {
+    return new NoOpAbortSignal();
+  } else {
+    requireAbortSignal(signal, "Signal");
+    return hasAbortAccessors(signal) ? signal : new ToolAbortSignal(signal);
+  }
+}
+
+/**
  * Parameter schema of a tool which takes no arguments.
  */
 const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({})});
@@ -433,13 +453,7 @@ class Tool {
    */
   async run(args, signal) {
     const self = this;
-    let parentSignal;
-    if (signal === undefined) {
-      parentSignal = new NoOpAbortSignal();
-    } else {
-      requireAbortSignal(signal, "Signal");
-      parentSignal = hasAbortAccessors(signal) ? signal : new ToolAbortSignal(signal);
-    }
+    const parentSignal = toAbortSignalView(signal);
 
     const outcome = await self._tryExecute(args, parentSignal);
     if (outcome.error === null) {
@@ -1719,6 +1733,7 @@ class ToolRequestAndCall {
 
 export {
   CANCELLED_REASON,
+  EMPTY_PARAMS,
   NoOpAbortSignal,
   Tool,
   ToolAbortSignal,
@@ -1733,4 +1748,6 @@ export {
   ToolRequestState,
   ToolRequestStatus,
   ToolResult,
+  deepFreezeJsonCopy,
+  toAbortSignalView,
 };
