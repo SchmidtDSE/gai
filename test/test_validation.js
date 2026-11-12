@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {getStringOrDefault, isObject, tryParseJson} from "validation";
+import {getAsString, getStringOrDefault, isObject, tryParseJson} from "validation";
 
 /**
  * Register the validation tests with QUnit.
@@ -24,6 +24,19 @@ function buildValidationTests() {
       assert.strictEqual(getStringOrDefault("", "none", false), "none");
       assert.strictEqual(getStringOrDefault("  ", "none", true), "  ");
       assert.strictEqual(getStringOrDefault("x", "none", false), "x");
+    });
+
+    QUnit.test("getAsString passes strings and serializes objects", function (assert) {
+      assert.strictEqual(getAsString("abc"), "abc");
+      assert.strictEqual(getAsString(""), "");
+      assert.strictEqual(getAsString({a: 1}), "{\"a\":1}");
+      assert.strictEqual(getAsString([1, 2]), "[1,2]");
+    });
+
+    QUnit.test("getAsString returns empty string for other values", function (assert) {
+      assert.strictEqual(getAsString(5), "");
+      assert.strictEqual(getAsString(null), "");
+      assert.strictEqual(getAsString(undefined), "");
     });
 
     QUnit.test("isObject accepts non-null objects", function (assert) {

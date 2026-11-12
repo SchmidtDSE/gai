@@ -54,6 +54,28 @@ function getStringOrDefault(target, defaultValue, emptyAllowed) {
 }
 
 /**
+ * Get a value as a string, serializing objects as JSON.
+ *
+ * Strings are returned unchanged, non-null objects (including arrays) are serialized with
+ * JSON.stringify, and anything else yields an empty string.
+ *
+ * @example
+ * getAsString("abc");  // "abc"
+ * getAsString({a: 1});  // "{\"a\":1}"
+ * getAsString(5);  // ""
+ *
+ * @param {*} value The value to convert.
+ * @return {string} The value as a string or an empty string if it has no string form.
+ */
+function getAsString(value) {
+  if (isObject(value)) {
+    return JSON.stringify(value);
+  } else {
+    return getStringOrDefault(value, "");
+  }
+}
+
+/**
  * Check that a value is an array.
  *
  * @param {*} value The value to check.
@@ -332,6 +354,7 @@ export {
   requireNonEmptyString,
   requireString,
   getStringOrDefault,
+  getAsString,
   requireArray,
   requireBoolean,
   requireInteger,

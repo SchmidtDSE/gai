@@ -6,7 +6,7 @@
 
 import {findReasoningStrategy} from "./reasoning.js";
 import {ToolCall} from "./tool_call.js";
-import {getStringOrDefault, isObject, tryParseJson} from "./validation.js";
+import {getAsString, getStringOrDefault, tryParseJson} from "./validation.js";
 
 /**
  * Version sent in the X-Client header.
@@ -269,14 +269,7 @@ function parseToolCalls(message) {
     const fn = safeEntry.function || {};
     const getId = () => getStringOrDefault(safeEntry.id, "call_" + index, false);
     const getName = () => getStringOrDefault(fn.name, "");
-    const getArguments = () => {
-      if (isObject(fn.arguments)) {
-        return JSON.stringify(fn.arguments);
-      } else {
-        return getStringOrDefault(fn.arguments, "");
-      }
-    };
-    return new ToolCall(getId(), getName(), getArguments());
+    return new ToolCall(getId(), getName(), getAsString(fn.arguments));
   };
 
   return getList().map(getCall);
