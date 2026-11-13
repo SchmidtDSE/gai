@@ -23,6 +23,7 @@
         "test_agent_callbacks": "./test_agent_callbacks.js",
         "test_agent_approval": "./test_agent_approval.js",
         "test_agent_cancel": "./test_agent_cancel.js",
+        "test_agent_resume": "./test_agent_resume.js",
         "test_tool_request": "./test_tool_request.js",
         "test_turn": "./test_turn.js",
         "test_tool": "./test_tool.js",
@@ -46,6 +47,7 @@
     import {buildAgentCallbackTests} from "test_agent_callbacks";
     import {buildAgentApprovalTests} from "test_agent_approval";
     import {buildAgentCancelTests} from "test_agent_cancel";
+    import {buildAgentResumeTests} from "test_agent_resume";
     import {buildToolRequestTests} from "test_tool_request";
     import {buildTurnTests} from "test_turn";
     import {buildToolTests} from "test_tool";
@@ -63,6 +65,7 @@
     buildAgentCallbackTests();
     buildAgentApprovalTests();
     buildAgentCancelTests();
+    buildAgentResumeTests();
     buildToolRequestTests();
     buildTurnTests();
     buildToolTests();

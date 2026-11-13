@@ -289,7 +289,7 @@ class AgentCallbacks {
   }
 
   /**
-   * Call onCheckpoint at the end of every completed round.
+   * Call onCheckpoint when a turn resolves at the turn max tools limit.
    *
    * @param {Turn} turn The turn.
    */
@@ -898,12 +898,59 @@ class Agent {
   send(message) {
     const self = this;
     requireNonEmptyString(message, "Message");
+    return self._start(message, []);
+  }
 
+  /**
+   * Continue a turn which ended at the turn max tools limit.
+   *
+   * The new turn starts from the conversation the earlier turn saved plus the new message, with
+   * its tool call count at zero, and is otherwise like one from send, so it can itself end at the
+   * limit and be resumed. The same turn can be resumed more than once to branch. This agent need
+   * not be the one which ran the earlier turn, though its tools should suit the conversation.
+   *
+   * @example
+   * const first = agent.send("Look at every file.");
+   * await first.getCompleteLog();
+   * if (first.isResumable()) {
+   *   const second = agent.resume(first, "Please continue.");
+   *   const log = await second.getCompleteLog();
+   * }
+   *
+   * @param {Turn} checkpointTurn Turn where isResumable is true.
+   * @param {string} message Non-empty user message.
+   * @return {Turn} Turn whose getCompleteLog resolves once the agent is done.
+   * @throws {Error} If the turn is not a Turn, is not resumable or the message is empty.
+   */
+  resume(checkpointTurn, message) {
+    const self = this;
+    if (!(checkpointTurn instanceof Turn)) {
+      throw new Error("Turn must be a Turn.");
+    }
+    requireNonEmptyString(message, "Message");
+    const saved = checkpointTurn.getConversation();
+    if (saved === null) {
+      throw new Error("Turn is not a checkpoint and cannot be resumed.");
+    }
+    return self._start(message, saved);
+  }
+
+  /**
+   * Start a turn on the next microtask.
+   *
+   * @private
+   * @param {string} message The user message, already validated.
+   * @param {Array<Object>} history Messages which come before the user message.
+   * @return {Turn} The new turn.
+   */
+  _start(message, history) {
+    const self = this;
     const state = new TurnState();
     const turn = new Turn(chatIdCounter.getNextChatId(), message, state);
+    const messages = [...history, {role: "user", content: message}];
 
     Promise.resolve()
-      .then(() => self._run(state, turn, message))
+      .then(() => self._run(state, turn, messages))
       .catch((error) => self._failTurn(state, error));
 
     return turn;
@@ -931,15 +978,14 @@ class Agent {
    * @private
    * @param {TurnState} state State to update and settle.
    * @param {Turn} turn Turn passed to callbacks.
-   * @param {string} message The user message.
+   * @param {Array<Object>} messages The conversation to send, ending with the user message.
    */
-  async _run(state, turn, message) {
+  async _run(state, turn, messages) {
     const self = this;
-    const messages = [{role: "user", content: message}];
 
     const settler = new TurnSettler(
       () => self._executeTurn(state, turn, messages, settler.getRounds()),
-      () => self._resolveState(state, turn, settler.getLatestResponse()),
+      () => self._resolveState(state, turn, messages, settler.getLatestResponse()),
     );
     await settler.settle();
   }
@@ -1151,21 +1197,22 @@ class Agent {
    * @private
    * @param {TurnState} state State to update and settle.
    * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation of the turn.
    * @param {AgentTurnResponse} response Outcome of the round.
    * @return {boolean} True if the state was resolved or rejected and false if another round
    *     is needed.
    */
-  _resolveState(state, turn, response) {
+  _resolveState(state, turn, messages, response) {
     const self = this;
     const prompt = response.getPrompt();
     const hasToolCalls = prompt !== null && prompt.getToolCalls().length > 0;
 
     if (state.isCancelled()) {
-      return self._resolveStateCancelled(state, turn, response);
+      return self._resolveStateCancelled(state, turn, messages, response);
     } else if (response.getError() !== null) {
       return self._resolveStateErrored(state, turn, response);
     } else if (!hasToolCalls) {
-      return self._resolveStateNoToolCalls(state, turn, response);
+      return self._resolveStateNoToolCalls(state, turn, messages, response);
     } else if (response.getPlan().isFinal()) {
       return self._resolveStateExhaustedToolCalls(state, turn, response);
     } else {
@@ -1176,14 +1223,20 @@ class Agent {
   /**
    * Reject a turn which was cancelled.
    *
+   * A cancel in the wrap-up round keeps the conversation so the finished tool work can be resumed.
+   *
    * @private
    * @param {TurnState} state State to reject.
    * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation of the turn.
    * @param {AgentTurnResponse} response Outcome of the round.
    * @return {boolean} Always true as the state is settled.
    */
-  _resolveStateCancelled(state, turn, response) {
+  _resolveStateCancelled(state, turn, messages, response) {
     const self = this;
+    if (response.getPlan().isFinal()) {
+      state.setConversation(messages);
+    }
     state.reject(makeAbortError());
     return true;
   }
@@ -1206,22 +1259,28 @@ class Agent {
   /**
    * Resolve a turn whose round asked for no tools.
    *
-   * A checkpoint is set if the round was the wrap-up round.
+   * If the round was the wrap-up round, a checkpoint is set, the conversation is saved with the
+   * summary and onCheckpoint fires after onResponse.
    *
    * @private
    * @param {TurnState} state State to resolve.
    * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation of the turn.
    * @param {AgentTurnResponse} response Outcome of the round.
    * @return {boolean} Always true as the state is settled.
    */
-  _resolveStateNoToolCalls(state, turn, response) {
+  _resolveStateNoToolCalls(state, turn, messages, response) {
     const self = this;
-    if (response.getPlan().isFinal()) {
+    const isCheckpoint = response.getPlan().isFinal();
+    if (isCheckpoint) {
       state.setCheckpoint();
+      state.setConversation([...messages, {role: "assistant", content: response.getContent()}]);
     }
     state.resolve();
     self._callbacks.response(turn);
-    self._callbacks.checkpoint(turn);
+    if (isCheckpoint) {
+      self._callbacks.checkpoint(turn);
+    }
     return true;
   }
 
@@ -1254,7 +1313,6 @@ class Agent {
   _resolveStateTurnContinues(state, turn, response) {
     const self = this;
     self._callbacks.toolResults(turn);
-    self._callbacks.checkpoint(turn);
     return false;
   }
 
@@ -1958,7 +2016,7 @@ class AgentBuilder {
   }
 
   /**
-   * Set the callback called at the end of every completed round.
+   * Set the callback called when a turn resolves at the turn max tools limit, after onResponse.
    *
    * @param {function(Turn): void} callback Function taking Turn.
    */

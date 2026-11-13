@@ -384,7 +384,7 @@ const AGENT_CALLBACK_NAMES = Object.freeze([
  * const recorder = makeEventRecorder();
  * recorder.apply(agentBuilder);
  * await agent.send("hi").getCompleteLog();
- * recorder.events;  // ["thinkingStart", "thinkingEnd", "response", "checkpoint"]
+ * recorder.events;  // ["thinkingStart", "thinkingEnd", "response"]
  *
  * @return {Object} Recorder with events, turns (the Turn argument of each event), requests (the
  *     ToolRequest of each event which has one), callbacks (by event name) and apply(builder).
