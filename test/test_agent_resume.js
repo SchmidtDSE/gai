@@ -6,8 +6,15 @@
 
 import {Turn} from "gai";
 import {TurnState} from "../js/turn.js";
-import {makeAsk, makeEventAgent, makeMockModel, makeRecordingTool, getRejection, tick} from
-  "test_helpers";
+import {
+  makeAsk,
+  makeEventAgent,
+  makeMockModel,
+  makeRecordingTool,
+  makeSlowTool,
+  getRejection,
+  tick,
+} from "test_helpers";
 
 /** Reply asking for the recording tool a. */
 const ASK_A = makeAsk([["a", {n: 1}]]);
@@ -240,6 +247,53 @@ function buildAgentResumeTests() {
       const sent = model.conversations[3].messages;
       assert.deepEqual(sent, [...saved, {role: "user", content: "go on"}]);
       assert.notOk(sent.some((x) => String(x.content).includes("tool call limit")));
+    });
+
+    QUnit.test("cancel as the last tool call finishes leaves the turn resumable", async function (
+      assert,
+    ) {
+      const releases = [];
+      const model = makeMockModel([ASK_A, {content: "Next."}]);
+      const {agent, events} = makeEventAgent(model, [makeSlowTool("a", [], releases, [])], (b) => {
+        b.setTurnMaxTools(1);
+      });
+      const turn = agent.send("first");
+      await tick();
+      turn.cancel();
+      const error = await getRejection(turn.getCompleteLog());
+
+      assert.strictEqual(error.name, "AbortError");
+      assert.ok(turn.isCancelled());
+      assert.notOk(turn.isCheckpoint());
+      assert.ok(turn.isResumable());
+      assert.strictEqual(model.conversations.length, 1);
+      assert.notOk(events.includes("checkpoint"));
+      const saved = turn.getConversation();
+      assert.deepEqual(saved.map((x) => x.role), ["user", "assistant", "tool"]);
+
+      await agent.resume(turn, "go on").getCompleteLog();
+      assert.deepEqual(
+        model.conversations[1].messages,
+        [...saved, {role: "user", content: "go on"}],
+      );
+      releases.forEach((x) => x());
+    });
+
+    QUnit.test("cancel with calls left unanswered is not resumable", async function (assert) {
+      const releases = [];
+      const model = makeMockModel([makeAsk([["a", {}], ["a", {}], ["a", {}]])]);
+      const {agent} = makeEventAgent(model, [makeSlowTool("a", [], releases, [])], (b) => {
+        b.setTurnMaxTools(2);
+      });
+      const turn = agent.send("first");
+      await tick();
+      releases.shift()();
+      await tick();
+      turn.cancel();
+      await getRejection(turn.getCompleteLog());
+      assert.notOk(turn.isResumable());
+      assert.strictEqual(turn.getConversation(), null);
+      releases.forEach((x) => x());
     });
 
     QUnit.test("cancel in an earlier round is not resumable", async function (assert) {

@@ -12,6 +12,7 @@ import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {
   AgentToolChoice,
   TOOL_CHOICES,
+  getArrayOrDefault,
   getIfNoneOrDefault,
   getJsonTextOrDefault,
   getStringOrDefault,
@@ -1000,8 +1001,7 @@ class Agent {
    */
   _planRound(state, round) {
     const self = this;
-    const max = self._turnMaxTools;
-    const isFinal = max !== null && state.getToolCallCount() >= max;
+    const isFinal = self._isLimitReached(state);
     return new RoundPlan(self._chooseToolChoice(isFinal, round), isFinal);
   }
 
@@ -1223,7 +1223,9 @@ class Agent {
   /**
    * Reject a turn which was cancelled.
    *
-   * A cancel in the wrap-up round keeps the conversation so the finished tool work can be resumed.
+   * A cancel which lands once the turn max tools limit is reached and every tool call is answered
+   * (in the wrap-up round or just before it starts) keeps the conversation so the finished tool
+   * work can be resumed.
    *
    * @private
    * @param {TurnState} state State to reject.
@@ -1234,7 +1236,7 @@ class Agent {
    */
   _resolveStateCancelled(state, turn, messages, response) {
     const self = this;
-    if (response.getPlan().isFinal()) {
+    if (self._isLimitReached(state) && self._isEveryCallAnswered(messages)) {
       state.setConversation(messages);
     }
     state.reject(makeAbortError());
@@ -1254,6 +1256,39 @@ class Agent {
     const self = this;
     self._rejectWithError(state, turn, response.getError());
     return true;
+  }
+
+  /**
+   * Determine if the turn has answered as many tool calls as the turn max tools limit allows.
+   *
+   * @private
+   * @param {TurnState} state State holding the count of tool calls answered.
+   * @return {boolean} True if a limit is set and the count has reached it.
+   */
+  _isLimitReached(state) {
+    const self = this;
+    const max = self._turnMaxTools;
+    return max !== null && state.getToolCallCount() >= max;
+  }
+
+  /**
+   * Determine if every tool call in the conversation has a tool message answering it.
+   *
+   * Only the latest assistant message can have unanswered calls.
+   *
+   * @private
+   * @param {Array<Object>} messages Conversation of the turn.
+   * @return {boolean} True if no call is left unanswered.
+   */
+  _isEveryCallAnswered(messages) {
+    const self = this;
+    const lastAssistant = messages.map((x) => x.role).lastIndexOf("assistant");
+    const latest = messages[lastAssistant];
+    const calls = getArrayOrDefault(latest === undefined ? null : latest.tool_calls, []);
+    const answeredIds = new Set(
+      messages.slice(lastAssistant + 1).filter((x) => x.role === "tool").map((x) => x.tool_call_id),
+    );
+    return calls.every((x) => answeredIds.has(x.id));
   }
 
   /**
