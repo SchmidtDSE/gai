@@ -6,7 +6,6 @@
 
 import {
   AgentBuilder,
-  McpClient,
   McpClientBuilder,
   McpError,
   McpToolDefinition,
@@ -15,6 +14,7 @@ import {
   TransportResponse,
 } from "gai";
 import {
+  CLIENT_PROTOCOL_VERSIONS,
   EMPTY_RESULT_TEXT,
   PROTOCOL_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
@@ -251,7 +251,10 @@ function buildBuilderTests() {
       builder.setHeaders({B: "2"});
       builder.setRequestTimeout(1);
 
-      assert.ok(client instanceof McpClient);
+      ["connect", "disconnect", "listTools", "callTool", "buildTool", "buildTools", "isConnected",
+        "getProtocolVersion", "getEndpoint"].forEach((name) => {
+        assert.strictEqual(typeof client[name], "function", name);
+      });
       assert.strictEqual(client.getEndpoint(), ENDPOINT);
       assert.deepEqual(client.getHeaders(), {A: "1"});
       assert.strictEqual(client.getTransportStrategy(), mock);
@@ -259,6 +262,87 @@ function buildBuilderTests() {
       assert.strictEqual(client.isConnected(), false);
       assert.strictEqual(client.getSessionId(), null);
       assert.strictEqual(client.getProtocolVersion(), null);
+    });
+  });
+}
+
+/**
+ * Register the protocol version and dispatch tests with QUnit.
+ */
+function buildProtocolVersionTests() {
+  QUnit.module("McpClientBuilder protocol version", function () {
+    QUnit.test("default is 2025-11-25 and the list is frozen", function (assert) {
+      const builder = new McpClientBuilder();
+      assert.strictEqual(builder.getProtocolVersion(), "2025-11-25");
+      assert.strictEqual(builder.getProtocolVersion(), PROTOCOL_VERSION);
+      assert.true(Object.isFrozen(CLIENT_PROTOCOL_VERSIONS));
+      assert.true(CLIENT_PROTOCOL_VERSIONS.includes(PROTOCOL_VERSION));
+    });
+
+    QUnit.test("explicit 2025-11-25 builds a working client", async function (assert) {
+      const mock = makeServerMock({"tools/call": () => makeToolResult("ok")});
+      const client = makeClient(mock, (b) => b.setProtocolVersion("2025-11-25"));
+      assert.strictEqual(client.getProtocolVersion(), null);
+      await client.connect();
+      assert.strictEqual(client.getProtocolVersion(), "2025-11-25");
+      assert.strictEqual(await client.callTool("query", {}), "ok");
+      assert.deepEqual(getKeys(mock), ["initialize", "notifications/initialized", "tools/call"]);
+    });
+
+    QUnit.test("2026-07-28 is not supported yet", function (assert) {
+      const builder = new McpClientBuilder();
+      assert.throws(
+        () => builder.setProtocolVersion("2026-07-28"),
+        /Protocol version "2026-07-28" is not supported yet\. Supported: 2025-11-25\./,
+      );
+      assert.strictEqual(builder.getProtocolVersion(), "2025-11-25");
+    });
+
+    QUnit.test("invalid versions throw", function (assert) {
+      const builder = new McpClientBuilder();
+      ["2024-11-05", "", "nonsense", null, 20251125, undefined].forEach((x) => {
+        assert.throws(() => builder.setProtocolVersion(x), /Protocol version/);
+      });
+      assert.strictEqual(builder.getProtocolVersion(), "2025-11-25");
+    });
+
+    QUnit.test("built clients are not affected by later builder changes", function (assert) {
+      const builder = new McpClientBuilder();
+      builder.setEndpoint(ENDPOINT);
+      builder.setTransportStrategy(makeMcpMock({}));
+      const first = builder.build();
+      builder.setProtocolVersion("2025-11-25");
+      const second = builder.build();
+      assert.notStrictEqual(first, second);
+      assert.strictEqual(typeof second.getSessionId, "function");
+      assert.strictEqual(first.getEndpoint(), second.getEndpoint());
+    });
+
+    QUnit.test("build still needs an endpoint", function (assert) {
+      const builder = new McpClientBuilder();
+      builder.setProtocolVersion("2025-11-25");
+      assert.throws(() => builder.build(), /Endpoint must be set/);
+    });
+
+    QUnit.test("builder session and version headers are dropped", async function (assert) {
+      const mock = makeServerMock({"tools/list": () => ({tools: []})});
+      const client = await makeConnectedClient(mock, (b) => {
+        b.setHeaders({
+          "Mcp-Session-Id": "forged",
+          "MCP-Protocol-Version": "1999-01-01",
+          "X-A": "1",
+        });
+      });
+      await client.listTools();
+      assert.strictEqual(mock.calls[0].headers["Mcp-Session-Id"], undefined);
+      assert.strictEqual(mock.calls[0].headers["MCP-Protocol-Version"], undefined);
+      mock.calls.forEach((x) => {
+        assert.strictEqual(x.headers["X-A"], "1");
+        assert.notStrictEqual(x.headers["Mcp-Session-Id"], "forged");
+        assert.notStrictEqual(x.headers["MCP-Protocol-Version"], "1999-01-01");
+      });
+      assert.strictEqual(mock.calls[2].headers["Mcp-Session-Id"], "session-1");
+      assert.strictEqual(mock.calls[2].headers["MCP-Protocol-Version"], "2025-11-25");
     });
   });
 }
@@ -1287,6 +1371,7 @@ function buildProtocolTests() {
  */
 function buildMcpTests() {
   buildBuilderTests();
+  buildProtocolVersionTests();
   buildSpecExampleTests();
   buildConnectTests();
   buildCallToolTests();
