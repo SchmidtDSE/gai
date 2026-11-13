@@ -35,7 +35,7 @@ function buildAgentCallbackTests() {
     QUnit.test("single answer", async function (assert) {
       const {agent, events} = makeEventAgent(makeMockModel([{content: "10"}]), []);
       await agent.send("hi").getCompleteLog();
-      assert.deepEqual(events, ["thinkingStart", "thinkingEnd", "response", "checkpoint"]);
+      assert.deepEqual(events, ["thinkingStart", "thinkingEnd", "response"]);
     });
 
     QUnit.test("single answer with reasoning", async function (assert) {
@@ -44,7 +44,7 @@ function buildAgentCallbackTests() {
       await agent.send("hi").getCompleteLog();
       assert.deepEqual(
         events,
-        ["thinkingStart", "thinkingEnd", "reasoning", "response", "checkpoint"],
+        ["thinkingStart", "thinkingEnd", "reasoning", "response"],
       );
     });
 
@@ -53,8 +53,8 @@ function buildAgentCallbackTests() {
       const {agent, events} = makeEventAgent(model, [makeKalkerTool()]);
       await agent.send("hi").getCompleteLog();
       assert.deepEqual(events, [
-        "thinkingStart", "thinkingEnd", "toolExecuting:calculate", "toolResults", "checkpoint",
-        "thinkingStart", "thinkingEnd", "response", "checkpoint",
+        "thinkingStart", "thinkingEnd", "toolExecuting:calculate", "toolResults",
+        "thinkingStart", "thinkingEnd", "response",
       ]);
     });
 
@@ -89,7 +89,7 @@ function buildAgentCallbackTests() {
       await turn.getCompleteLog();
       assert.deepEqual(events.slice(2), [
         "toolProposal:a", "toolProposal:b", "toolExecuting:a", "toolExecuting:b", "toolResults",
-        "checkpoint", "thinkingStart", "thinkingEnd", "response", "checkpoint",
+        "thinkingStart", "thinkingEnd", "response",
       ]);
     });
 
@@ -100,7 +100,7 @@ function buildAgentCallbackTests() {
       await turn.getCompleteLog();
       assert.deepEqual(
         events,
-        ["thinkingStart", "retry", "thinkingEnd", "response", "checkpoint"],
+        ["thinkingStart", "retry", "thinkingEnd", "response"],
       );
       assert.strictEqual(turn.getRetryCount(), 1);
       assert.strictEqual(turn.getError(), null);
@@ -197,15 +197,26 @@ function buildAgentCallbackTests() {
       assert.strictEqual(requests[0].getReason(), "");
     });
 
-    QUnit.test("responses are complete at each checkpoint", async function (assert) {
-      const model = makeMockModel([ASK_CALCULATE, {content: "10"}]);
-      const sizes = [];
+    QUnit.test("checkpoint fires once, at the limit, with the summary", async function (assert) {
+      const model = makeMockModel([ASK_CALCULATE, {content: "Summary."}]);
+      const seen = [];
       const {agent} = makeEventAgent(model, [makeKalkerTool()], (b) => {
-        b.setOnCheckpoint((turn) => sizes.push(turn.getResponses().length));
+        b.setTurnMaxTools(1);
+        b.setOnCheckpoint((turn) => seen.push([
+          turn.getResponses().map((x) => x.getType()),
+          turn.isCheckpoint(),
+        ]));
       });
       const turn = agent.send("hi");
       await turn.getCompleteLog();
-      assert.deepEqual(sizes, [1, 2]);
+      assert.deepEqual(seen, [[["toolCall", "chat"], true]]);
+    });
+
+    QUnit.test("checkpoint does not fire for a normal answer", async function (assert) {
+      const model = makeMockModel([ASK_CALCULATE, {content: "10"}]);
+      const {agent, events} = makeEventAgent(model, [makeKalkerTool()]);
+      await agent.send("hi").getCompleteLog();
+      assert.notOk(events.includes("checkpoint"));
     });
 
     QUnit.test("throwing callbacks do not break the turn", async function (assert) {
@@ -261,7 +272,7 @@ function buildAgentCallbackTests() {
       await agent.send("hi").getCompleteLog();
       assert.strictEqual(events.filter((x) => x === "thinkingStart").length, 3);
       assert.strictEqual(events.filter((x) => x === "thinkingEnd").length, 3);
-      assert.strictEqual(events.filter((x) => x === "checkpoint").length, 3);
+      assert.strictEqual(events.filter((x) => x === "checkpoint").length, 0);
       assert.strictEqual(events.filter((x) => x === "toolResults").length, 2);
       assert.strictEqual(events.filter((x) => x === "response").length, 1);
     });
@@ -276,7 +287,7 @@ function buildAgentCallbackTests() {
       const {agent, events} = makeEventAgent(model, []);
       await agent.send("hi").getCompleteLog();
       assert.deepEqual(modelEvents, ["modelStart", "modelResponse"]);
-      assert.deepEqual(events, ["thinkingStart", "thinkingEnd", "response", "checkpoint"]);
+      assert.deepEqual(events, ["thinkingStart", "thinkingEnd", "response"]);
     });
   });
 
@@ -294,7 +305,7 @@ function buildAgentCallbackTests() {
 
       assert.deepEqual(events, [
         "thinkingStart", "thinkingEnd", "reasoning", "toolExecuting:calculate", "toolResults",
-        "checkpoint", "thinkingStart", "thinkingEnd", "response", "checkpoint",
+        "thinkingStart", "thinkingEnd", "response",
       ]);
       assert.deepEqual(log.map((x) => x.getType()), ["reasoning", "toolCall", "chat"]);
       const second = JSON.parse(transport.calls[1].message);
@@ -314,7 +325,7 @@ function buildAgentCallbackTests() {
       const log = await turn.getCompleteLog();
       assert.deepEqual(
         events,
-        ["thinkingStart", "retry", "thinkingEnd", "response", "checkpoint"],
+        ["thinkingStart", "retry", "thinkingEnd", "response"],
       );
       assert.strictEqual(turn.getRetryCount(), 1);
       assert.strictEqual(log[0].getPayload(), "ok");

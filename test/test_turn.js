@@ -77,6 +77,23 @@ function buildTurnTests() {
       assert.ok(turn.isCheckpoint());
     });
 
+    QUnit.test("conversation is kept as a frozen copy and handed out as a deep copy", function (
+      assert,
+    ) {
+      const state = new TurnState();
+      const turn = new Turn(1, "hi", state);
+      assert.strictEqual(turn.getConversation(), null);
+      assert.notOk(turn.isResumable());
+
+      const messages = [{role: "user", content: "hi"}];
+      state.setConversation(messages);
+      messages[0].content = "changed";
+      assert.ok(turn.isResumable());
+      const copy = turn.getConversation();
+      copy[0].content = "edited";
+      assert.deepEqual(turn.getConversation(), [{role: "user", content: "hi"}]);
+    });
+
     QUnit.test("cancel aborts the signal, the prompt and pending requests", function (
       assert,
     ) {

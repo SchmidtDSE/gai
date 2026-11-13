@@ -311,6 +311,35 @@ function isPlainObject(value) {
 }
 
 /**
+ * Make a deep, mutable JSON copy of a value.
+ *
+ * @example
+ * const copy = deepJsonCopy({a: {b: 1}}, "Value");
+ * copy.a.b = 2;  // The source is unchanged.
+ *
+ * @param {*} value JSON serializable value.
+ * @param {string} name Name of the parameter for the error message.
+ * @return {*} Deep copy which shares nothing with the value.
+ * @throws {Error} If the value is not JSON serializable.
+ */
+function deepJsonCopy(value, name) {
+  const tryStringify = () => {
+    try {
+      return JSON.stringify(value);
+    } catch (e) {
+      return undefined;
+    }
+  };
+
+  const copy = parseJsonOrDefault(tryStringify(), undefined);
+  if (copy === undefined) {
+    throw new Error(`${name} must be JSON serializable.`);
+  } else {
+    return copy;
+  }
+}
+
+/**
  * Make a deep frozen JSON copy of a value.
  *
  * @example
@@ -323,18 +352,6 @@ function isPlainObject(value) {
  * @throws {Error} If the value is not JSON serializable.
  */
 function deepFreezeJsonCopy(value, name) {
-  const tryStringify = () => {
-    try {
-      return JSON.stringify(value);
-    } catch (e) {
-      return undefined;
-    }
-  };
-
-  const tryCopy = () => {
-    return parseJsonOrDefault(tryStringify(), undefined);
-  };
-
   const freeze = (x) => {
     if (isObject(x)) {
       Object.values(x).forEach(freeze);
@@ -343,11 +360,7 @@ function deepFreezeJsonCopy(value, name) {
     return x;
   };
 
-  const copy = tryCopy();
-  if (copy === undefined) {
-    throw new Error(`${name} must be JSON serializable.`);
-  }
-  return freeze(copy);
+  return freeze(deepJsonCopy(value, name));
 }
 
 /**
@@ -791,6 +804,7 @@ export {
   TOOL_CHOICES,
   hasAbortAccessors,
   deepFreezeJsonCopy,
+  deepJsonCopy,
   isHttpUrl,
   isObject,
   isPlainObject,

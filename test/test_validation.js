@@ -14,6 +14,7 @@ import {
   AgentToolChoice,
   TOOL_CHOICES,
   deepFreezeJsonCopy,
+  deepJsonCopy,
   isHttpUrl,
   isObject,
   isPlainObject,
@@ -255,6 +256,24 @@ function buildValidationTests() {
       cyclic.self = cyclic;
       assert.throws(() => deepFreezeJsonCopy(cyclic, "Mine"), /Mine must be JSON serializable\./);
       assert.throws(() => deepFreezeJsonCopy(undefined, "Mine"), /Mine must be JSON/);
+    });
+
+    QUnit.test("deepJsonCopy makes an independent mutable copy or throws", function (assert) {
+      const source = {a: {b: [1, {c: 2}]}};
+      const copy = deepJsonCopy(source, "Value");
+      assert.deepEqual(copy, source);
+      assert.notStrictEqual(copy.a, source.a);
+      assert.notStrictEqual(copy.a.b[1], source.a.b[1]);
+      assert.false(Object.isFrozen(copy));
+      assert.false(Object.isFrozen(copy.a.b));
+
+      copy.a.b[1].c = 3;
+      assert.strictEqual(source.a.b[1].c, 2);
+
+      const cyclic = {};
+      cyclic.self = cyclic;
+      assert.throws(() => deepJsonCopy(cyclic, "Mine"), /Mine must be JSON serializable\./);
+      assert.throws(() => deepJsonCopy(undefined, "Mine"), /Mine must be JSON/);
     });
 
     QUnit.test("makeTimeoutAbortError names the error TimeoutError", function (assert) {

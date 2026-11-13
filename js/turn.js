@@ -5,6 +5,7 @@
  */
 
 import {CANCELLED_REASON} from "./tool.js";
+import {deepFreezeJsonCopy, deepJsonCopy} from "./validation.js";
 
 /**
  * Kinds of response a turn can contain.
@@ -77,6 +78,8 @@ class TurnState {
     self._cancelled = false;
     /** @private {boolean} Whether the turn ended at the turn max tools limit. */
     self._checkpoint = false;
+    /** @private {Array<Object>|null} Frozen conversation kept if the turn is resumable. */
+    self._conversation = null;
     /** @private {AbortController} Aborted on cancel so in-flight work can be raced against it. */
     self._controller = new AbortController();
     /** @private {Prompt|null} Prompt of the model call in progress. */
@@ -258,6 +261,26 @@ class TurnState {
   }
 
   /**
+   * Get the frozen conversation saved for resuming.
+   *
+   * @return {Array<Object>|null} The messages or null if the turn is not resumable.
+   */
+  getConversation() {
+    const self = this;
+    return self._conversation;
+  }
+
+  /**
+   * Save the conversation so the turn can be resumed.
+   *
+   * @param {Array<Object>} messages The messages sent and received, copied here.
+   */
+  setConversation(messages) {
+    const self = this;
+    self._conversation = deepFreezeJsonCopy(messages, "Conversation");
+  }
+
+  /**
    * Get a frozen snapshot of the responses so far.
    *
    * @return {Array<TurnResponse>} Copy of the responses.
@@ -400,6 +423,39 @@ class Turn {
   isCheckpoint() {
     const self = this;
     return self._state.isCheckpoint();
+  }
+
+  /**
+   * Determine if the turn can be resumed with Agent.resume: it ended at the turn max tools limit
+   * or was cancelled during the wrap-up round, so the tool work it finished was kept.
+   *
+   * @return {boolean} True if the turn holds a conversation to resume.
+   */
+  isResumable() {
+    const self = this;
+    return self._state.getConversation() !== null;
+  }
+
+  /**
+   * Get the conversation the turn sent so it can be resumed or stored.
+   *
+   * The messages are the user message, the assistant and tool messages of each round and, if the
+   * turn resolved at the limit, the assistant summary. The wrap-up request is not included.
+   *
+   * @example
+   * const saved = turn.getConversation();
+   *
+   * @return {Array<Object>|null} A new deep copy of OpenAI style messages each call or null if
+   *     the turn is not resumable.
+   */
+  getConversation() {
+    const self = this;
+    const conversation = self._state.getConversation();
+    if (conversation === null) {
+      return null;
+    } else {
+      return deepJsonCopy(conversation, "Conversation");
+    }
   }
 
   /**
