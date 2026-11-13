@@ -10,11 +10,14 @@ export {FetchTransportStrategy} from "./transport.js";
 export {Agent, AgentBuilder, AgentToolChoice} from "./agent.js";
 export {Turn, TurnResponse, TurnResponseType} from "./turn.js";
 export {
+  NoOpAbortSignal,
   Tool,
+  ToolAbortSignal,
   ToolBuilder,
   ToolCall,
   ToolObjectParamsBuilder,
   ToolProperty,
+  ToolPropertyBuilder,
   ToolRequest,
   ToolResult,
 } from "./tool.js";

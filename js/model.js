@@ -12,15 +12,16 @@ import {
   buildRequestHeaders,
   fireCallback,
   isTransientError,
-  makeAbortError,
   makeTimeoutError,
   parseResponse,
-  raceAbort,
 } from "./request.js";
 import {
+  DEFAULT_TIMER,
   TOOL_CHOICES,
   getIfNoneOrDefault,
   getStringOrDefault,
+  makeAbortError,
+  raceAbort,
   requireArray,
   requireBoolean,
   requireFiniteInRange,
@@ -85,20 +86,6 @@ function makeRandomSessionId() {
   };
   return Math.floor(getRandom() * MAX_SESSION_ID) + 1;
 }
-
-/**
- * Timer hooks used for response timeouts.
- *
- * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
- */
-
-/**
- * Wrapper around the global timer functions, replaceable in tests.
- */
-const DEFAULT_TIMER = Object.freeze({
-  set: (callback, millis) => setTimeout(callback, millis),
-  clear: (id) => clearTimeout(id),
-});
 
 /**
  * Immutable model which sends messages to an OpenAI API compatible endpoint.

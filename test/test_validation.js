@@ -9,12 +9,16 @@ import {
   getAsString,
   getJsonTextOrDefault,
   getIfNoneOrDefault,
+  hasAbortAccessors,
   getStringOrDefault,
   AgentToolChoice,
   TOOL_CHOICES,
   isObject,
+  isScalar,
   isThenable,
+  isValueOfType,
   parseJsonOrDefault,
+  requireAbortSignal,
   tryParseJson,
 } from "validation";
 
@@ -87,6 +91,22 @@ function buildValidationTests() {
       assert.strictEqual(getAsString(undefined), "");
     });
 
+    QUnit.test("isScalar accepts strings, numbers and booleans only", function (assert) {
+      ["a", 0, false].forEach((x) => assert.ok(isScalar(x)));
+      [null, undefined, {}, [1], () => 1].forEach((x) => assert.notOk(isScalar(x)));
+    });
+
+    QUnit.test("isValueOfType checks scalar types and rejects unknown types", function (assert) {
+      assert.ok(isValueOfType("a", "string"));
+      assert.ok(isValueOfType(1.5, "number"));
+      assert.notOk(isValueOfType(Infinity, "number"));
+      assert.ok(isValueOfType(2, "integer"));
+      assert.notOk(isValueOfType(2.5, "integer"));
+      assert.ok(isValueOfType(false, "boolean"));
+      assert.notOk(isValueOfType("5", "number"));
+      assert.notOk(isValueOfType(true, "array"));
+    });
+
     QUnit.test("isObject accepts non-null objects", function (assert) {
       assert.ok(isObject({}));
       assert.ok(isObject({send: () => {}}));
@@ -132,6 +152,56 @@ function buildValidationTests() {
       assert.strictEqual(getJsonTextOrDefault("{\"a\": 1}", "{}"), "{\"a\": 1}");
       assert.strictEqual(getJsonTextOrDefault("{oops", "{}"), "{}");
       assert.strictEqual(getJsonTextOrDefault(undefined, "{}"), "{}");
+    });
+
+    QUnit.test("requireAbortSignal accepts signal-like objects only", function (assert) {
+      const accessors = {
+        getAborted: () => false,
+        getReason: () => undefined,
+        addAbortListener: () => {},
+        removeAbortListener: () => {},
+      };
+      const nativeLike = {
+        aborted: false,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+      requireAbortSignal(new AbortController().signal, "Signal");
+      requireAbortSignal(accessors, "Signal");
+      requireAbortSignal(nativeLike, "Signal");
+      const noFlag = {addEventListener: () => {}, removeEventListener: () => {}};
+      const noAdd = {aborted: false, removeEventListener: () => {}};
+      const noRemove = {aborted: false, addEventListener: () => {}};
+      const badFlag = {aborted: "no", addEventListener: () => {}, removeEventListener: () => {}};
+      const rejected = [
+        "signal",
+        null,
+        undefined,
+        {},
+        {aborted: false},
+        new AbortController(),
+        noFlag,
+        noAdd,
+        noRemove,
+        badFlag,
+      ];
+      rejected.forEach((x) => {
+        assert.throws(() => requireAbortSignal(x, "Signal"), /Signal must be an abort signal\./);
+      });
+      assert.expect(rejected.length);
+    });
+
+    QUnit.test("hasAbortAccessors detects the accessor style only", function (assert) {
+      const accessors = {
+        getAborted: () => false,
+        getReason: () => undefined,
+        addAbortListener: () => {},
+        removeAbortListener: () => {},
+      };
+      assert.ok(hasAbortAccessors(accessors));
+      assert.notOk(hasAbortAccessors(new AbortController().signal));
+      assert.notOk(hasAbortAccessors(null));
+      assert.notOk(hasAbortAccessors({getAborted: () => false}));
     });
   });
 }

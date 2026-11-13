@@ -213,6 +213,58 @@ function requireOneOf(value, name, allowed) {
 }
 
 /**
+ * Check if a value exposes the accessor style of abort signal.
+ *
+ * This is the style of ToolAbortSignal: getAborted, getReason, addAbortListener and
+ * removeAbortListener functions.
+ *
+ * @example
+ * hasAbortAccessors({
+ *   getAborted: () => false,
+ *   getReason: () => undefined,
+ *   addAbortListener: () => {},
+ *   removeAbortListener: () => {},
+ * });  // true
+ * hasAbortAccessors(new AbortController().signal);  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if all four accessor functions are present.
+ */
+function hasAbortAccessors(value) {
+  return (
+    isObject(value) &&
+    ["getAborted", "getReason", "addAbortListener", "removeAbortListener"].every(
+      (name) => typeof value[name] === "function",
+    )
+  );
+}
+
+/**
+ * Check that a value acts like an abort signal.
+ *
+ * Duck typed, so any signal-like object is accepted: either one like the browser AbortSignal
+ * with an aborted boolean and addEventListener and removeEventListener functions or one with
+ * the accessors described by hasAbortAccessors.
+ *
+ * @example
+ * requireAbortSignal(new AbortController().signal, "Signal");  // Accepted
+ * requireAbortSignal("signal", "Signal");  // Throws
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the parameter for the error message.
+ */
+function requireAbortSignal(value, name) {
+  const nativeLike =
+    isObject(value) &&
+    typeof value.aborted === "boolean" &&
+    typeof value.addEventListener === "function" &&
+    typeof value.removeEventListener === "function";
+  if (!nativeLike && !hasAbortAccessors(value)) {
+    throw new Error(`${name} must be an abort signal.`);
+  }
+}
+
+/**
  * Check that a value is an array of non-empty strings.
  *
  * @param {*} value The value to check.
@@ -237,6 +289,48 @@ function requireStringArray(value, name) {
  */
 function isObject(value) {
   return value !== null && typeof value === "object";
+}
+
+/**
+ * Determine if a value is a string, a number or a boolean.
+ *
+ * @example
+ * isScalar("a");  // true
+ * isScalar(false);  // true
+ * isScalar(null);  // false
+ * isScalar([1]);  // false
+ *
+ * @param {*} value The value to check.
+ * @return {boolean} True if the value is a string, number or boolean.
+ */
+function isScalar(value) {
+  return ["string", "number", "boolean"].includes(typeof value);
+}
+
+/**
+ * Check if a value fits a scalar property type.
+ *
+ * @example
+ * isValueOfType(5, "integer");  // true
+ * isValueOfType(5.5, "integer");  // false
+ * isValueOfType("5", "number");  // false
+ *
+ * @param {*} value The value to check.
+ * @param {string} type One of string, number, integer or boolean.
+ * @return {boolean} True if the value is of that type.
+ */
+function isValueOfType(value, type) {
+  if (type === "string") {
+    return typeof value === "string";
+  } else if (type === "number") {
+    return typeof value === "number" && Number.isFinite(value);
+  } else if (type === "integer") {
+    return Number.isInteger(value);
+  } else if (type === "boolean") {
+    return typeof value === "boolean";
+  } else {
+    return false;
+  }
 }
 
 /**
@@ -475,12 +569,61 @@ function requireTool(value, name) {
   }
 }
 
+/**
+ * Timer hooks used for response and tool timeouts.
+ *
+ * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
+ */
+
+/**
+ * Wrapper around the global timer functions, replaceable in tests.
+ */
+const DEFAULT_TIMER = Object.freeze({
+  set: (callback, millis) => setTimeout(callback, millis),
+  clear: (id) => clearTimeout(id),
+});
+
+/**
+ * Make the error used when a request is cancelled.
+ *
+ * @return {Error} Error whose name is AbortError.
+ */
+function makeAbortError() {
+  const error = new Error("Request was cancelled.");
+  error.name = "AbortError";
+  return error;
+}
+
+/**
+ * Race a promise against an abort signal so that strategies ignoring the signal still abort.
+ *
+ * @param {Promise<*>} promise The promise to wait for.
+ * @param {AbortSignal} signal Signal whose abort rejects the result with an AbortError.
+ * @return {Promise<*>} Settles with promise or rejects when the signal aborts.
+ */
+function raceAbort(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(makeAbortError());
+    if (signal.aborted) {
+      onAbort();
+    }
+    signal.addEventListener("abort", onAbort, {once: true});
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 export {
   AgentToolChoice,
+  DEFAULT_TIMER,
   JsonParseResult,
   TOOL_CHOICES,
+  hasAbortAccessors,
   isObject,
+  isScalar,
   isThenable,
+  isValueOfType,
+  makeAbortError,
+  raceAbort,
   tryParseJson,
   parseJsonOrDefault,
   getJsonTextOrDefault,
@@ -490,6 +633,7 @@ export {
   getStringOrDefault,
   getArrayOrDefault,
   getAsString,
+  requireAbortSignal,
   requireArray,
   requireBoolean,
   requireInteger,

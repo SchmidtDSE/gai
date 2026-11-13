@@ -345,17 +345,6 @@ function isTransientError(error) {
 }
 
 /**
- * Make the error used when a request is cancelled.
- *
- * @return {Error} Error whose name is AbortError.
- */
-function makeAbortError() {
-  const error = new Error("Request was cancelled.");
-  error.name = "AbortError";
-  return error;
-}
-
-/**
  * Make the error used when a request times out.
  *
  * @param {number} seconds The timeout that elapsed.
@@ -365,24 +354,6 @@ function makeTimeoutError(seconds) {
   const error = new Error(`Request timed out after ${seconds} seconds`);
   error.timedOut = true;
   return error;
-}
-
-/**
- * Race a promise against an abort signal so that strategies ignoring the signal still abort.
- *
- * @param {Promise<*>} promise The promise to wait for.
- * @param {AbortSignal} signal Signal whose abort rejects the result with an AbortError.
- * @return {Promise<*>} Settles with promise or rejects when the signal aborts.
- */
-function raceAbort(promise, signal) {
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(makeAbortError());
-    if (signal.aborted) {
-      onAbort();
-    }
-    signal.addEventListener("abort", onAbort, {once: true});
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }
 
 /**
@@ -420,7 +391,5 @@ export {
   buildRequestHeaders,
   parseResponse,
   isTransientError,
-  makeAbortError,
   makeTimeoutError,
-  raceAbort,
 };
