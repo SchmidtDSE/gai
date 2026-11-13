@@ -455,14 +455,16 @@ class McpClient {
    */
   async connect(signal) {
     const self = this;
-    if (!self._session.isConnected()) {
-      let attempt = self._session.getConnectPromise();
-      if (attempt === null) {
-        attempt = self._connectOnce(signal);
-        self._session.setConnectPromise(attempt);
-      }
-      await attempt;
+    if (self._session.isConnected()) {
+      return;
     }
+
+    let attempt = self._session.getConnectPromise();
+    if (attempt === null) {
+      attempt = self._connectOnce(signal);
+      self._session.setConnectPromise(attempt);
+    }
+    await attempt;
   }
 
   /**
