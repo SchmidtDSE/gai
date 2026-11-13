@@ -2,7 +2,11 @@
   "name": "gai",
   "version": "1.0.0",
   "private": true,
+  "scripts": {
+    "build": "node support/build_bundle.js"
+  },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "eslint": "^8.57.1",
     "eslint-config-google": "^0.14.0",
     "grunt": "^1.6.1",
