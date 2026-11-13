@@ -13,12 +13,19 @@ import {
   getStringOrDefault,
   AgentToolChoice,
   TOOL_CHOICES,
+  deepFreezeJsonCopy,
+  isHttpUrl,
   isObject,
+  isPlainObject,
+  makeTimeoutAbortError,
   isScalar,
   isThenable,
   isValueOfType,
   parseJsonOrDefault,
   requireAbortSignal,
+  requireHeaders,
+  requireHttpUrl,
+  requireResponseStrategy,
   tryParseJson,
 } from "validation";
 
@@ -189,6 +196,82 @@ function buildValidationTests() {
         assert.throws(() => requireAbortSignal(x, "Signal"), /Signal must be an abort signal\./);
       });
       assert.expect(rejected.length);
+    });
+
+    QUnit.test("requireResponseStrategy needs a sendWithResponse function", function (assert) {
+      requireResponseStrategy({sendWithResponse: () => {}});
+      [null, undefined, {}, {send: () => {}}, {sendWithResponse: 5}, "x"].forEach((x) => {
+        assert.throws(
+          () => requireResponseStrategy(x),
+          /Transport strategy must be an object with a sendWithResponse function\./,
+        );
+      });
+      assert.expect(6);
+    });
+
+    QUnit.test("requireHeaders accepts plain objects of strings only", function (assert) {
+      requireHeaders({}, "Headers");
+      requireHeaders({A: "1", B: ""}, "Headers");
+      assert.throws(() => requireHeaders(null, "Headers"), /Headers must be an object.*Was not/);
+      assert.throws(() => requireHeaders("a", "Headers"), /Was not an object/);
+      assert.throws(() => requireHeaders(["a"], "Headers"), /Was an array/);
+      assert.throws(() => requireHeaders({A: 1}, "Mine"), /Mine must be.*Value of A was not/);
+      assert.throws(() => requireHeaders({A: "1", B: null}, "Headers"), /Value of B was not/);
+    });
+
+    QUnit.test("requireHeaders rejects line breaks and bad names", function (assert) {
+      requireHeaders({"X-Custom_1": "a\tb c"}, "Headers");
+      assert.throws(
+        () => requireHeaders({A: "x\r\nB: y"}, "Headers"),
+        /Value of A had a line break/,
+      );
+      assert.throws(() => requireHeaders({A: "x\ny"}, "Headers"), /line break or control/);
+      assert.throws(() => requireHeaders({A: "x\u0000"}, "Headers"), /line break or control/);
+      assert.throws(() => requireHeaders({"A B": "x"}, "Headers"), /not a valid header name/);
+      assert.throws(() => requireHeaders({"A:B": "x"}, "Headers"), /not a valid header name/);
+      assert.throws(() => requireHeaders({"": "x"}, "Headers"), /not a valid header name/);
+    });
+
+    QUnit.test("isPlainObject excludes null, arrays and primitives", function (assert) {
+      assert.true(isPlainObject({}));
+      assert.true(isPlainObject({a: 1}));
+      [null, undefined, [], [1], "a", 5, () => 1].forEach((x) => {
+        assert.false(isPlainObject(x));
+      });
+    });
+
+    QUnit.test("deepFreezeJsonCopy copies and freezes deeply or throws", function (assert) {
+      const source = {a: {b: [1, {c: 2}]}};
+      const copy = deepFreezeJsonCopy(source, "Value");
+      assert.deepEqual(copy, source);
+      assert.notStrictEqual(copy, source);
+      assert.true(Object.isFrozen(copy));
+      assert.true(Object.isFrozen(copy.a));
+      assert.true(Object.isFrozen(copy.a.b));
+      assert.true(Object.isFrozen(copy.a.b[1]));
+      assert.false(Object.isFrozen(source.a));
+
+      const cyclic = {};
+      cyclic.self = cyclic;
+      assert.throws(() => deepFreezeJsonCopy(cyclic, "Mine"), /Mine must be JSON serializable\./);
+      assert.throws(() => deepFreezeJsonCopy(undefined, "Mine"), /Mine must be JSON/);
+    });
+
+    QUnit.test("makeTimeoutAbortError names the error TimeoutError", function (assert) {
+      const error = makeTimeoutAbortError("Too slow.");
+      assert.ok(error instanceof Error);
+      assert.strictEqual(error.name, "TimeoutError");
+      assert.strictEqual(error.message, "Too slow.");
+    });
+
+    QUnit.test("isHttpUrl and requireHttpUrl accept http and https only", function (assert) {
+      assert.true(isHttpUrl("http://localhost:8000/mcp"));
+      assert.true(isHttpUrl("https://example.com"));
+      ["ftp://example.com", "example.com", "", "javascript:alert(1)", null, 5].forEach((x) => {
+        assert.false(isHttpUrl(x));
+        assert.throws(() => requireHttpUrl(x, "Url"), /Url must be an http or https URL\./);
+      });
+      requireHttpUrl("https://example.com", "Url");
     });
 
     QUnit.test("hasAbortAccessors detects the accessor style only", function (assert) {

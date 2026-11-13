@@ -7,13 +7,14 @@
 
 import {
   DEFAULT_TIMER,
+  deepFreezeJsonCopy,
   getStringOrDefault,
   hasAbortAccessors,
   isObject,
   isScalar,
   isValueOfType,
   makeAbortError,
-  parseJsonOrDefault,
+  makeTimeoutAbortError,
   raceAbort,
   requireAbortSignal,
   requireArray,
@@ -204,44 +205,29 @@ class ToolCall {
 }
 
 /**
+ * Get an optional signal as an object with the accessor style of ToolAbortSignal.
+ *
+ * @example
+ * toAbortSignalView(undefined).getAborted();  // false, as the signal never aborts
+ * toAbortSignalView(new AbortController().signal).getAborted();  // false
+ *
+ * @param {AbortSignal|ToolAbortSignal=} signal Any signal-like object, see requireAbortSignal, or
+ *     undefined for no signal.
+ * @return {ToolAbortSignal|NoOpAbortSignal|Object} A view which can be asked if it aborted.
+ */
+function toAbortSignalView(signal) {
+  if (signal === undefined) {
+    return new NoOpAbortSignal();
+  } else {
+    requireAbortSignal(signal, "Signal");
+    return hasAbortAccessors(signal) ? signal : new ToolAbortSignal(signal);
+  }
+}
+
+/**
  * Parameter schema of a tool which takes no arguments.
  */
 const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({})});
-
-/**
- * Make a deep frozen JSON copy of a value.
- *
- * @param {*} value JSON serializable value.
- * @param {string} name Name of the parameter for the error message.
- * @return {*} Deep frozen copy.
- */
-function deepFreezeJsonCopy(value, name) {
-  const tryStringify = () => {
-    try {
-      return JSON.stringify(value);
-    } catch (e) {
-      return undefined;
-    }
-  };
-
-  const tryCopy = () => {
-    return parseJsonOrDefault(tryStringify(), undefined);
-  };
-
-  const freeze = (x) => {
-    if (isObject(x)) {
-      Object.values(x).forEach(freeze);
-      Object.freeze(x);
-    }
-    return x;
-  };
-
-  const copy = tryCopy();
-  if (copy === undefined) {
-    throw new Error(`${name} must be JSON serializable.`);
-  }
-  return freeze(copy);
-}
 
 /**
  * Default onError which reports the error message as JSON.
@@ -433,13 +419,7 @@ class Tool {
    */
   async run(args, signal) {
     const self = this;
-    let parentSignal;
-    if (signal === undefined) {
-      parentSignal = new NoOpAbortSignal();
-    } else {
-      requireAbortSignal(signal, "Signal");
-      parentSignal = hasAbortAccessors(signal) ? signal : new ToolAbortSignal(signal);
-    }
+    const parentSignal = toAbortSignalView(signal);
 
     const outcome = await self._tryExecute(args, parentSignal);
     if (outcome.error === null) {
@@ -569,9 +549,7 @@ class Tool {
   _makeTimeoutError() {
     const self = this;
     const seconds = self._executeTimeout;
-    const error = new Error(`Tool ${self._name} timed out after ${seconds} seconds.`);
-    error.name = "TimeoutError";
-    return error;
+    return makeTimeoutAbortError(`Tool ${self._name} timed out after ${seconds} seconds.`);
   }
 
   /**
@@ -1733,4 +1711,5 @@ export {
   ToolRequestState,
   ToolRequestStatus,
   ToolResult,
+  toAbortSignalView,
 };

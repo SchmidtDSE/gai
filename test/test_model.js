@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ModelBuilder, FetchTransportStrategy} from "gai";
+import {ModelBuilder, FetchTransportStrategy, TransportResponse} from "gai";
 import {makeToolCallBody} from "test_helpers";
 
 /** Content returned by the mocked model. */
@@ -212,6 +212,77 @@ function buildModelTests() {
       } finally {
         globalThis.fetch = original;
       }
+    });
+
+    QUnit.test("fetch strategy sendWithResponse returns status, headers and body", async function (
+      assert,
+    ) {
+      const original = globalThis.fetch;
+      globalThis.fetch = async () => new Response("ok body", {
+        status: 200,
+        headers: {"Mcp-Session-Id": "abc", "Content-Type": "text/plain"},
+      });
+      try {
+        const strategy = new FetchTransportStrategy();
+        const response = await strategy.sendWithResponse("https://example.com", "{}", "POST", {});
+        assert.ok(response instanceof TransportResponse);
+        assert.strictEqual(response.getStatus(), 200);
+        assert.strictEqual(response.getHeader("mcp-session-id"), "abc");
+        assert.strictEqual(response.getHeader("MCP-SESSION-ID"), "abc");
+        assert.strictEqual(response.getHeader("missing"), null);
+        assert.strictEqual(response.getBody(), "ok body");
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    QUnit.test("fetch strategy sendWithResponse rejects with status on http error", async function (
+      assert,
+    ) {
+      const original = globalThis.fetch;
+      globalThis.fetch = async () => new Response("gone", {status: 404});
+      try {
+        const strategy = new FetchTransportStrategy();
+        const error = await getRejection(
+          strategy.sendWithResponse("https://example.com", "{}", "POST"),
+        );
+        assert.strictEqual(error.status, 404);
+        assert.strictEqual(error.message, "LLM API error (404): gone");
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    QUnit.test("fetch strategy sendWithResponse passes signal and skips GET body", async function (
+      assert,
+    ) {
+      const original = globalThis.fetch;
+      const seen = [];
+      globalThis.fetch = async (url, init) => {
+        seen.push(init);
+        return new Response("", {status: 200});
+      };
+      try {
+        const strategy = new FetchTransportStrategy();
+        const controller = new AbortController();
+        await strategy.sendWithResponse("https://example.com", "x", "GET", {}, controller.signal);
+        assert.strictEqual(seen[0].signal, controller.signal);
+        assert.notOk("body" in seen[0]);
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    QUnit.test("TransportResponse is immutable and copies its headers", function (assert) {
+      const headers = {"X-A": "1"};
+      const response = new TransportResponse(201, headers, "b");
+      headers["X-A"] = "2";
+      headers["X-B"] = "3";
+      assert.strictEqual(response.getHeader("x-a"), "1");
+      assert.strictEqual(response.getHeader("x-b"), null);
+      assert.strictEqual(response.getHeader("constructor"), null);
+      assert.strictEqual(response.getStatus(), 201);
+      assert.ok(Object.isFrozen(response));
     });
 
     QUnit.test("sendMessage prompt has no tool calls", async function (assert) {
