@@ -8,18 +8,20 @@
 import {
   DEFAULT_REQUEST_TIMEOUT_SECONDS,
   EMPTY_RESULT_TEXT,
+  JsonRpcResponseParser,
   McpError,
   McpToolDefinition,
+  ServerSentEventDataReader,
+  ToolEnumerator,
   getResultText,
-  getSseEventData,
   makeJsonRpcNotification,
   makeJsonRpcRequest,
-  parseJsonRpcResponse,
 } from "./mcp_shared.js";
 import {McpSessionClient, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS} from "./mcp_session.js";
 import {
   McpToolHeader,
   McpToolHeaders,
+  SchemaWalker,
   encodeHeaderValue,
   getToolHeaders,
   isHeaderSafe,
@@ -54,7 +56,7 @@ import {
  * @property {function(McpToolDefinition): Tool} buildTool Make a Tool which calls a server tool.
  * @property {function(Array<string>=): Promise<Array<Tool>>} buildTools Make Tools for the server
  *     tools, optionally only some by name.
- * @property {function(): boolean} isConnected True once connect has finished.
+ * @property {function(): boolean} getIsConnected True once connect has finished.
  * @property {function(): string|null} getProtocolVersion The revision in use: the stateful client
  *     returns null until its handshake has finished, the stateless one always its revision.
  * @property {function(): string} getEndpoint URL of the MCP endpoint.
@@ -272,6 +274,7 @@ class McpClientBuilder {
 export {
   CLIENT_PROTOCOL_VERSIONS,
   EMPTY_RESULT_TEXT,
+  JsonRpcResponseParser,
   MAX_INPUT_RETRIES,
   McpClientBuilder,
   McpError,
@@ -281,12 +284,13 @@ export {
   PROTOCOL_VERSION,
   STATELESS_PROTOCOL_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
+  SchemaWalker,
+  ServerSentEventDataReader,
+  ToolEnumerator,
   encodeHeaderValue,
   getResultText,
   getToolHeaders,
-  getSseEventData,
   isHeaderSafe,
   makeJsonRpcNotification,
   makeJsonRpcRequest,
-  parseJsonRpcResponse,
 };

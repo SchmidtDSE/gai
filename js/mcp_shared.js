@@ -55,128 +55,223 @@ function makeJsonRpcNotification(method, params) {
 }
 
 /**
- * Split a server-sent events body into the data of each event.
+ * Reads a server-sent events body into the data of each event.
  *
  * Lines may end in CRLF, LF or CR, comment lines start with a colon, the data lines of an event
  * are joined with a newline and events without data (like an empty priming event) are dropped.
  *
  * @example
- * getSseEventData("data: {\"a\": 1}\n\n: comment\n\ndata:\n\n");  // ["{\"a\": 1}"]
- *
- * @param {string} body The text of the event stream.
- * @return {Array<string>} The data of each event which has some, in order.
+ * const reader = new ServerSentEventDataReader("data: {\"a\": 1}\n\n: comment\n\ndata:\n\n");
+ * reader.getEventData();  // ["{\"a\": 1}"]
  */
-function getSseEventData(body) {
-  const events = [];
-  let dataLines = [];
+class ServerSentEventDataReader {
+  /**
+   * Create a reader and read the body.
+   *
+   * @example
+   * const reader = new ServerSentEventDataReader("data: a\n\n");
+   *
+   * @param {string} body The text of the event stream.
+   */
+  constructor(body) {
+    const self = this;
+    /** @private {Array<string>} The data of each event read which has some, in order. */
+    self._events = [];
+    /** @private {Array<string>} The data lines of the event being read. */
+    self._dataLines = [];
+
+    body.split(/\r\n|\r|\n/).forEach((line) => self._readLine(line));
+    self._flush();
+  }
+
+  /**
+   * Get the data of each event.
+   *
+   * @example
+   * new ServerSentEventDataReader("data: a\n\n").getEventData();  // ["a"]
+   *
+   * @return {Array<string>} The data of each event which has some, in order.
+   */
+  getEventData() {
+    const self = this;
+    return self._events;
+  }
+
+  /**
+   * Read one line of the stream.
+   *
+   * @example
+   * self._readLine("data: a");
+   *
+   * @private
+   * @param {string} line The line without its ending.
+   */
+  _readLine(line) {
+    const self = this;
+    if (line === "") {
+      self._flush();
+    } else if (line.startsWith("data:")) {
+      self._dataLines.push(line.substring(5).replace(/^ /, ""));
+    }
+  }
 
   /**
    * Finish the event being read, keeping its data if it has any.
    *
    * @example
-   * flush();
+   * self._flush();
+   *
+   * @private
    */
-  const flush = () => {
-    const data = dataLines.join("\n");
+  _flush() {
+    const self = this;
+    const data = self._dataLines.join("\n");
     if (data !== "") {
-      events.push(data);
+      self._events.push(data);
     }
-    dataLines = [];
-  };
-
-  body.split(/\r\n|\r|\n/).forEach((line) => {
-    if (line === "") {
-      flush();
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.substring(5).replace(/^ /, ""));
-    }
-  });
-  flush();
-
-  return events;
-}
-
-/**
- * Check if a parsed JSON value is the response to a request.
- *
- * @example
- * isResponseTo({jsonrpc: "2.0", id: 1, result: {}}, 1);  // true
- * isResponseTo({jsonrpc: "2.0", method: "notifications/progress"}, 1);  // false
- *
- * @param {*} message The parsed JSON.
- * @param {number} id The id of the request.
- * @return {boolean} True if the message has that id and holds a result or an error.
- */
-function isResponseTo(message, id) {
-  if (!isObject(message) || message.id !== id) {
-    return false;
-  } else if (message.result !== undefined || isObject(message.error)) {
-    return true;
-  } else {
-    return false;
+    self._dataLines = [];
   }
 }
 
 /**
- * Parse text which should be JSON, failing with a message describing what it was.
- *
- * @example
- * parseJsonRpcText("{\"id\": 1}", "response");  // {id: 1}
- *
- * @param {string} text The text to parse.
- * @param {string} description What the text is, for the error message.
- * @return {*} The parsed value.
- */
-function parseJsonRpcText(text, description) {
-  const parsed = tryParseJson(text);
-  if (!parsed.getIsValid()) {
-    throw new Error(`MCP ${description} was not valid JSON: ${parsed.getErrorMessage()}`);
-  } else {
-    return parsed.getValue();
-  }
-}
-
-/**
- * Get the JSON-RPC response to a request from an HTTP response.
+ * Gets the JSON-RPC response to a request from an HTTP response.
  *
  * A response with an application/json content type holds the message itself. One with
  * text/event-stream holds events from which the message with the request's id is picked,
  * ignoring empty events, comments and notifications. The message holds either result or error.
  *
  * @example
- * const message = parseJsonRpcResponse(response, 1);
+ * const message = new JsonRpcResponseParser(response, 1).getMessage();
  * message.result;
- *
- * @param {{getHeader: function(string): ?string, getBody: function(): string}} response The
- *     HTTP response, like TransportResponse.
- * @param {number} id The id of the request which was sent.
- * @return {Object} The JSON-RPC response message.
- * @throws {Error} If the content type is unsupported, the body is not valid JSON or there is no
- *     response with that id.
  */
-function parseJsonRpcResponse(response, id) {
-  const contentType = getStringOrDefault(response.getHeader("content-type"), "").toLowerCase();
-  const body = response.getBody();
-
-  let message = null;
-  if (contentType.includes("application/json")) {
-    const parsed = parseJsonRpcText(body, "response");
-    if (isResponseTo(parsed, id)) {
-      message = parsed;
-    }
-  } else if (contentType.includes("text/event-stream")) {
-    const matches = getSseEventData(body)
-      .map((x) => parseJsonRpcText(x, "event"))
-      .filter((x) => isResponseTo(x, id));
-    message = matches.length > 0 ? matches[matches.length - 1] : null;
-  } else {
-    throw new Error(`MCP response had an unsupported content type: ${contentType}`);
+class JsonRpcResponseParser {
+  /**
+   * Create a parser.
+   *
+   * @example
+   * const parser = new JsonRpcResponseParser(response, 1);
+   *
+   * @param {{getHeader: function(string): ?string, getBody: function(): string}} response The
+   *     HTTP response, like TransportResponse.
+   * @param {number} id The id of the request which was sent.
+   */
+  constructor(response, id) {
+    const self = this;
+    /** @private {{getHeader: function(string): ?string, getBody: function(): string}} Response. */
+    self._response = response;
+    /** @private {number} The id of the request which was sent. */
+    self._id = id;
   }
 
-  if (message === null) {
-    throw new Error(`MCP response held no response to request ${id}.`);
-  } else {
-    return message;
+  /**
+   * Get the JSON-RPC response message.
+   *
+   * @example
+   * const message = parser.getMessage();
+   *
+   * @return {Object} The JSON-RPC response message.
+   * @throws {Error} If the content type is unsupported, the body is not valid JSON or there is no
+   *     response with that id.
+   */
+  getMessage() {
+    const self = this;
+    const contentType = getStringOrDefault(
+      self._response.getHeader("content-type"),
+      "",
+    ).toLowerCase();
+    const body = self._response.getBody();
+
+    let message = null;
+    if (contentType.includes("application/json")) {
+      message = self._readJson(body);
+    } else if (contentType.includes("text/event-stream")) {
+      message = self._readEventStream(body);
+    } else {
+      throw new Error(`MCP response had an unsupported content type: ${contentType}`);
+    }
+
+    if (message === null) {
+      throw new Error(`MCP response held no response to request ${self._id}.`);
+    } else {
+      return message;
+    }
+  }
+
+  /**
+   * Read the message from an application/json body.
+   *
+   * @example
+   * const message = self._readJson("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {}}");
+   *
+   * @private
+   * @param {string} body The body.
+   * @return {Object|null} The message or null if the body is not a response to the request.
+   */
+  _readJson(body) {
+    const self = this;
+    const parsed = self._parseText(body, "response");
+    return self._getIsResponseTo(parsed) ? parsed : null;
+  }
+
+  /**
+   * Read the message from a text/event-stream body.
+   *
+   * @example
+   * const message = self._readEventStream("data: {\"id\": 1, \"result\": {}}\n\n");
+   *
+   * @private
+   * @param {string} body The body.
+   * @return {Object|null} The last event which is a response to the request or null if none is.
+   */
+  _readEventStream(body) {
+    const self = this;
+    const matches = new ServerSentEventDataReader(body)
+      .getEventData()
+      .map((x) => self._parseText(x, "event"))
+      .filter((x) => self._getIsResponseTo(x));
+    return matches.length > 0 ? matches[matches.length - 1] : null;
+  }
+
+  /**
+   * Parse text which should be JSON, failing with a message describing what it was.
+   *
+   * @example
+   * self._parseText("{\"id\": 1}", "response");  // {id: 1}
+   *
+   * @private
+   * @param {string} text The text to parse.
+   * @param {string} description What the text is, for the error message.
+   * @return {*} The parsed value.
+   * @throws {Error} If the text is not valid JSON.
+   */
+  _parseText(text, description) {
+    const parsed = tryParseJson(text);
+    if (!parsed.getIsValid()) {
+      throw new Error(`MCP ${description} was not valid JSON: ${parsed.getErrorMessage()}`);
+    } else {
+      return parsed.getValue();
+    }
+  }
+
+  /**
+   * Check if a parsed JSON value is the response to the request.
+   *
+   * @example
+   * self._getIsResponseTo({jsonrpc: "2.0", id: 1, result: {}});  // true when the id is 1
+   *
+   * @private
+   * @param {*} message The parsed JSON.
+   * @return {boolean} True if the message has the id and holds a result or an error.
+   */
+  _getIsResponseTo(message) {
+    const self = this;
+    if (!isObject(message) || message.id !== self._id) {
+      return false;
+    } else if (message.result !== undefined || isObject(message.error)) {
+      return true;
+    } else {
+      return false;
+    }
   }
 }
 
@@ -398,39 +493,83 @@ function readCallResult(result, isAnyStructuredAllowed) {
 }
 
 /**
- * List every tool of a server by following the pages.
+ * Lists every tool of a server by following the pages. Use one instance for one listing.
  *
  * @example
- * const definitions = await listAllTools(async (cursor) => fetchResult(cursor));
- *
- * @param {function(string|null): Promise<*>} fetchPage Gets the result of one tools/list request
- *     given the cursor of the previous page or null for the first.
- * @return {Promise<Array<McpToolDefinition>>} Frozen array of the tools.
- * @throws {McpError} If there are too many pages or a tool has no name.
+ * const definitions = await new ToolEnumerator(async (cursor) => fetchResult(cursor)).getTools();
  */
-async function listAllTools(fetchPage) {
-  const definitions = [];
-  let cursor = null;
-  let pages = 0;
-  do {
-    pages += 1;
-    if (pages > MAX_TOOL_PAGES) {
-      throw new McpError(`Server listed more than ${MAX_TOOL_PAGES} pages of tools.`, null, null);
-    }
-    const result = await fetchPage(cursor);
+class ToolEnumerator {
+  /**
+   * Create an enumerator.
+   *
+   * @example
+   * const enumerator = new ToolEnumerator(async (cursor) => fetchResult(cursor));
+   *
+   * @param {function(string|null): Promise<*>} fetchPage Gets the result of one tools/list
+   *     request given the cursor of the previous page or null for the first.
+   */
+  constructor(fetchPage) {
+    const self = this;
+    /** @private {function(string|null): Promise<*>} Gets the result of one page. */
+    self._fetchPage = fetchPage;
+    /** @private {string|null} Cursor of the next page or null for the first or after the last. */
+    self._cursor = null;
+    /** @private {number} Pages requested so far. */
+    self._pages = 0;
+    /** @private {Array<McpToolDefinition>} The tools read so far. */
+    self._definitions = [];
+  }
+
+  /**
+   * Get the tools of every page.
+   *
+   * @example
+   * const definitions = await enumerator.getTools();
+   *
+   * @return {Promise<Array<McpToolDefinition>>} Frozen array of the tools.
+   * @throws {McpError} If there are too many pages or a tool has no name.
+   */
+  async getTools() {
+    const self = this;
+    self._cursor = null;
+    self._pages = 0;
+    self._definitions = [];
+    do {
+      self._pages += 1;
+      if (self._pages > MAX_TOOL_PAGES) {
+        throw new McpError(`Server listed more than ${MAX_TOOL_PAGES} pages of tools.`, null, null);
+      }
+      self._readPage(await self._fetchPage(self._cursor));
+    } while (self._cursor !== null);
+
+    return Object.freeze(self._definitions);
+  }
+
+  /**
+   * Read the tools and the next cursor of one page.
+   *
+   * @example
+   * self._readPage({tools: [{name: "query"}], nextCursor: "b"});
+   *
+   * @private
+   * @param {*} result The result of one tools/list request.
+   * @throws {McpError} If a tool has no name.
+   */
+  _readPage(result) {
+    const self = this;
     const safeResult = isObject(result) ? result : {};
     getArrayOrDefault(safeResult.tools, []).forEach((x) => {
       const entry = isObject(x) ? x : {};
       if (typeof entry.name !== "string" || entry.name.trim() === "") {
         throw new McpError("Server listed a tool without a name.", null, null);
       } else {
-        definitions.push(new McpToolDefinition(entry.name, entry.description, entry.inputSchema));
+        self._definitions.push(
+          new McpToolDefinition(entry.name, entry.description, entry.inputSchema),
+        );
       }
     });
-    cursor = getStringOrDefault(safeResult.nextCursor, null, false);
-  } while (cursor !== null);
-
-  return Object.freeze(definitions);
+    self._cursor = getStringOrDefault(safeResult.nextCursor, null, false);
+  }
 }
 
 /**
@@ -596,7 +735,7 @@ class McpHttpExchange {
     const onAbort = onCancel === null ? null : (reason) => onCancel(id, reason);
     const response = await self.post("POST", body, method, signal, extraHeaders, onAbort);
 
-    const message = parseJsonRpcResponse(response, id);
+    const message = new JsonRpcResponseParser(response, id).getMessage();
     if (isObject(message.error)) {
       const error = message.error;
       const text = getStringOrDefault(error.message, "MCP server reported an error.");
@@ -697,7 +836,7 @@ class McpHttpExchange {
     const self = this;
     const headers = {};
     Object.entries(self._headers)
-      .filter(([key]) => !self._isReservedHeader(key.toLowerCase()))
+      .filter(([key]) => !self._getIsReservedHeader(key.toLowerCase()))
       .forEach(([key, value]) => {
         headers[key] = value;
       });
@@ -717,7 +856,7 @@ class McpHttpExchange {
    * @param {string} lowerName The lowercase header name.
    * @return {boolean} True if the name is reserved or starts with a reserved prefix.
    */
-  _isReservedHeader(lowerName) {
+  _getIsReservedHeader(lowerName) {
     const self = this;
     const hasPrefix = self._reservedHeaderPrefixes.some((x) => lowerName.startsWith(x));
     return hasPrefix || self._reservedHeaders.includes(lowerName);
@@ -760,17 +899,17 @@ class McpHttpExchange {
 export {
   DEFAULT_REQUEST_TIMEOUT_SECONDS,
   EMPTY_RESULT_TEXT,
+  JsonRpcResponseParser,
   McpError,
   McpHttpExchange,
   McpReply,
   McpToolDefinition,
+  ServerSentEventDataReader,
+  ToolEnumerator,
   buildMcpTool,
   buildMcpTools,
   getResultText,
-  getSseEventData,
-  listAllTools,
   makeJsonRpcNotification,
   makeJsonRpcRequest,
-  parseJsonRpcResponse,
   readCallResult,
 };

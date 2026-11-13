@@ -8,9 +8,9 @@ import {GAI_VERSION} from "./request.js";
 import {
   McpError,
   McpHttpExchange,
+  ToolEnumerator,
   buildMcpTool,
   buildMcpTools,
-  listAllTools,
   readCallResult,
 } from "./mcp_shared.js";
 import {
@@ -81,7 +81,7 @@ class McpSession {
    *
    * @return {boolean} True if connected.
    */
-  isConnected() {
+  getIsConnected() {
     const self = this;
     return self._connected;
   }
@@ -231,9 +231,9 @@ class McpSessionClient {
    *
    * @return {boolean} True if connected.
    */
-  isConnected() {
+  getIsConnected() {
     const self = this;
-    return self._session.isConnected();
+    return self._session.getIsConnected();
   }
 
   /**
@@ -272,7 +272,7 @@ class McpSessionClient {
    */
   async connect(signal) {
     const self = this;
-    if (self._session.isConnected()) {
+    if (self._session.getIsConnected()) {
       return;
     }
 
@@ -299,10 +299,11 @@ class McpSessionClient {
   async listTools(signal) {
     const self = this;
     self._requireConnected();
-    return await listAllTools(async (cursor) => {
+    const enumerator = new ToolEnumerator(async (cursor) => {
       const params = cursor === null ? {} : {cursor: cursor};
       return (await self._request("tools/list", params, signal, true)).getResult();
     });
+    return await enumerator.getTools();
   }
 
   /**
@@ -474,7 +475,7 @@ class McpSessionClient {
    */
   _requireConnected() {
     const self = this;
-    if (!self._session.isConnected()) {
+    if (!self._session.getIsConnected()) {
       throw new Error("MCP client is not connected.");
     }
   }
@@ -495,7 +496,7 @@ class McpSessionClient {
     try {
       return await self._send(method, params, signal, isCancellable);
     } catch (e) {
-      if (self._isSessionGone(e, method, sessionId)) {
+      if (self._getIsSessionGone(e, method, sessionId)) {
         if (self._session.getSessionId() === sessionId) {
           self._session.reset();
         }
@@ -516,7 +517,7 @@ class McpSessionClient {
    * @param {string|null} sessionId The session id the request carried.
    * @return {boolean} True for a 404 on a request other than initialize which carried a session.
    */
-  _isSessionGone(error, method, sessionId) {
+  _getIsSessionGone(error, method, sessionId) {
     const self = this;
     const hasSession = sessionId !== null && method !== "initialize";
     if (hasSession && isObject(error) && error.status === 404) {

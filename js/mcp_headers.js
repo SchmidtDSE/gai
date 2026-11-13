@@ -168,60 +168,74 @@ class McpToolHeaders {
 /**
  * Collects the annotations while a schema is walked, keeping the first problem.
  */
-class SchemaWalk {
+class SchemaWalker {
   /**
-   * Create an empty walk.
+   * Create an empty walker.
+   *
+   * @example
+   * const walker = new SchemaWalker();
    */
   constructor() {
     const self = this;
     /** @private {Array<McpToolHeader>} The annotations found. */
-    self.headers = [];
+    self._headers = [];
     /** @private {Set<string>} Lowercase names already used. */
-    self.names = new Set();
+    self._names = new Set();
     /** @private {string|null} The first problem or null. */
-    self.problem = null;
+    self._problem = null;
   }
 
   /**
    * Record a problem unless one was already found.
    *
+   * @example
+   * walker._fail("schema too deeply nested.");
+   *
+   * @private
    * @param {string} text What is wrong.
    */
-  fail(text) {
+  _fail(text) {
     const self = this;
-    if (self.problem === null) {
-      self.problem = text;
+    if (self._problem === null) {
+      self._problem = text;
     }
   }
 
   /**
    * Check the annotation of one schema and record it.
    *
+   * @example
+   * walker._check({type: "string", "x-mcp-header": "Region"}, ["region"], true);
+   *
+   * @private
    * @param {Object} node The schema which has the annotation.
    * @param {Array<string>} path The keys leading to the schema.
    * @param {boolean} isReachable True if the schema is the root or a property of a reachable one.
    */
-  check(node, path, isReachable) {
+  _check(node, path, isReachable) {
     const self = this;
     const value = node[ANNOTATION];
     const where = path.length === 0 ? "(root)" : path.join(".");
     const prefix = `${ANNOTATION} "${String(value)}" at ${where}: `;
     if (!isReachable || path.length === 0) {
-      self.fail(prefix + "only properties reached through properties may have it.");
+      self._fail(prefix + "only properties reached through properties may have it.");
     } else if (typeof value !== "string" || !HEADER_TOKEN.test(value)) {
-      self.fail(prefix + "the name must be a non-empty HTTP header token.");
+      self._fail(prefix + "the name must be a non-empty HTTP header token.");
     } else if (!ANNOTATED_TYPES.includes(node.type)) {
-      self.fail(prefix + "the type must be string, integer or boolean.");
-    } else if (self.names.has(value.toLowerCase())) {
-      self.fail(prefix + "the name is used more than once.");
+      self._fail(prefix + "the type must be string, integer or boolean.");
+    } else if (self._names.has(value.toLowerCase())) {
+      self._fail(prefix + "the name is used more than once.");
     } else {
-      self.names.add(value.toLowerCase());
-      self.headers.push(new McpToolHeader(value, path));
+      self._names.add(value.toLowerCase());
+      self._headers.push(new McpToolHeader(value, path));
     }
   }
 
   /**
    * Walk a JSON schema value looking for annotations.
+   *
+   * @example
+   * walker.walk(schema, [], true, 0);
    *
    * @param {*} node The value.
    * @param {Array<string>} path The keys leading to it.
@@ -230,15 +244,15 @@ class SchemaWalk {
    */
   walk(node, path, isReachable, depth) {
     const self = this;
-    if (self.problem !== null || !isObject(node)) {
+    if (self._problem !== null || !isObject(node)) {
       return;
     } else if (depth > MAX_SCHEMA_DEPTH) {
-      self.fail("schema too deeply nested.");
+      self._fail("schema too deeply nested.");
     } else if (Array.isArray(node)) {
       node.forEach((x, i) => self.walk(x, [...path, String(i)], false, depth + 1));
     } else {
       if (Object.prototype.hasOwnProperty.call(node, ANNOTATION)) {
-        self.check(node, path, isReachable);
+        self._check(node, path, isReachable);
       }
       Object.entries(node).forEach(([key, value]) => self._walkEntry(key, value, path, {
         isReachable: isReachable,
@@ -249,6 +263,9 @@ class SchemaWalk {
 
   /**
    * Walk one keyword of a schema.
+   *
+   * @example
+   * walker._walkEntry("properties", {}, [], {isReachable: true, depth: 0});
    *
    * @private
    * @param {string} key The keyword.
@@ -270,6 +287,32 @@ class SchemaWalk {
       self.walk(value, [...path, key], false, state.depth + 1);
     }
   }
+
+  /**
+   * Get the annotations found.
+   *
+   * @example
+   * walker.getHeaders();  // []
+   *
+   * @return {Array<McpToolHeader>} The annotations, in the order found.
+   */
+  getHeaders() {
+    const self = this;
+    return self._headers;
+  }
+
+  /**
+   * Get the first problem found.
+   *
+   * @example
+   * walker.getProblem();  // null
+   *
+   * @return {string|null} The problem or null if there was none.
+   */
+  getProblem() {
+    const self = this;
+    return self._problem;
+  }
 }
 
 /**
@@ -289,12 +332,12 @@ class SchemaWalk {
  * @return {McpToolHeaders} The annotations or the problem.
  */
 function getToolHeaders(inputSchema) {
-  const walk = new SchemaWalk();
-  walk.walk(inputSchema, [], true, 0);
-  if (walk.problem === null) {
-    return new McpToolHeaders(walk.headers, null);
+  const walker = new SchemaWalker();
+  walker.walk(inputSchema, [], true, 0);
+  if (walker.getProblem() === null) {
+    return new McpToolHeaders(walker.getHeaders(), null);
   } else {
-    return new McpToolHeaders([], walk.problem);
+    return new McpToolHeaders([], walker.getProblem());
   }
 }
 
@@ -341,6 +384,7 @@ export {
   McpToolHeader,
   McpToolHeaders,
   PARAM_HEADER_PREFIX,
+  SchemaWalker,
   encodeHeaderValue,
   getAtPath,
   getHeaderText,

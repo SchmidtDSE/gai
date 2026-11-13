@@ -126,7 +126,7 @@ function buildBundleTests(label, api) {
       const client = clientBuilder.build();
 
       await client.connect();
-      assert.strictEqual(client.isConnected(), true);
+      assert.strictEqual(client.getIsConnected(), true);
 
       const definitions = await client.listTools();
       assert.deepEqual(definitions.map((x) => x.getName()), ["query"]);

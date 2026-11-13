@@ -9,9 +9,9 @@ import {GAI_VERSION} from "./request.js";
 import {
   McpError,
   McpHttpExchange,
+  ToolEnumerator,
   buildMcpTool,
   buildMcpTools,
-  listAllTools,
   readCallResult,
 } from "./mcp_shared.js";
 import {encodeHeaderValue, getAtPath, getHeaderText, getToolHeaders} from "./mcp_headers.js";
@@ -183,7 +183,7 @@ class McpStatelessClient {
    *
    * @return {boolean} True if connected.
    */
-  isConnected() {
+  getIsConnected() {
     const self = this;
     return self._connected;
   }
@@ -267,11 +267,31 @@ class McpStatelessClient {
     try {
       return await self._callWithInput(name, args, headers, signal);
     } catch (e) {
-      if (e instanceof McpError && e.getCode() === HEADER_MISMATCH_CODE) {
-        return await self._repeatAfterMismatch(name, args, headers, e, signal);
-      } else {
-        throw e;
-      }
+      return await self._recoverFromCallError(e, name, args, headers, signal);
+    }
+  }
+
+  /**
+   * Repeat a call once if the error says the headers do not match, otherwise rethrow it.
+   *
+   * @example
+   * return await self._recoverFromCallError(error, "query", args, headers, signal);
+   *
+   * @private
+   * @param {*} error What the call failed with.
+   * @param {string} name The name of the tool.
+   * @param {Object} args The arguments.
+   * @param {Object<string, string>} headers The headers which were sent.
+   * @param {AbortSignal=} signal Optional signal which cancels the call.
+   * @return {Promise<string>} The text of the result of the repeated call.
+   * @throws {*} The error if it is not a header mismatch or the repeat changes nothing.
+   */
+  async _recoverFromCallError(error, name, args, headers, signal) {
+    const self = this;
+    if (error instanceof McpError && error.getCode() === HEADER_MISMATCH_CODE) {
+      return await self._repeatAfterMismatch(name, args, headers, error, signal);
+    } else {
+      throw error;
     }
   }
 
@@ -408,7 +428,7 @@ class McpStatelessClient {
   async _refreshTools(signal) {
     const self = this;
     const headers = self._makeBaseHeaders("tools/list");
-    const listed = await listAllTools(async (cursor) => {
+    const enumerator = new ToolEnumerator(async (cursor) => {
       const meta = self._makeMeta();
       const params = cursor === null ? {_meta: meta} : {cursor: cursor, _meta: meta};
       const result = (await self._request("tools/list", params, signal, headers)).getResult();
@@ -417,6 +437,7 @@ class McpStatelessClient {
       }
       return result;
     });
+    const listed = await enumerator.getTools();
 
     const toolHeaders = new Map();
     const rejected = new Map();
@@ -452,21 +473,56 @@ class McpStatelessClient {
    */
   async _repeatAfterMismatch(name, args, sent, error, signal) {
     const self = this;
-    let headers = null;
-    try {
-      await self._refreshTools(signal);
-      headers = self._makeCallHeaders(name, args);
-    } catch (e) {
-      if (e.name === "AbortError" || e.name === "TimeoutError") {
-        throw e;
-      }
-    }
-
-    if (headers === null || JSON.stringify(headers) === JSON.stringify(sent)) {
+    const headers = await self._getRefreshedHeaders(name, args, sent, signal);
+    if (self._getIsSameHeaders(headers, sent)) {
       throw error;
     } else {
       return await self._callWithInput(name, args, headers, signal);
     }
+  }
+
+  /**
+   * List the tools again and rebuild the headers of a call.
+   *
+   * @example
+   * const headers = await self._getRefreshedHeaders("query", args, sent, signal);
+   *
+   * @private
+   * @param {string} name The name of the tool.
+   * @param {Object} args The arguments.
+   * @param {Object<string, string>} sent The headers which were sent.
+   * @param {AbortSignal=} signal Optional signal which cancels the call.
+   * @return {Promise<Object<string, string>>} The rebuilt headers, or those sent if refreshing or
+   *     rebuilding failed with anything but a cancel or a timeout.
+   * @throws {Error} An AbortError or TimeoutError.
+   */
+  async _getRefreshedHeaders(name, args, sent, signal) {
+    const self = this;
+    try {
+      await self._refreshTools(signal);
+      return self._makeCallHeaders(name, args);
+    } catch (e) {
+      if (e.name === "AbortError" || e.name === "TimeoutError") {
+        throw e;
+      } else {
+        return sent;
+      }
+    }
+  }
+
+  /**
+   * Check if two sets of headers are the same.
+   *
+   * @example
+   * self._getIsSameHeaders({a: "1"}, {a: "1"});  // true
+   *
+   * @private
+   * @param {Object<string, string>} first The first headers.
+   * @param {Object<string, string>} second The second headers.
+   * @return {boolean} True if both have the same names and values in the same order.
+   */
+  _getIsSameHeaders(first, second) {
+    return JSON.stringify(first) === JSON.stringify(second);
   }
 
   /**

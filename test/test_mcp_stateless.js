@@ -9,6 +9,7 @@ import {
   CLIENT_PROTOCOL_VERSIONS,
   MAX_INPUT_RETRIES,
   STATELESS_PROTOCOL_VERSION,
+  SchemaWalker,
   encodeHeaderValue,
   getResultText,
   getToolHeaders,
@@ -166,7 +167,7 @@ function buildInterfaceTests() {
       builder.setProtocolVersion("2026-07-28");
       const fresh = builder.build();
       assert.strictEqual(fresh.getProtocolVersion(), "2026-07-28");
-      assert.false(fresh.isConnected());
+      assert.false(fresh.getIsConnected());
     });
 
     QUnit.test("connect sends nothing, is idempotent and checks the signal", async function (
@@ -174,7 +175,7 @@ function buildInterfaceTests() {
     ) {
       const mock = makeMcpMock({});
       const client = await makeStatelessClient(mock);
-      assert.true(client.isConnected());
+      assert.true(client.getIsConnected());
       await client.connect();
       await Promise.all([client.connect(), client.connect()]);
       assert.strictEqual(mock.calls.length, 0);
@@ -209,7 +210,7 @@ function buildInterfaceTests() {
       await client.listTools();
       await client.disconnect();
       await client.disconnect();
-      assert.false(client.isConnected());
+      assert.false(client.getIsConnected());
       assert.deepEqual(getKeys(mock), ["tools/list"]);
       assert.strictEqual((await getRejection(client.callTool("t", {}))).message,
         "MCP client is not connected.");
@@ -631,6 +632,22 @@ function buildAnnotationTests() {
       const result = getToolHeaders(schema);
       assert.strictEqual(result.getProblem(), null);
       assert.strictEqual(result.getHeaders().length, 0);
+    });
+
+    QUnit.test("SchemaWalker gives the headers and the first problem", function (assert) {
+      const walker = new SchemaWalker();
+      assert.deepEqual(walker.getHeaders(), []);
+      assert.strictEqual(walker.getProblem(), null);
+      const schema = {
+        type: "object",
+        properties: {
+          a: {"type": "string", "x-mcp-header": "A"},
+          b: {"type": "string", "x-mcp-header": "a"},
+        },
+      };
+      walker.walk(schema, [], true, 0);
+      assert.deepEqual(walker.getHeaders().map((x) => x.getName()), ["A"]);
+      assert.ok(walker.getProblem().includes("the name is used more than once."));
     });
 
     QUnit.test("getToolHeaders gives immutable results and paths", function (assert) {
