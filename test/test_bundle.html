@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Gai Bundle Tests</title>
+<link rel="stylesheet" href="./qunit.css" />
+<body>
+  <div id="qunit"></div>
+  <div id="qunit-fixture"></div>
+
+  <script src="./qunit.min.js"></script>
+  <script>
+    QUnit.config.autostart = false;
+  </script>
+
+  <!-- Classic script build, which defines the global Gai. -->
+  <script src="../dist/gai.iife.min.js"></script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "gai": "../js/gai.js",
+        "bundle_esm": "../dist/gai.min.js",
+        "test_bundle": "./test_bundle.js",
+        "test_helpers": "./test_helpers.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import {buildBundleTests} from "test_bundle";
+
+    const message = "Bundle not found. Run `pnpm run build` first.";
+    let esm = null;
+    try {
+      esm = await import("bundle_esm");
+    } catch (error) {
+      QUnit.test("bundle is built", function (assert) {
+        assert.ok(false, message);
+      });
+    }
+
+    if (esm !== null) {
+      buildBundleTests("module", esm);
+      buildBundleTests("script", window.Gai);
+    }
+
+    QUnit.start();
+  </script>
+</body>
