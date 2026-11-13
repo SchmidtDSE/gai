@@ -6,7 +6,7 @@ This guide is for contributors to Gai, a client-side JS harness for OpenAI API c
 ## Project structure
 ```
 gai/
-  .github/       CI workflow (lint and browser tests)
+  .github/       CI workflow (lint, browser tests and bundle build)
   js/            Production ES modules
   dist/          Built single-file bundles (git-ignored, see below)
   test/          QUnit tests (test.html loads ES modules from js/), QUnit (downloaded, not committed)

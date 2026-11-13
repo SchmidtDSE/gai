@@ -98,9 +98,10 @@ async function buildBundle(bundle) {
 }
 
 /**
- * Build all bundles and exit with a non-zero code on a problem.
+ * Build all bundles from the repository root and exit with a non-zero code on a problem.
  */
 async function main() {
+  process.chdir(path.join(__dirname, ".."));
   fs.rmSync(OUT_DIR, {recursive: true, force: true});
 
   const problems = [];

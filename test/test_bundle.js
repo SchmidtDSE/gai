@@ -1,7 +1,10 @@
 /**
  * Smoke tests for the built single-file bundles, run against the module and the classic script.
  *
- * The helpers and the list of expected exports come from the source modules.
+ * The built files are what is under test: every class used comes from the build, and a test checks
+ * that these are not the source classes. Only the helpers and the list of expected exports come
+ * from the source modules, and the mocked transports return source TransportResponse objects,
+ * which the build reads through their methods only, as it would from any caller's transport.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -34,6 +37,13 @@ function buildBundleTests(label, api) {
       expected.forEach((name) => {
         assert.strictEqual(typeof api[name], typeof source[name], name);
       });
+    });
+
+    QUnit.test("classes are the built ones, not the source ones", function (assert) {
+      assert.notStrictEqual(api.ModelBuilder, source.ModelBuilder);
+      assert.notStrictEqual(api.McpClientBuilder, source.McpClientBuilder);
+      assert.ok(new api.ModelBuilder() instanceof api.ModelBuilder);
+      assert.notOk(new api.ModelBuilder() instanceof source.ModelBuilder);
     });
 
     QUnit.test("only the global is added to the page", function (assert) {
@@ -120,9 +130,11 @@ function buildBundleTests(label, api) {
 
       const definitions = await client.listTools();
       assert.deepEqual(definitions.map((x) => x.getName()), ["query"]);
+      assert.ok(definitions[0] instanceof api.McpToolDefinition);
 
       const tools = await client.buildTools();
       assert.strictEqual(tools.length, 1);
+      assert.ok(tools[0] instanceof api.Tool);
       assert.strictEqual(await client.callTool("query", {sql_query: "SELECT 1"}), "1 row");
     });
   });
