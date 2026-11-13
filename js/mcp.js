@@ -17,6 +17,18 @@ import {
   parseJsonRpcResponse,
 } from "./mcp_shared.js";
 import {McpSessionClient, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS} from "./mcp_session.js";
+import {
+  McpToolHeader,
+  McpToolHeaders,
+  encodeHeaderValue,
+  getToolHeaders,
+  isHeaderSafe,
+} from "./mcp_headers.js";
+import {
+  MAX_INPUT_RETRIES,
+  McpStatelessClient,
+  STATELESS_PROTOCOL_VERSION,
+} from "./mcp_stateless.js";
 import {FetchTransportStrategy} from "./transport.js";
 import {
   DEFAULT_TIMER,
@@ -33,7 +45,8 @@ import {
  * is used.
  *
  * @typedef {Object} McpClient
- * @property {function(AbortSignal=): Promise<void>} connect Get ready to make requests.
+ * @property {function(AbortSignal=): Promise<void>} connect Get ready to make requests (the
+ *     stateless client sends nothing).
  * @property {function(): Promise<void>} disconnect End the connection, safe to call twice.
  * @property {function(AbortSignal=): Promise<Array<McpToolDefinition>>} listTools List the tools.
  * @property {function(string, Object, AbortSignal=): Promise<string>} callTool Call a tool and
@@ -42,7 +55,8 @@ import {
  * @property {function(Array<string>=): Promise<Array<Tool>>} buildTools Make Tools for the server
  *     tools, optionally only some by name.
  * @property {function(): boolean} isConnected True once connect has finished.
- * @property {function(): string|null} getProtocolVersion The version in use, null until known.
+ * @property {function(): string|null} getProtocolVersion The revision in use: the stateful client
+ *     returns null until its handshake has finished, the stateless one always its revision.
  * @property {function(): string} getEndpoint URL of the MCP endpoint.
  *
  * @example
@@ -55,14 +69,12 @@ import {
  * Protocol revisions a client can be built for. This is not the list of revisions a server may
  * answer with in initialize (SUPPORTED_PROTOCOL_VERSIONS).
  */
-const CLIENT_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION]);
-
-/** Revisions which are planned but not built yet. */
-const PLANNED_PROTOCOL_VERSIONS = Object.freeze(["2026-07-28"]);
+const CLIENT_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, STATELESS_PROTOCOL_VERSION]);
 
 /** How to make the client for each version in CLIENT_PROTOCOL_VERSIONS. */
 const CLIENT_FACTORIES = Object.freeze({
   [PROTOCOL_VERSION]: (builder) => new McpSessionClient(builder),
+  [STATELESS_PROTOCOL_VERSION]: (builder) => new McpStatelessClient(builder),
 });
 
 /**
@@ -172,20 +184,13 @@ class McpClientBuilder {
    * Set the protocol revision to build a client for (default 2025-11-25).
    *
    * @example
-   * builder.setProtocolVersion("2025-11-25");
+   * builder.setProtocolVersion("2026-07-28");
    *
    * @param {string} version One of CLIENT_PROTOCOL_VERSIONS.
-   * @throws {Error} If the version is not one a client can be built for, or is planned but not
-   *     supported yet.
+   * @throws {Error} If the version is not one a client can be built for.
    */
   setProtocolVersion(version) {
     const self = this;
-    if (PLANNED_PROTOCOL_VERSIONS.includes(version)) {
-      const supported = CLIENT_PROTOCOL_VERSIONS.join(", ");
-      throw new Error(
-        `Protocol version "${version}" is not supported yet. Supported: ${supported}.`,
-      );
-    }
     requireOneOf(version, "Protocol version", CLIENT_PROTOCOL_VERSIONS);
     self._protocolVersion = version;
   }
@@ -193,8 +198,9 @@ class McpClientBuilder {
   /**
    * Set headers sent with every request (default none), replacing earlier ones.
    *
-   * The client sets content type, accept, session and protocol version headers itself and they
-   * replace same-named entries given here.
+   * The client sets content type and accept itself, and for 2025-11-25 also session and protocol
+   * version headers, and for 2026-07-28 also MCP-Protocol-Version, Mcp-Method, Mcp-Name and every
+   * Mcp-Param-* header. They replace same-named entries given here.
    *
    * @example
    * builder.setHeaders({Authorization: "Bearer YOUR_TOKEN"});
@@ -266,13 +272,20 @@ class McpClientBuilder {
 export {
   CLIENT_PROTOCOL_VERSIONS,
   EMPTY_RESULT_TEXT,
+  MAX_INPUT_RETRIES,
   McpClientBuilder,
   McpError,
   McpToolDefinition,
+  McpToolHeader,
+  McpToolHeaders,
   PROTOCOL_VERSION,
+  STATELESS_PROTOCOL_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
+  encodeHeaderValue,
   getResultText,
+  getToolHeaders,
   getSseEventData,
+  isHeaderSafe,
   makeJsonRpcNotification,
   makeJsonRpcRequest,
   parseJsonRpcResponse,

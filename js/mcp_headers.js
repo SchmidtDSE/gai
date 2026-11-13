@@ -1,0 +1,349 @@
+/**
+ * Pure helpers for the HTTP headers of the stateless MCP client: encoding values and reading the
+ * x-mcp-header annotations of tool schemas.
+ *
+ * @license BSD, see LICENSE.md.
+ */
+
+import {isObject, isPlainObject} from "./validation.js";
+
+/** Prefix of the headers which mirror tool arguments. */
+const PARAM_HEADER_PREFIX = "Mcp-Param-";
+
+/** Most levels of a tool schema which are searched for x-mcp-header. */
+const MAX_SCHEMA_DEPTH = 64;
+
+/** The name of the annotation which mirrors an argument into a header. */
+const ANNOTATION = "x-mcp-header";
+
+/** Names which hold a map of schemas by name, so that its keys are not schema keywords. */
+const SCHEMA_MAP_KEYS = Object.freeze(["properties", "$defs", "definitions", "patternProperties"]);
+
+/** Names which hold data, not schemas. */
+const SCHEMA_DATA_KEYS = Object.freeze(["enum", "const", "default", "examples"]);
+
+/** Schema types an annotated parameter may have. */
+const ANNOTATED_TYPES = Object.freeze(["string", "integer", "boolean"]);
+
+/** What a header name given by x-mcp-header must look like: a non-empty RFC 9110 token. */
+const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/**
+ * Determine if text can be sent as an HTTP header value as it is.
+ *
+ * Every character must be printable ASCII, a space or a tab, the text must not start or end with
+ * a space or tab and must not look like an encoded value (start with =?base64? and end with ?=).
+ *
+ * @example
+ * isHeaderSafe("us-west1");  // true
+ * isHeaderSafe(" padded ");  // false
+ *
+ * @param {string} text The text to check.
+ * @return {boolean} True if the text needs no encoding.
+ */
+function isHeaderSafe(text) {
+  const isSentinel = text.startsWith("=?base64?") && text.endsWith("?=");
+  const isPlain = /^[\x21-\x7E]([\x20\x09\x21-\x7E]*[\x21-\x7E])?$/.test(text);
+  return (text === "" || isPlain) && !isSentinel;
+}
+
+/**
+ * Get text as an HTTP header value, encoding it as =?base64?...?= when it is not safe as it is.
+ *
+ * @example
+ * encodeHeaderValue("Hello, 世界");  // "=?base64?SGVsbG8sIOS4lueVjA==?="
+ * encodeHeaderValue("us-west1");  // "us-west1"
+ *
+ * @param {string} text The text to send.
+ * @return {string} The text or its encoding.
+ */
+function encodeHeaderValue(text) {
+  if (isHeaderSafe(text)) {
+    return text;
+  } else {
+    const bytes = new TextEncoder().encode(text);
+    const binary = Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+    return "=?base64?" + btoa(binary) + "?=";
+  }
+}
+
+/**
+ * Immutable description of one tool argument which is also sent as an HTTP header.
+ *
+ * @example
+ * const header = getToolHeaders(schema).getHeaders()[0];
+ * header.getHeaderName();  // "Mcp-Param-Region"
+ */
+class McpToolHeader {
+  /**
+   * Create a description.
+   *
+   * @param {string} name The name from the x-mcp-header annotation.
+   * @param {Array<string>} path The property names leading to the argument, copied.
+   */
+  constructor(name, path) {
+    const self = this;
+    /** @private {string} The name from the annotation. */
+    self._name = name;
+    /** @private {Array<string>} Frozen property names leading to the argument. */
+    self._path = Object.freeze([...path]);
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the name.
+   *
+   * @return {string} The name from the annotation.
+   */
+  getName() {
+    const self = this;
+    return self._name;
+  }
+
+  /**
+   * Get the name of the HTTP header.
+   *
+   * @return {string} Mcp-Param- followed by the name.
+   */
+  getHeaderName() {
+    const self = this;
+    return PARAM_HEADER_PREFIX + self._name;
+  }
+
+  /**
+   * Get the path of the argument.
+   *
+   * @return {Array<string>} Frozen property names from the root of the arguments.
+   */
+  getPath() {
+    const self = this;
+    return self._path;
+  }
+}
+
+/**
+ * Immutable result of reading the x-mcp-header annotations of a tool schema.
+ *
+ * @example
+ * const result = getToolHeaders(definition.getInputSchema());
+ * result.getProblem();  // null if the annotations are valid
+ */
+class McpToolHeaders {
+  /**
+   * Create a result.
+   *
+   * @param {Array<McpToolHeader>} headers The annotated arguments, copied.
+   * @param {string|null} problem Why the annotations are invalid or null if they are valid.
+   */
+  constructor(headers, problem) {
+    const self = this;
+    /** @private {Array<McpToolHeader>} Frozen annotated arguments. */
+    self._headers = Object.freeze([...headers]);
+    /** @private {string|null} Why the annotations are invalid or null. */
+    self._problem = problem;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the annotated arguments.
+   *
+   * @return {Array<McpToolHeader>} Frozen array, empty if the tool has none or is invalid.
+   */
+  getHeaders() {
+    const self = this;
+    return self._headers;
+  }
+
+  /**
+   * Get the problem.
+   *
+   * @return {string|null} Why the annotations are invalid or null if they are valid.
+   */
+  getProblem() {
+    const self = this;
+    return self._problem;
+  }
+}
+
+/**
+ * Collects the annotations while a schema is walked, keeping the first problem.
+ */
+class SchemaWalk {
+  /**
+   * Create an empty walk.
+   */
+  constructor() {
+    const self = this;
+    /** @private {Array<McpToolHeader>} The annotations found. */
+    self.headers = [];
+    /** @private {Set<string>} Lowercase names already used. */
+    self.names = new Set();
+    /** @private {string|null} The first problem or null. */
+    self.problem = null;
+  }
+
+  /**
+   * Record a problem unless one was already found.
+   *
+   * @param {string} text What is wrong.
+   */
+  fail(text) {
+    const self = this;
+    if (self.problem === null) {
+      self.problem = text;
+    }
+  }
+
+  /**
+   * Check the annotation of one schema and record it.
+   *
+   * @param {Object} node The schema which has the annotation.
+   * @param {Array<string>} path The keys leading to the schema.
+   * @param {boolean} isReachable True if the schema is the root or a property of a reachable one.
+   */
+  check(node, path, isReachable) {
+    const self = this;
+    const value = node[ANNOTATION];
+    const where = path.length === 0 ? "(root)" : path.join(".");
+    const prefix = `${ANNOTATION} "${String(value)}" at ${where}: `;
+    if (!isReachable || path.length === 0) {
+      self.fail(prefix + "only properties reached through properties may have it.");
+    } else if (typeof value !== "string" || !HEADER_TOKEN.test(value)) {
+      self.fail(prefix + "the name must be a non-empty HTTP header token.");
+    } else if (!ANNOTATED_TYPES.includes(node.type)) {
+      self.fail(prefix + "the type must be string, integer or boolean.");
+    } else if (self.names.has(value.toLowerCase())) {
+      self.fail(prefix + "the name is used more than once.");
+    } else {
+      self.names.add(value.toLowerCase());
+      self.headers.push(new McpToolHeader(value, path));
+    }
+  }
+
+  /**
+   * Walk a JSON schema value looking for annotations.
+   *
+   * @param {*} node The value.
+   * @param {Array<string>} path The keys leading to it.
+   * @param {boolean} isReachable True if it is the root or a property of a reachable schema.
+   * @param {number} depth How deep it is.
+   */
+  walk(node, path, isReachable, depth) {
+    const self = this;
+    if (self.problem !== null || !isObject(node)) {
+      return;
+    } else if (depth > MAX_SCHEMA_DEPTH) {
+      self.fail("schema too deeply nested.");
+    } else if (Array.isArray(node)) {
+      node.forEach((x, i) => self.walk(x, [...path, String(i)], false, depth + 1));
+    } else {
+      if (Object.prototype.hasOwnProperty.call(node, ANNOTATION)) {
+        self.check(node, path, isReachable);
+      }
+      Object.entries(node).forEach(([key, value]) => self._walkEntry(key, value, path, {
+        isReachable: isReachable,
+        depth: depth,
+      }));
+    }
+  }
+
+  /**
+   * Walk one keyword of a schema.
+   *
+   * @private
+   * @param {string} key The keyword.
+   * @param {*} value The value of the keyword.
+   * @param {Array<string>} path The keys leading to the schema.
+   * @param {{isReachable: boolean, depth: number}} state Where the schema is.
+   */
+  _walkEntry(key, value, path, state) {
+    const self = this;
+    if (SCHEMA_DATA_KEYS.includes(key)) {
+      return;
+    } else if (SCHEMA_MAP_KEYS.includes(key) && isPlainObject(value)) {
+      const isProperties = key === "properties" && state.isReachable;
+      Object.entries(value).forEach(([name, child]) => {
+        const childPath = isProperties ? [...path, name] : [...path, key, name];
+        self.walk(child, childPath, isProperties, state.depth + 2);
+      });
+    } else {
+      self.walk(value, [...path, key], false, state.depth + 1);
+    }
+  }
+}
+
+/**
+ * Read the x-mcp-header annotations of the input schema of a tool.
+ *
+ * An annotation is valid on a property reached from the root only through properties, with a
+ * type of string, integer or boolean and a name which is an HTTP header token not used by
+ * another annotation of the tool (compared without case). A schema with any other annotation is
+ * invalid as a whole, giving no headers and the first problem found.
+ *
+ * @example
+ * const region = {type: "string", "x-mcp-header": "Region"};
+ * const schema = {type: "object", properties: {region: region}};
+ * getToolHeaders(schema).getHeaders()[0].getHeaderName();  // "Mcp-Param-Region"
+ *
+ * @param {*} inputSchema The input schema of a tool, which has no annotations if not an object.
+ * @return {McpToolHeaders} The annotations or the problem.
+ */
+function getToolHeaders(inputSchema) {
+  const walk = new SchemaWalk();
+  walk.walk(inputSchema, [], true, 0);
+  if (walk.problem === null) {
+    return new McpToolHeaders(walk.headers, null);
+  } else {
+    return new McpToolHeaders([], walk.problem);
+  }
+}
+
+/**
+ * Get the text a tool argument is sent as in a header.
+ *
+ * @example
+ * getHeaderText(true);  // "true"
+ *
+ * @param {*} value The argument, which is not undefined or null.
+ * @return {string|null} The text or null if the value cannot be sent in a header.
+ */
+function getHeaderText(value) {
+  if (typeof value === "string") {
+    return value;
+  } else if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  } else if (Number.isSafeInteger(value)) {
+    return String(value);
+  } else {
+    return null;
+  }
+}
+
+/**
+ * Get the value at the end of a path of property names, descending only through objects.
+ *
+ * @example
+ * getAtPath({a: {b: 1}}, ["a", "b"]);  // 1
+ *
+ * @param {Object} args The arguments.
+ * @param {Array<string>} path Property names.
+ * @return {*} The value or undefined if any step is missing or not an object.
+ */
+function getAtPath(args, path) {
+  let current = args;
+  path.forEach((key) => {
+    current = isPlainObject(current) ? current[key] : undefined;
+  });
+  return current;
+}
+
+export {
+  McpToolHeader,
+  McpToolHeaders,
+  PARAM_HEADER_PREFIX,
+  encodeHeaderValue,
+  getAtPath,
+  getHeaderText,
+  getToolHeaders,
+  isHeaderSafe,
+};

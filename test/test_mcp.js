@@ -289,13 +289,17 @@ function buildProtocolVersionTests() {
       assert.deepEqual(getKeys(mock), ["initialize", "notifications/initialized", "tools/call"]);
     });
 
-    QUnit.test("2026-07-28 is not supported yet", function (assert) {
+    QUnit.test("2026-07-28 builds the stateless client", async function (assert) {
       const builder = new McpClientBuilder();
-      assert.throws(
-        () => builder.setProtocolVersion("2026-07-28"),
-        /Protocol version "2026-07-28" is not supported yet\. Supported: 2025-11-25\./,
-      );
-      assert.strictEqual(builder.getProtocolVersion(), "2025-11-25");
+      builder.setProtocolVersion("2026-07-28");
+      assert.strictEqual(builder.getProtocolVersion(), "2026-07-28");
+      const mock = makeServerMock({"tools/call": () => makeToolResult("ok")});
+      const client = makeClient(mock, (b) => b.setProtocolVersion("2026-07-28"));
+      assert.strictEqual(client.getSessionId, undefined);
+      assert.strictEqual(client.getProtocolVersion(), "2026-07-28");
+      await client.connect();
+      assert.strictEqual(await client.callTool("query", {}), "ok");
+      assert.deepEqual(getKeys(mock), ["tools/call"]);
     });
 
     QUnit.test("invalid versions throw", function (assert) {

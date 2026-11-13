@@ -185,24 +185,33 @@ function parseJsonRpcResponse(response, id) {
  *
  * The text items of the content are joined with a newline. Without any, the structured content
  * is written out as JSON and without that a fixed text says there was no content. Images, audio
- * and resources are not included.
+ * and resources are not included. Structured content is an object only unless any JSON value
+ * is allowed (revision 2026-07-28 types it as unknown), when everything but undefined and null is
+ * written out.
  *
  * @example
  * getResultText({content: [{type: "text", text: "a"}, {type: "text", text: "b"}]});  // "a\nb"
  * getResultText({content: []});  // "The tool returned no content."
  *
  * @param {*} result The result of tools/call.
+ * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
  */
-function getResultText(result) {
+function getResultText(result, isAnyStructuredAllowed) {
   const safeResult = isObject(result) ? result : {};
   const texts = getArrayOrDefault(safeResult.content, [])
     .filter((x) => isObject(x) && x.type === "text" && typeof x.text === "string")
     .map((x) => x.text);
 
+  const structured = safeResult.structuredContent;
+  let isStructured = isObject(structured);
+  if (isAnyStructuredAllowed === true) {
+    isStructured = getIfNoneOrDefault(structured, null) !== null;
+  }
+
   if (texts.length > 0) {
     return texts.join("\n");
-  } else if (isObject(safeResult.structuredContent)) {
+  } else if (isStructured) {
     return JSON.stringify(safeResult.structuredContent);
   } else {
     return EMPTY_RESULT_TEXT;
@@ -375,11 +384,12 @@ class McpReply {
  * readCallResult({content: [{type: "text", text: "a"}]});  // "a"
  *
  * @param {*} result The result of tools/call.
+ * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
  * @throws {McpError} If the result has isError set, with the text as the message.
  */
-function readCallResult(result) {
-  const text = getResultText(result);
+function readCallResult(result, isAnyStructuredAllowed) {
+  const text = getResultText(result, isAnyStructuredAllowed);
   if (isObject(result) && result.isError === true) {
     throw new McpError(text, null, null);
   } else {
@@ -489,8 +499,10 @@ class McpHttpExchange {
    * @param {McpClientBuilder} builder Builder with an endpoint set, read through its getters.
    * @param {Array<string>} reservedHeaders Lowercase names of builder headers which are dropped
    *     because the client sets them itself.
+   * @param {Array<string>=} reservedHeaderPrefixes Lowercase prefixes of builder header names
+   *     which are dropped too, none by default.
    */
-  constructor(builder, reservedHeaders) {
+  constructor(builder, reservedHeaders, reservedHeaderPrefixes) {
     const self = this;
     /** @private {string} URL of the MCP endpoint. */
     self._endpoint = builder.getEndpoint();
@@ -504,6 +516,8 @@ class McpHttpExchange {
     self._timer = builder.getTimer();
     /** @private {Array<string>} Lowercase header names dropped from the builder headers. */
     self._reservedHeaders = Object.freeze([...reservedHeaders]);
+    /** @private {Array<string>} Lowercase header name prefixes dropped from the builder headers. */
+    self._reservedHeaderPrefixes = Object.freeze([...(reservedHeaderPrefixes || [])]);
     /** @private {number} Last request id used, never reset. */
     self._lastId = 0;
   }
@@ -683,7 +697,7 @@ class McpHttpExchange {
     const self = this;
     const headers = {};
     Object.entries(self._headers)
-      .filter(([key]) => !self._reservedHeaders.includes(key.toLowerCase()))
+      .filter(([key]) => !self._isReservedHeader(key.toLowerCase()))
       .forEach(([key, value]) => {
         headers[key] = value;
       });
@@ -694,6 +708,19 @@ class McpHttpExchange {
       headers[key] = value;
     });
     return headers;
+  }
+
+  /**
+   * Determine if a builder header is one the client sets itself.
+   *
+   * @private
+   * @param {string} lowerName The lowercase header name.
+   * @return {boolean} True if the name is reserved or starts with a reserved prefix.
+   */
+  _isReservedHeader(lowerName) {
+    const self = this;
+    const hasPrefix = self._reservedHeaderPrefixes.some((x) => lowerName.startsWith(x));
+    return hasPrefix || self._reservedHeaders.includes(lowerName);
   }
 
   /**
