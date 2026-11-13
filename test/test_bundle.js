@@ -1,0 +1,131 @@
+/**
+ * Smoke tests for the built single-file bundles, run against the module and the classic script.
+ *
+ * The helpers and the list of expected exports come from the source modules.
+ *
+ * @license BSD, see LICENSE.md.
+ */
+
+import * as source from "gai";
+import {
+  makeBody,
+  makeInitializeReply,
+  makeMcpMock,
+  makeMock,
+  makeToolCallBody,
+  makeToolResult,
+} from "test_helpers";
+
+/** Name of the global defined by the classic script. */
+const GLOBAL_NAME = "Gai";
+
+/**
+ * Register the bundle tests with QUnit for one build.
+ *
+ * @param {string} label Kind of build, used to name the QUnit module.
+ * @param {Object} api Namespace of the build, the module namespace or the global.
+ */
+function buildBundleTests(label, api) {
+  QUnit.module("Bundle (" + label + ")", function () {
+    QUnit.test("exports match the source entry point", function (assert) {
+      const expected = Object.keys(source).sort();
+      const actual = Object.keys(api).filter((x) => x !== "default").sort();
+      assert.deepEqual(actual, expected);
+      expected.forEach((name) => {
+        assert.strictEqual(typeof api[name], typeof source[name], name);
+      });
+    });
+
+    QUnit.test("only the global is added to the page", function (assert) {
+      assert.strictEqual(typeof window[GLOBAL_NAME], "object");
+      assert.strictEqual(typeof window.ModelBuilder, "undefined");
+    });
+
+    QUnit.test("model sends a message with a mocked transport", async function (assert) {
+      const mock = makeMock(makeBody("5 + 5 = 10"));
+
+      const modelBuilder = new api.ModelBuilder();
+      modelBuilder.setEndpoint("https://openrouter.ai/api/v1");
+      modelBuilder.setApiKey("sk-or-test");
+      modelBuilder.setTransportStrategy(mock);
+      const model = modelBuilder.build();
+
+      const responsePromise = model.sendMessage("What is 5 + 5?");
+      assert.strictEqual(await responsePromise.getCompleteResponse(), "5 + 5 = 10");
+      assert.ok(Number.isInteger(responsePromise.getChatId()));
+      assert.strictEqual(mock.calls.length, 1);
+      assert.strictEqual(mock.calls[0].url, "https://openrouter.ai/api/v1/chat/completions");
+      assert.strictEqual(mock.calls[0].headers["Authorization"], "Bearer sk-or-test");
+    });
+
+    QUnit.test("agent runs a tool with a mocked transport", async function (assert) {
+      const mock = makeMock([
+        async () => makeToolCallBody([{id: "call_1", name: "add", arguments: {a: 5, b: 5}}]),
+        async () => makeBody("5 + 5 = 10"),
+      ]);
+
+      const modelBuilder = new api.ModelBuilder();
+      modelBuilder.setTransportStrategy(mock);
+
+      const paramsBuilder = new api.ToolObjectParamsBuilder();
+      paramsBuilder.addProperty(true, "a", "number", "First number.");
+      paramsBuilder.addProperty(true, "b", "number", "Second number.");
+
+      const toolBuilder = new api.ToolBuilder();
+      toolBuilder.setName("add");
+      toolBuilder.setDescription("Add two numbers.");
+      toolBuilder.setParams(paramsBuilder.build());
+      toolBuilder.setExecute(async (args) => String(args.a + args.b));
+
+      const agentBuilder = new api.AgentBuilder();
+      agentBuilder.setModel(modelBuilder.build());
+      agentBuilder.addTool(toolBuilder.build());
+      const agent = agentBuilder.build();
+
+      const turn = agent.send("What is 5 + 5?");
+      const log = await turn.getCompleteLog();
+
+      assert.strictEqual(mock.calls.length, 2);
+      assert.ok(log.some((x) => x.getType() === api.TurnResponseType.TOOL_CALL));
+      const last = log[log.length - 1];
+      assert.strictEqual(last.getType(), api.TurnResponseType.CHAT);
+      assert.strictEqual(last.getPayload(), "5 + 5 = 10");
+      assert.ok(mock.calls[1].message.includes("10"));
+    });
+
+    QUnit.test("mcp client lists and calls a tool with a mock", async function (assert) {
+      const mock = makeMcpMock({
+        "initialize": makeInitializeReply("session-1"),
+        "tools/list": () => ({
+          tools: [{
+            name: "query",
+            description: "Run a SQL query.",
+            inputSchema: {
+              type: "object",
+              properties: {sql_query: {type: "string"}},
+              required: ["sql_query"],
+            },
+          }],
+        }),
+        "tools/call": () => makeToolResult("1 row"),
+      });
+
+      const clientBuilder = new api.McpClientBuilder();
+      clientBuilder.setEndpoint("https://example.com/mcp");
+      clientBuilder.setTransportStrategy(mock);
+      const client = clientBuilder.build();
+
+      await client.connect();
+      assert.strictEqual(client.isConnected(), true);
+
+      const definitions = await client.listTools();
+      assert.deepEqual(definitions.map((x) => x.getName()), ["query"]);
+
+      const tools = await client.buildTools();
+      assert.strictEqual(tools.length, 1);
+      assert.strictEqual(await client.callTool("query", {sql_query: "SELECT 1"}), "1 row");
+    });
+  });
+}
+
+export {buildBundleTests};
