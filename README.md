@@ -14,6 +14,11 @@ Gai is vanilla JS for easy re-use in projects regardless of npm integration. See
 
 <br>
 
+## Use without a build tool
+Besides importing the ES modules in `js/` directly, a build produces minified single-file versions in `dist/` (see [DEVELOPING.md](DEVELOPING.md)): `gai.min.js` for ES modules and `gai.iife.min.js`, a classic script which defines the global `Gai`.
+
+<br>
+
 ## Development
 See [DEVELOPING.md](DEVELOPING.md) for setup and [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 

@@ -20,6 +20,28 @@ jobs:
         run: pnpm exec eslint ./js/*.js
       - name: Lint test code
         run: pnpm exec eslint ./test/*.js
+  bundle:
+    runs-on: ubuntu-latest
+    name: Bundle
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Setup pnpm
+        run: npm install -g pnpm@10.20.0
+      - name: Install node deps
+        run: pnpm install
+      - name: Install test deps
+        run: bash ./support/install_deps.sh
+      - name: Build bundle
+        run: pnpm run build
+      - name: Test bundle
+        run: pnpm exec grunt test-bundle
+      - name: Upload bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: gai-bundle
+          path: dist/
+          if-no-files-found: error
   unitTestsBrowser:
     runs-on: ubuntu-latest
     name: Web Tests

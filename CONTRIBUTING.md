@@ -34,6 +34,10 @@ When you submit a pull request, several automated tests and checks will run. Don
 bash ./support/install_deps.sh  # first time only
 pnpm exec grunt
 
+# Build the single-file bundle and test it (when changing js/)
+pnpm run build
+pnpm exec grunt test-bundle
+
 # Lint production code
 pnpm exec eslint ./js/*.js
 
