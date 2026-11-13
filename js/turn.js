@@ -5,7 +5,7 @@
  */
 
 import {CANCELLED_REASON} from "./tool.js";
-import {deepFreezeJsonCopy} from "./validation.js";
+import {deepFreezeJsonCopy, deepJsonCopy} from "./validation.js";
 
 /**
  * Kinds of response a turn can contain.
@@ -454,7 +454,7 @@ class Turn {
     if (conversation === null) {
       return null;
     } else {
-      return JSON.parse(JSON.stringify(conversation));
+      return deepJsonCopy(conversation, "Conversation");
     }
   }
 
