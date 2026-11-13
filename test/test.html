@@ -31,6 +31,7 @@
         "test_validation": "./test_validation.js",
         "mcp": "../js/mcp.js",
         "test_mcp": "./test_mcp.js",
+        "test_mcp_stateless": "./test_mcp_stateless.js",
         "validation": "../js/validation.js"
       }
     }
@@ -54,6 +55,7 @@
     import {buildToolParamsTests} from "test_tool_params";
     import {buildValidationTests} from "test_validation";
     import {buildMcpTests} from "test_mcp";
+    import {buildMcpStatelessTests} from "test_mcp_stateless";
 
     buildScaffoldTests();
     buildModelTests();
@@ -72,5 +74,6 @@
     buildToolParamsTests();
     buildValidationTests();
     buildMcpTests();
+    buildMcpStatelessTests();
   </script>
 </body>

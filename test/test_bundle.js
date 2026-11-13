@@ -126,7 +126,7 @@ function buildBundleTests(label, api) {
       const client = clientBuilder.build();
 
       await client.connect();
-      assert.strictEqual(client.isConnected(), true);
+      assert.strictEqual(client.getIsConnected(), true);
 
       const definitions = await client.listTools();
       assert.deepEqual(definitions.map((x) => x.getName()), ["query"]);
@@ -136,6 +136,28 @@ function buildBundleTests(label, api) {
       assert.strictEqual(tools.length, 1);
       assert.ok(tools[0] instanceof api.Tool);
       assert.strictEqual(await client.callTool("query", {sql_query: "SELECT 1"}), "1 row");
+    });
+
+    QUnit.test("stateless mcp client lists and calls a tool with a mock", async function (assert) {
+      const mock = makeMcpMock({
+        "tools/list": () => ({
+          tools: [{name: "query", inputSchema: {type: "object", properties: {}}}],
+        }),
+        "tools/call": () => makeToolResult("1 row"),
+      });
+
+      const clientBuilder = new api.McpClientBuilder();
+      clientBuilder.setEndpoint("https://example.com/mcp");
+      clientBuilder.setProtocolVersion("2026-07-28");
+      clientBuilder.setTransportStrategy(mock);
+      const client = clientBuilder.build();
+
+      await client.connect();
+      assert.strictEqual(client.getProtocolVersion(), "2026-07-28");
+      assert.deepEqual((await client.listTools()).map((x) => x.getName()), ["query"]);
+      assert.strictEqual(await client.callTool("query", {}), "1 row");
+      assert.deepEqual(mock.calls.map((x) => x.key), ["tools/list", "tools/call"]);
+      assert.strictEqual(mock.calls[1].headers["Mcp-Method"], "tools/call");
     });
   });
 }

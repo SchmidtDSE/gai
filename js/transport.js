@@ -165,13 +165,16 @@ class FetchTransportStrategy {
    *
    * @private
    * @param {number} status The HTTP status code of the response.
-   * @param {string} text The response body, of which a preview is included in the message.
-   * @throws {Error} Always, with a status property set to the HTTP status code.
+   * @param {string} text The response body, of which a preview is included in the message and
+   *     which is kept whole on the error.
+   * @throws {Error} Always, with a status property set to the HTTP status code and a body
+   *     property holding the whole response text.
    */
   _raiseLlmApiError(status, text) {
     const preview = text.substring(0, ERROR_PREVIEW_LENGTH);
     const error = new Error(`LLM API error (${status}): ${preview}`);
     error.status = status;
+    error.body = text;
     throw error;
   }
 }

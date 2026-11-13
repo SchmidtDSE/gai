@@ -209,6 +209,7 @@ function buildModelTests() {
         const error = await getRejection(strategy.send("https://example.com", "{}", "POST"));
         assert.strictEqual(error.status, 401);
         assert.strictEqual(error.message, "LLM API error (401): nope");
+        assert.strictEqual(error.body, "nope");
       } finally {
         globalThis.fetch = original;
       }
@@ -248,6 +249,28 @@ function buildModelTests() {
         );
         assert.strictEqual(error.status, 404);
         assert.strictEqual(error.message, "LLM API error (404): gone");
+        assert.strictEqual(error.body, "gone");
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+
+    QUnit.test("fetch strategy error keeps the whole body beyond the preview", async function (
+      assert,
+    ) {
+      const original = globalThis.fetch;
+      const longBody = JSON.stringify({error: {code: -32022, message: "x".repeat(500)}});
+      globalThis.fetch = async () => new Response(longBody, {status: 400});
+      try {
+        const strategy = new FetchTransportStrategy();
+        const error = await getRejection(
+          strategy.sendWithResponse("https://example.com", "{}", "POST"),
+        );
+        assert.strictEqual(error.status, 400);
+        assert.strictEqual(error.message, "LLM API error (400): " + longBody.substring(0, 200));
+        assert.strictEqual(error.body, longBody);
+        const sendError = await getRejection(strategy.send("https://example.com", "{}", "POST"));
+        assert.strictEqual(sendError.body, longBody);
       } finally {
         globalThis.fetch = original;
       }

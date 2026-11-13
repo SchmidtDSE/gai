@@ -29,11 +29,15 @@ function makeBody(content, extra) {
  * Create an error like the one FetchTransportStrategy throws for HTTP failures.
  *
  * @param {number} status HTTP status.
- * @return {Error} Error with status.
+ * @param {string=} body The response body, set as the body property if given.
+ * @return {Error} Error with status, and body if given.
  */
-function makeHttpError(status) {
+function makeHttpError(status, body) {
   const error = new Error("LLM API error (" + status + ")");
   error.status = status;
+  if (body !== undefined) {
+    error.body = body;
+  }
   return error;
 }
 
