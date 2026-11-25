@@ -49,7 +49,7 @@ To add tests, create `test/test_x.js` exporting `buildXTests()`, add it to the i
 The source stays plain ES modules which can be imported directly. For a single minified file, esbuild (a pinned dev-only dependency, never needed by users) builds two bundles from `js/gai.js` into `dist/`, which is git-ignored:
 
  - `dist/gai.min.js`: ES module for `<script type="module">` and `import`.
- - `dist/gai.iife.min.js`: classic script for `<script src>`, including pages opened from `file://`, which defines the global `Gai` (like `Gai.ModelBuilder`).
+ - `dist/gai.iife.min.js`: classic script for `<script src>`, including pages opened from `file://`, which defines the global `gai` (like `gai.ModelBuilder`).
 
 Each has a source map. The build fails if an input is outside `js/`, Node-only code leaked in, or a file is over its size budget.
 

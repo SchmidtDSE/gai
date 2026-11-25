@@ -13,7 +13,7 @@ const zlib = require("zlib");
 const esbuild = require("esbuild");
 
 /** Name of the global the classic script defines. */
-const GLOBAL_NAME = "Gai";
+const GLOBAL_NAME = "gai";
 
 /** Entry point of the library. */
 const ENTRY_POINT = "js/gai.js";
