@@ -20,7 +20,7 @@ import {
 } from "test_helpers";
 
 /** Name of the global defined by the classic script. */
-const GLOBAL_NAME = "Gai";
+const GLOBAL_NAME = "gai";
 
 /**
  * Register the bundle tests with QUnit for one build.

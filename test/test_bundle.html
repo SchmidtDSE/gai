@@ -11,7 +11,7 @@
     QUnit.config.autostart = false;
   </script>
 
-  <!-- Classic script build, which defines the global Gai. -->
+  <!-- Classic script build, which defines the global gai. -->
   <script src="../dist/gai.iife.min.js"></script>
 
   <script type="importmap">
@@ -40,7 +40,7 @@
 
     if (esm !== null) {
       buildBundleTests("module", esm);
-      buildBundleTests("script", window.Gai);
+      buildBundleTests("script", window.gai);
     }
 
     QUnit.start();
