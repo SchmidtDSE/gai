@@ -38,7 +38,7 @@ import {
 /** Endpoint used if none is given. */
 const DEFAULT_ENDPOINT = "https://openrouter.ai/api/v1";
 /** Model name used if none is given. */
-const DEFAULT_MODEL_NAME = "deepseek/deepseek-v4.1-flash-1017";
+const DEFAULT_MODEL_NAME = "thinkingmachines/inkling-2-small";
 /** Path appended to the endpoint to reach chat completions. */
 const COMPLETIONS_SUFFIX = "/chat/completions";
 /** Default response timeout in seconds. */
@@ -577,7 +577,7 @@ class Model {
  */
 class ModelBuilder {
   /**
-   * Create a builder with OpenRouter and DeepSeek defaults.
+   * Create a builder with OpenRouter and Inkling defaults.
    */
   constructor() {
     const self = this;

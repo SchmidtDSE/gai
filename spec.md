@@ -26,14 +26,14 @@ import {ModelBuilder} from "./gai.js";
 const modelBuilder = new ModelBuilder();
 modelBuilder.setEndpoint("https://openrouter.ai/api/v1");
 modelBuilder.setApiKey("sk-or-...");
-modelBuilder.setModelName("deepseek/deepseek-v4.1-flash-1017");
+modelBuilder.setModelName("thinkingmachines/inkling-2-small");
 
 const model = modelBuilder.build();
 
 const responsePromise = model.sendMessage("What is 5 + 5?");
 ```
 
-If not specified, OpenRouter is used with DeepSeek v4.1 Flash 1017. Additionally, the following are options:
+If not specified, OpenRouter is used with Inkling-2-Small. Additionally, the following are options:
 
 - `setTemperature(temperature)` (default 0)
 - `setTopP(p)` (default 1)
