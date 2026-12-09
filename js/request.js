@@ -19,12 +19,14 @@ import {
  *
  * Browsers cannot read package.json at runtime so this is written out by hand. A test in
  * test/test_request.js compares it to package.json, so bump both together.
+  *
   * @private
  */
 const GAI_VERSION = "1.0.0";
 
 /**
  * Matches a think block in response content.
+ *
  * @private
  */
 const THINK_PATTERN = /<think>([\s\S]*?)<\/think>/g;
@@ -41,6 +43,7 @@ const THINK_PATTERN = /<think>([\s\S]*?)<\/think>/g;
  * @param {string} url Full request URL.
  * @param {Array<string>} suffixes Host suffixes like nrp-nautilus.io.
  * @return {boolean} True if the host equals a suffix or is a subdomain of it.
+  *
   * @private
  */
 function isClientHeaderHost(url, suffixes) {
@@ -80,6 +83,7 @@ function isClientHeaderHost(url, suffixes) {
  * @param {Object} message Chat message in OpenAI format.
  * @param {boolean} isCached True if this message should carry the cache marker.
  * @return {Object} The message to send, either the original or a copy with a cache marker.
+  *
   * @private
  */
 function buildRequestMessage(message, isCached) {
@@ -104,6 +108,7 @@ function buildRequestMessage(message, isCached) {
  * @param {Array<Object>} tools OpenAI tool definitions, omitted from the body if empty.
  * @param {string|null} toolChoice Tool choice, omitted from the body if null.
  * @return {string} JSON string to send.
+  *
   * @private
  */
 function buildRequestBody(model, messages, tools, toolChoice) {
@@ -147,6 +152,7 @@ function buildRequestBody(model, messages, tools, toolChoice) {
  * @param {Model} model Model whose values are read through its getters.
  * @param {string} url Full request URL.
  * @return {Object<string, string>} Headers.
+  *
   * @private
  */
 function buildRequestHeaders(model, url) {
@@ -168,6 +174,7 @@ function buildRequestHeaders(model, url) {
  * parsed.getContent();
  * parsed.getReasoning();
  * parsed.getToolCalls();
+  *
   * @private
  */
 class ParsedResponse {
@@ -182,18 +189,21 @@ class ParsedResponse {
     const self = this;
     /**
      * Response text without think blocks.
+     *
      * @private
      * @type {string}
      */
     self._content = content;
     /**
      * Reasoning text or null if there was none.
+     *
      * @private
      * @type {string|null}
      */
     self._reasoning = reasoning;
     /**
      * Tool calls requested by the model.
+     *
      * @private
      * @type {Array<ToolCall>}
      */
@@ -238,6 +248,7 @@ class ParsedResponse {
  * @param {string} content Raw message content.
  * @return {{content: string, thoughts: Array<string>}} Content without think blocks and the
  *     trimmed text of each block.
+  *
   * @private
  */
 function extractThinkBlocks(content) {
@@ -254,6 +265,7 @@ function extractThinkBlocks(content) {
  *
  * @param {Object} message The first choice's message.
  * @return {string|null} First non-empty reasoning field or null.
+  *
   * @private
  */
 function getStructuredReasoning(message) {
@@ -283,6 +295,7 @@ function getStructuredReasoning(message) {
  *
  * @param {Object|undefined} message The first choice's message.
  * @return {Array<ToolCall>} Tool calls, empty if there are none.
+  *
   * @private
  */
 function parseToolCalls(message) {
@@ -308,6 +321,7 @@ function parseToolCalls(message) {
  *
  * @param {string} body Raw JSON response body.
  * @return {ParsedResponse} Content, reasoning and tool calls.
+  *
   * @private
  */
 function parseResponse(body) {
@@ -357,6 +371,7 @@ function parseResponse(body) {
  *
  * @param {Error} error The failure.
  * @return {boolean} True if transient.
+  *
   * @private
  */
 function isTransientError(error) {
@@ -375,6 +390,7 @@ function isTransientError(error) {
  *
  * @param {number} seconds The timeout that elapsed.
  * @return {Error} Error with timedOut set.
+  *
   * @private
  */
 function makeTimeoutError(seconds) {
@@ -394,6 +410,7 @@ function makeTimeoutError(seconds) {
  *
  * @param {Function} callback The callback.
  * @param {...*} args Arguments for the callback.
+  *
   * @private
  */
 function fireCallback(callback, ...args) {

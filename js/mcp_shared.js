@@ -23,6 +23,7 @@ import {
 
 /**
  * Text returned for a tool result which holds nothing to show.
+ *
  * @private
  */
 const EMPTY_RESULT_TEXT = "The tool returned no content.";
@@ -38,6 +39,7 @@ const EMPTY_RESULT_TEXT = "The tool returned no content.";
  * @param {string} method The method name like tools/call.
  * @param {Object=} params Parameters, left out if undefined.
  * @return {string} JSON text of the request.
+  *
   * @private
  */
 function makeJsonRpcRequest(id, method, params) {
@@ -53,6 +55,7 @@ function makeJsonRpcRequest(id, method, params) {
  * @param {string} method The method name like notifications/initialized.
  * @param {Object=} params Parameters, left out if undefined.
  * @return {string} JSON text of the notification.
+  *
   * @private
  */
 function makeJsonRpcNotification(method, params) {
@@ -68,6 +71,7 @@ function makeJsonRpcNotification(method, params) {
  * @example
  * const reader = new ServerSentEventDataReader("data: {\"a\": 1}\n\n: comment\n\ndata:\n\n");
  * reader.getEventData();  // ["{\"a\": 1}"]
+  *
   * @private
  */
 class ServerSentEventDataReader {
@@ -83,12 +87,14 @@ class ServerSentEventDataReader {
     const self = this;
     /**
      * The data of each event read which has some, in order.
+     *
      * @private
      * @type {Array<string>}
      */
     self._events = [];
     /**
      * The data lines of the event being read.
+     *
      * @private
      * @type {Array<string>}
      */
@@ -157,6 +163,7 @@ class ServerSentEventDataReader {
  * @example
  * const message = new JsonRpcResponseParser(response, 1).getMessage();
  * message.result;
+  *
   * @private
  */
 class JsonRpcResponseParser {
@@ -174,12 +181,14 @@ class JsonRpcResponseParser {
     const self = this;
     /**
      * Response.
+     *
      * @private
      * @type {{getHeader: function(string): ?string, getBody: function(): string}}
      */
     self._response = response;
     /**
      * The id of the request which was sent.
+     *
      * @private
      * @type {number}
      */
@@ -314,6 +323,7 @@ class JsonRpcResponseParser {
  * @param {*} result The result of tools/call.
  * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
+  *
   * @private
  */
 function getResultText(result, isAnyStructuredAllowed) {
@@ -339,18 +349,21 @@ function getResultText(result, isAnyStructuredAllowed) {
 
 /**
  * Default seconds a request may take.
+ *
  * @private
  */
 const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
 
 /**
  * Most pages of tools which listTools follows before giving up.
+ *
  * @private
  */
 const MAX_TOOL_PAGES = 100;
 
 /**
  * Input schema of a tool which has none or whose schema is not an object schema.
+ *
  * @private
  */
 const EMPTY_SCHEMA = deepFreezeJsonCopy({type: "object", properties: {}}, "Schema");
@@ -379,12 +392,14 @@ class McpError extends Error {
     self.name = "McpError";
     /**
      * The JSON-RPC error code or null.
+     *
      * @private
      * @type {number|null}
      */
     self._code = Number.isInteger(code) ? code : null;
     /**
      * Deep frozen data from the server or null.
+     *
      * @private
      * @type {*}
      */
@@ -435,18 +450,21 @@ class McpToolDefinition {
     const hasSchema = isObject(inputSchema) && inputSchema.type === "object";
     /**
      * The name of the tool.
+     *
      * @private
      * @type {string}
      */
     self._name = name;
     /**
      * The description, empty if the server gave none.
+     *
      * @private
      * @type {string}
      */
     self._description = getStringOrDefault(description, "");
     /**
      * Deep frozen JSON schema of the arguments.
+     *
      * @private
      * @type {Object}
      */
@@ -487,6 +505,7 @@ class McpToolDefinition {
 
 /**
  * Immutable pairing of the result of a request with the HTTP response which carried it.
+  *
   * @private
  */
 class McpReply {
@@ -500,12 +519,14 @@ class McpReply {
     const self = this;
     /**
      * The result member of the JSON-RPC response.
+     *
      * @private
      * @type {*}
      */
     self._result = result;
     /**
      * The HTTP response which held it.
+     *
      * @private
      * @type {TransportResponse}
      */
@@ -544,6 +565,7 @@ class McpReply {
  * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
  * @throws {McpError} If the result has isError set, with the text as the message.
+  *
   * @private
  */
 function readCallResult(result, isAnyStructuredAllowed) {
@@ -560,6 +582,7 @@ function readCallResult(result, isAnyStructuredAllowed) {
  *
  * @example
  * const definitions = await new ToolEnumerator(async (cursor) => fetchResult(cursor)).getTools();
+  *
   * @private
  */
 class ToolEnumerator {
@@ -576,24 +599,28 @@ class ToolEnumerator {
     const self = this;
     /**
      * Gets the result of one page.
+     *
      * @private
      * @type {function((string|null)): Promise<*>}
      */
     self._fetchPage = fetchPage;
     /**
      * Cursor of the next page or null for the first or after the last.
+     *
      * @private
      * @type {string|null}
      */
     self._cursor = null;
     /**
      * Pages requested so far.
+     *
      * @private
      * @type {number}
      */
     self._pages = 0;
     /**
      * The tools read so far.
+     *
      * @private
      * @type {Array<McpToolDefinition>}
      */
@@ -663,6 +690,7 @@ class ToolEnumerator {
  * @return {Tool} A built tool ready for AgentBuilder.addTool.
  * @throws {Error} If the definition is not an McpToolDefinition or its name is not 1 to 64
  *     letters, digits, underscores or hyphens.
+  *
   * @private
  */
 function buildMcpTool(client, definition) {
@@ -691,6 +719,7 @@ function buildMcpTool(client, definition) {
  *     ignored. All tools are used if not given.
  * @return {Promise<Array<Tool>>} The built tools.
  * @throws {Error} If a tool wanted has a name Gai cannot send, naming it.
+ *
  * @private
  */
 async function buildMcpTools(client, names) {
@@ -712,6 +741,7 @@ async function buildMcpTools(client, names) {
  * @example
  * const exchange = new McpHttpExchange(builder, ["accept", "content-type"]);
  * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+  *
   * @private
  */
 class McpHttpExchange {
@@ -728,48 +758,56 @@ class McpHttpExchange {
     const self = this;
     /**
      * URL of the MCP endpoint.
+     *
      * @private
      * @type {string}
      */
     self._endpoint = builder.getEndpoint();
     /**
      * Frozen headers sent with every request.
+     *
      * @private
      * @type {Object<string, string>}
      */
     self._headers = builder.getHeaders();
     /**
      * Strategy used to send requests.
+     *
      * @private
      * @type {ResponseTransportStrategy}
      */
     self._transportStrategy = builder.getTransportStrategy();
     /**
      * Seconds a request may take or null for no limit.
+     *
      * @private
      * @type {number|null}
      */
     self._requestTimeout = builder.getRequestTimeout();
     /**
      * Timer hooks used for request timeouts.
+     *
      * @private
      * @type {TimerHooks}
      */
     self._timer = builder.getTimer();
     /**
      * Lowercase header names dropped from the builder headers.
+     *
      * @private
      * @type {Array<string>}
      */
     self._reservedHeaders = Object.freeze([...reservedHeaders]);
     /**
      * Lowercase header name prefixes dropped from the builder headers.
+     *
      * @private
      * @type {Array<string>}
      */
     self._reservedHeaderPrefixes = Object.freeze([...(reservedHeaderPrefixes || [])]);
     /**
      * Last request id used, never reset.
+     *
      * @private
      * @type {number}
      */

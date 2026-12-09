@@ -6,6 +6,7 @@
 
 /**
  * Reasoning request format used by OpenRouter.
+  *
   * @private
  */
 class OpenRouterReasoningStrategy {
@@ -40,6 +41,7 @@ class OpenRouterReasoningStrategy {
  * vLLM reads the switch from `chat_template_kwargs.enable_thinking`. A top-level
  * `enable_thinking` is also sent because GLEN style proxies read that form; vLLM itself ignores
  * unknown top-level fields.
+  *
   * @private
  */
 class VllmReasoningStrategy {
@@ -74,12 +76,14 @@ class VllmReasoningStrategy {
 
 /**
  * Default reasoning strategy name.
+ *
  * @private
  */
 const DEFAULT_REASONING_TYPE = "OpenRouter";
 
 /**
  * Map from canonical name to strategy. Adding a provider is one class and one entry.
+ *
  * @private
  */
 const REASONING_STRATEGIES = Object.freeze({
@@ -96,6 +100,7 @@ const REASONING_STRATEGIES = Object.freeze({
  *
  * @param {string} name Strategy name in any case.
  * @return {Object|null} Strategy or null if the name is unknown.
+  *
   * @private
  */
 function findReasoningStrategy(name) {

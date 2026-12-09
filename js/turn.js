@@ -33,12 +33,14 @@ class TurnResponse {
     const self = this;
     /**
      * One of the TurnResponseType values.
+     *
      * @private
      * @type {string}
      */
     self._type = type;
     /**
      * Text of the response.
+     *
      * @private
      * @type {string}
      */
@@ -71,6 +73,7 @@ class TurnResponse {
  * Mutable internal state of a turn, shared between the Turn and the Agent running it.
  *
  * Not part of the public API.
+  *
   * @private
  */
 class TurnState {
@@ -81,84 +84,98 @@ class TurnState {
     const self = this;
     /**
      * Responses collected so far.
+     *
      * @private
      * @type {Array<TurnResponse>}
      */
     self._responses = [];
     /**
      * Whether the turn has resolved or rejected.
+     *
      * @private
      * @type {boolean}
      */
     self._settled = false;
     /**
      * Whether cancel took effect.
+     *
      * @private
      * @type {boolean}
      */
     self._cancelled = false;
     /**
      * Whether the turn ended at the turn max tools limit.
+     *
      * @private
      * @type {boolean}
      */
     self._checkpoint = false;
     /**
      * Frozen conversation kept if the turn is resumable.
+     *
      * @private
      * @type {Array<Object>|null}
      */
     self._conversation = null;
     /**
      * Aborted on cancel so in-flight work can be raced against it.
+     *
      * @private
      * @type {AbortController}
      */
     self._controller = new AbortController();
     /**
      * Prompt of the model call in progress.
+     *
      * @private
      * @type {Prompt|null}
      */
     self._activePrompt = null;
     /**
      * Requests waiting for a decision.
+     *
      * @private
      * @type {Array<ToolRequest>}
      */
     self._pending = [];
     /**
      * Model failure which rejected the turn.
+     *
      * @private
      * @type {Error|null}
      */
     self._error = null;
     /**
      * Model retries over all rounds.
+     *
      * @private
      * @type {number}
      */
     self._retryCount = 0;
     /**
      * Tool calls answered so far.
+     *
      * @private
      * @type {number}
      */
     self._toolCallCount = 0;
     /**
      * Resolves the complete log.
+     *
      * @private
      * @type {function(Array<TurnResponse>): void}
      */
     self._resolve = null;
     /**
      * Rejects the complete log.
+     *
      * @private
      * @type {function(Error): void}
      */
     self._reject = null;
     /**
      * Settles with the turn.
+     *
      * @private
      * @type {Promise<Array<TurnResponse>>}
      */
@@ -408,18 +425,21 @@ class Turn {
     const self = this;
     /**
      * Integer identifying this turn.
+     *
      * @private
      * @type {number}
      */
     self._chatId = chatId;
     /**
      * Message sent by the user.
+     *
      * @private
      * @type {string}
      */
     self._userMessage = userMessage;
     /**
      * Shared internal state.
+     *
      * @private
      * @type {TurnState}
      */

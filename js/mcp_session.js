@@ -22,6 +22,7 @@ import {
 
 /**
  * The protocol revision this client asks for.
+ *
  * @private
  */
 const PROTOCOL_VERSION = "2025-11-25";
@@ -29,12 +30,14 @@ const PROTOCOL_VERSION = "2025-11-25";
 /**
  * Protocol revisions this client accepts from a server in its initialize answer. This is not the
  * list of revisions a client can be built for (see CLIENT_PROTOCOL_VERSIONS in mcp.js).
+  *
   * @private
  */
 const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, "2025-06-18", "2025-03-26"]);
 
 /**
  * Header names (lowercase) which the client always sets itself.
+ *
  * @private
  */
 const RESERVED_HEADERS = Object.freeze([
@@ -46,6 +49,7 @@ const RESERVED_HEADERS = Object.freeze([
 
 /**
  * Mutable state of the connection of one client: session and protocol version.
+  *
   * @private
  */
 class McpSession {
@@ -56,24 +60,28 @@ class McpSession {
     const self = this;
     /**
      * The Mcp-Session-Id of the server or null.
+     *
      * @private
      * @type {string|null}
      */
     self._sessionId = null;
     /**
      * The negotiated protocol version or null.
+     *
      * @private
      * @type {string|null}
      */
     self._protocolVersion = null;
     /**
      * True once the handshake is complete.
+     *
      * @private
      * @type {boolean}
      */
     self._connected = false;
     /**
      * The handshake in progress or null.
+     *
      * @private
      * @type {Promise<void>|null}
      */
@@ -185,6 +193,7 @@ class McpSession {
  * const client = builder.build();
  * await client.connect();
  * const text = await client.callTool("query", {sql_query: "SELECT 1"});
+  *
   * @private
  */
 class McpSessionClient {
@@ -197,12 +206,14 @@ class McpSessionClient {
     const self = this;
     /**
      * Sends the messages.
+     *
      * @private
      * @type {McpHttpExchange}
      */
     self._exchange = new McpHttpExchange(builder, RESERVED_HEADERS);
     /**
      * State of the connection.
+     *
      * @private
      * @type {McpSession}
      */

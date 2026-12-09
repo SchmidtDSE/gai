@@ -51,6 +51,7 @@ class ToolAbortSignal {
     const self = this;
     /**
      * The wrapped signal.
+     *
      * @private
      * @type {AbortSignal}
      */
@@ -170,18 +171,21 @@ class ToolCall {
     const self = this;
     /**
      * Identifier the tool result must echo.
+     *
      * @private
      * @type {string}
      */
     self._id = id;
     /**
      * Name of the requested tool.
+     *
      * @private
      * @type {string}
      */
     self._name = name;
     /**
      * Raw JSON text of the arguments.
+     *
      * @private
      * @type {string}
      */
@@ -230,6 +234,7 @@ class ToolCall {
  * @param {AbortSignal|ToolAbortSignal=} signal Any signal-like object, see requireAbortSignal, or
  *     undefined for no signal.
  * @return {ToolAbortSignal|NoOpAbortSignal|Object} A view which can be asked if it aborted.
+  *
   * @private
  */
 function toAbortSignalView(signal) {
@@ -243,6 +248,7 @@ function toAbortSignalView(signal) {
 
 /**
  * Parameter schema of a tool which takes no arguments.
+  *
   * @private
  */
 const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({})});
@@ -252,6 +258,7 @@ const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({}
  *
  * @param {Error} error The failure.
  * @return {string} JSON text sent to the model.
+  *
   * @private
  */
 const defaultOnError = (error) => JSON.stringify({success: false, error: error.message});
@@ -275,12 +282,14 @@ class ToolResult {
     const self = this;
     /**
      * Text returned to the model.
+     *
      * @private
      * @type {string}
      */
     self._text = text;
     /**
      * True if the tool raised an error.
+     *
      * @private
      * @type {boolean}
      */
@@ -322,42 +331,49 @@ class Tool {
     const self = this;
     /**
      * Name the model uses to call the tool.
+     *
      * @private
      * @type {string}
      */
     self._name = builder.getName();
     /**
      * Description shown to the model.
+     *
      * @private
      * @type {string}
      */
     self._description = builder.getDescription();
     /**
      * Frozen JSON schema of the arguments.
+     *
      * @private
      * @type {Object}
      */
     self._params = builder.getParams();
     /**
      * Function which does the work.
+     *
      * @private
      * @type {function(Object, AbortSignal): *}
      */
     self._execute = builder.getExecute();
     /**
      * Function turning a failure into text.
+     *
      * @private
      * @type {function(Error): string}
      */
     self._onError = builder.getOnError();
     /**
      * Seconds execute may take or null for no limit.
+     *
      * @private
      * @type {number|null}
      */
     self._executeTimeout = builder.getExecuteTimeout();
     /**
      * Timer hooks used for the execute timeout.
+     *
      * @private
      * @type {TimerHooks}
      */
@@ -644,42 +660,49 @@ class ToolBuilder {
     const self = this;
     /**
      * Tool name or null if unset.
+     *
      * @private
      * @type {string|null}
      */
     self._name = null;
     /**
      * Description or null if unset.
+     *
      * @private
      * @type {string|null}
      */
     self._description = null;
     /**
      * Frozen JSON schema of the arguments.
+     *
      * @private
      * @type {Object}
      */
     self._params = EMPTY_PARAMS;
     /**
      * Function which does the work or null.
+     *
      * @private
      * @type {function(Object, AbortSignal): *|null}
      */
     self._execute = null;
     /**
      * Function turning a failure into text.
+     *
      * @private
      * @type {function(Error): string}
      */
     self._onError = defaultOnError;
     /**
      * Seconds execute may take or null for no limit.
+     *
      * @private
      * @type {number|null}
      */
     self._executeTimeout = null;
     /**
      * Timer hooks used for the execute timeout.
+     *
      * @private
      * @type {TimerHooks}
      */
@@ -874,12 +897,14 @@ class ToolBuilder {
 
 /**
  * Scalar property types.
+ *
  * @private
  */
 const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"]);
 
 /**
  * Every property type ToolPropertyBuilder accepts.
+ *
  * @private
  */
 const ALL_PROPERTY_TYPES = Object.freeze([...PROPERTY_TYPES, "array", "object"]);
@@ -905,54 +930,63 @@ class ToolPropertyBuilder {
     const self = this;
     /**
      * Property name or null if unset.
+     *
      * @private
      * @type {string|null}
      */
     self._name = null;
     /**
      * JSON schema type or null if unset.
+     *
      * @private
      * @type {string|null}
      */
     self._type = null;
     /**
      * Description or null if unset.
+     *
      * @private
      * @type {string|null}
      */
     self._description = null;
     /**
      * True if the model must provide it.
+     *
      * @private
      * @type {boolean}
      */
     self._required = false;
     /**
      * Allowed values or null if any.
+     *
      * @private
      * @type {Array<string|number|boolean>|null}
      */
     self._enumValues = null;
     /**
      * Default value or null if none.
+     *
      * @private
      * @type {string|number|boolean|null}
      */
     self._defaultValue = null;
     /**
      * Scalar type of array items or null if unset.
+     *
      * @private
      * @type {string|null}
      */
     self._itemsType = null;
     /**
      * Frozen object schema of array items or null if unset.
+     *
      * @private
      * @type {Object|null}
      */
     self._itemsParams = null;
     /**
      * Frozen object schema of an object property or null if unset.
+     *
      * @private
      * @type {Object|null}
      */
@@ -1272,54 +1306,63 @@ class ToolProperty {
     const self = this;
     /**
      * Property name.
+     *
      * @private
      * @type {string}
      */
     self._name = builder.getName();
     /**
      * JSON schema type.
+     *
      * @private
      * @type {string}
      */
     self._type = builder.getType();
     /**
      * Description for the model.
+     *
      * @private
      * @type {string}
      */
     self._description = builder.getDescription();
     /**
      * True if the model must provide it.
+     *
      * @private
      * @type {boolean}
      */
     self._required = builder.getRequired();
     /**
      * Frozen allowed values or null.
+     *
      * @private
      * @type {Array<string|number|boolean>|null}
      */
     self._enumValues = builder.getEnumValues();
     /**
      * Default value or null.
+     *
      * @private
      * @type {string|number|boolean|null}
      */
     self._defaultValue = builder.getDefaultValue();
     /**
      * Scalar type of array items or null.
+     *
      * @private
      * @type {string|null}
      */
     self._itemsType = builder.getItemsType();
     /**
      * Frozen object schema of array items or null.
+     *
      * @private
      * @type {Object|null}
      */
     self._itemsParams = builder.getItemsParams();
     /**
      * Frozen object schema of an object property or null.
+     *
      * @private
      * @type {Object|null}
      */
@@ -1434,6 +1477,7 @@ class ToolObjectParamsBuilder {
     const self = this;
     /**
      * Properties in the order added.
+     *
      * @private
      * @type {Array<ToolProperty>}
      */
@@ -1547,6 +1591,7 @@ class ToolObjectParamsBuilder {
 
 /**
  * Reason recorded on a request which was denied because its turn was cancelled.
+ *
  * @private
  */
 const CANCELLED_REASON = "The turn was cancelled.";
@@ -1556,6 +1601,7 @@ const CANCELLED_REASON = "The turn was cancelled.";
  *
  * @readonly
  * @enum {string}
+  *
   * @private
  */
 const ToolRequestStatus = Object.freeze({
@@ -1566,6 +1612,7 @@ const ToolRequestStatus = Object.freeze({
 
 /**
  * Immutable decision made about a tool request.
+  *
   * @private
  */
 class ToolDecision {
@@ -1579,12 +1626,14 @@ class ToolDecision {
     const self = this;
     /**
      * True if the tool may run.
+     *
      * @private
      * @type {boolean}
      */
     self._isApproved = isApproved;
     /**
      * Why it was denied or empty.
+     *
      * @private
      * @type {string}
      */
@@ -1617,6 +1666,7 @@ class ToolDecision {
  * Mutable internal state of a tool request, shared with the code waiting for a decision.
  *
  * Not part of the public API. The first decision wins and later ones are ignored.
+  *
   * @private
  */
 class ToolRequestState {
@@ -1629,24 +1679,28 @@ class ToolRequestState {
     const self = this;
     /**
      * One of the ToolRequestStatus values.
+     *
      * @private
      * @type {string}
      */
     self._status = ToolRequestStatus.PENDING;
     /**
      * Why the request was denied or empty.
+     *
      * @private
      * @type {string}
      */
     self._reason = "";
     /**
      * Resolves the decision.
+     *
      * @private
      * @type {function(ToolDecision): void}
      */
     self._resolve = null;
     /**
      * Resolves once a decision is made.
+     *
      * @private
      * @type {Promise<ToolDecision>}
      */
@@ -1743,24 +1797,28 @@ class ToolRequest {
     const self = this;
     /**
      * Identifier of the tool call.
+     *
      * @private
      * @type {string}
      */
     self._id = id;
     /**
      * Name of the tool.
+     *
      * @private
      * @type {string}
      */
     self._name = name;
     /**
      * Deep frozen parsed arguments.
+     *
      * @private
      * @type {Object}
      */
     self._arguments = deepFreezeJsonCopy(args, "Arguments");
     /**
      * Shared internal state.
+     *
      * @private
      * @type {ToolRequestState}
      */
@@ -1862,6 +1920,7 @@ class ToolRequest {
  * const pair = new ToolRequestAndCall(request, prepared);
  * pair.getRequest();  // The ToolRequest or null.
  * pair.getCall();  // The prepared call.
+  *
   * @private
  */
 class ToolRequestAndCall {
@@ -1881,12 +1940,14 @@ class ToolRequestAndCall {
     }
     /**
      * The request.
+     *
      * @private
      * @type {ToolRequest|null}
      */
     self._request = request;
     /**
      * The prepared call.
+     *
      * @private
      * @type {Object}
      */

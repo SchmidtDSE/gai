@@ -6,6 +6,7 @@
 
 /**
  * Source of chat identifiers which are unique within this page.
+  *
   * @private
  */
 class ChatIdCounter {
@@ -32,6 +33,7 @@ class ChatIdCounter {
 
 /**
  * Shared counter used for all prompts on this page.
+ *
  * @private
  */
 const chatIdCounter = new ChatIdCounter();
@@ -40,6 +42,7 @@ const chatIdCounter = new ChatIdCounter();
  * Mutable internal state of a prompt, shared between the Prompt and the Model running it.
  *
  * Not part of the public API.
+  *
   * @private
  */
 class PromptState {

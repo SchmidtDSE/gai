@@ -51,12 +51,14 @@ class TransportResponse {
     const self = this;
     /**
      * The HTTP status code.
+     *
      * @private
      * @type {number}
      */
     self._status = status;
     /**
      * Frozen headers with lowercased names.
+     *
      * @private
      * @type {Object<string, string>}
      */
@@ -65,6 +67,7 @@ class TransportResponse {
     ));
     /**
      * The response body text.
+     *
      * @private
      * @type {string}
      */
@@ -111,6 +114,7 @@ class TransportResponse {
 
 /**
  * Number of response characters included in HTTP error messages.
+ *
  * @private
  */
 const ERROR_PREVIEW_LENGTH = 200;
