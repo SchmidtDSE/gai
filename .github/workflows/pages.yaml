@@ -17,7 +17,7 @@ concurrency:
 jobs:
   docs:
     runs-on: ubuntu-latest
-    name: Build docs
+    name: Build JSDoc
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -25,19 +25,13 @@ jobs:
         run: npm install -g pnpm@10.20.0
       - name: Install node deps
         run: pnpm install
-      - name: Build docs (JSDoc and quickstart.html)
+      - name: Build JSDoc
         run: bash ./support/build_docs.sh
       - name: Upload JSDoc artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: jsdoc
           path: _site-docs/jsdoc/
-          if-no-files-found: error
-      - name: Upload quickstart artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: quickstart
-          path: _site-docs/quickstart.html
           if-no-files-found: error
   build:
     needs: docs
@@ -55,11 +49,6 @@ jobs:
         with:
           name: jsdoc
           path: _site-docs/jsdoc
-      - name: Download quickstart artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: quickstart
-          path: _site-docs
       - name: Install site assets
         run: bash ./support/install_site_deps.sh
       - name: Build bundle

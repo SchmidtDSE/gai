@@ -22,10 +22,7 @@ cp landing/favicon.ico _site/favicon.ico
 cp -r landing/vendor _site/vendor
 cp dist/gai.min.js dist/gai.min.js.map dist/gai.iife.min.js dist/gai.iife.min.js.map _site/
 
-# Docs built by support/build_docs.sh (quickstart.html and jsdoc/).
-if [ -f _site-docs/quickstart.html ]; then
-  cp _site-docs/quickstart.html _site/quickstart.html
-fi
+# JSDoc API reference (built by support/build_docs.sh).
 if [ -d _site-docs/jsdoc ]; then
   cp -r _site-docs/jsdoc _site/jsdoc
 fi

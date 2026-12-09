@@ -3,7 +3,7 @@ Globally embeddable AI harness.
 
 Gai is a temporary name and this project is an early prototype.
 
-[Landing page](https://schmidtdse.github.io/gai/) · [Quickstart](https://schmidtdse.github.io/gai/quickstart.html) · [API documentation](https://schmidtdse.github.io/gai/jsdoc/) · [Design specification](spec.md)
+[Landing page](https://schmidtdse.github.io/gai/) · [Quickstart](https://github.com/SchmidtDSE/gai/blob/main/quickstart.md) · [API documentation](https://schmidtdse.github.io/gai/jsdoc/) · [Design specification](spec.md)
 
 ## Purpose
 Based on [GLEN](https://schmidtdse.github.io/glen/), this JS microlibrary offers a generalized AI harness running fully in browser. Gai lets you add a large language model (LLM) behind an OpenAI API compatible endpoint to any webpage, letting the user's browser connect to AI directly without any other software install or involving your own servers.
