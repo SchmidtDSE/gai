@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gai — Globally embeddable AI harness</title>
+<title>Gai: Globally embeddable AI harness</title>
 <meta name="description" content="Gai is a tiny open source JS harness that adds an AI assistant to any web page through any OpenAI-compatible endpoint. It runs fully in the browser: no servers, no installs, and your users' keys never leave their machine.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><path d='M16 2 28.4 9.2v13.6L16 30 3.6 22.8V9.2Z' fill='%23344B8F'/><path d='M16 8.5 23.5 12.8v8.4L16 25.5 8.5 21.2v-8.4Z' fill='none' stroke='%23F8F2EC' stroke-width='2'/></svg>">
 <link rel="stylesheet" href="vendor/prism/prism-tomorrow.min.css">
@@ -236,7 +236,7 @@ footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;f
       <div>
         <p class="eyebrow">Open source · BSD-3-Clause · Runs in the browser</p>
         <h1>Add an <span class="hl">AI copilot</span> to any web page.</h1>
-        <p class="sub">Gai is a tiny JavaScript harness that connects your page to any OpenAI-compatible endpoint — OpenRouter, vLLM, or your own server. It runs entirely in the browser: no installs for your users, no servers of your own, and their keys never leave their machine.</p>
+        <p class="sub">Gai is a tiny JavaScript harness that connects your page to any OpenAI-compatible endpoint: OpenRouter, vLLM, or your own server. It runs entirely in the browser: no installs for your users, no servers of your own, and their keys never leave their machine.</p>
         <div class="cta">
           <a class="btn btn-main" href="#setup">Get started</a>
           <a class="btn btn-alt" href="https://github.com/SchmidtDSE/gai">View on GitHub</a>
@@ -259,21 +259,21 @@ footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;f
 <section class="sec" id="setup" aria-labelledby="setup-h">
   <div class="wrap">
     <h2 id="setup-h">Add Gai to your page</h2>
-    <p class="lede">Pick the bundle that fits your page. Both are plain static files you can host anywhere — no CDN required.</p>
+    <p class="lede">Pick the bundle that fits your page. Both are plain static files you can host anywhere!</p>
     <div class="setup-grid">
       <div>
         <div class="field">
           <label for="bundle-select">Choose your bundle</label>
           <select id="bundle-select">
-            <option value="module" selected>gai.min.js — ES module</option>
-            <option value="iife">gai.iife.min.js — classic script</option>
+            <option value="module" selected>gai.min.js · ES module</option>
+            <option value="iife">gai.iife.min.js · classic script</option>
           </select>
         </div>
         <div class="field">
           <span class="code-label">Download</span>
           <ul class="dl-list">
-            <li><a href="https://schmidtdse.github.io/gai/gai.min.js">gai.min.js</a> — ES module, for <code>&lt;script type="module"&gt;</code></li>
-            <li><a href="https://schmidtdse.github.io/gai/gai.iife.min.js">gai.iife.min.js</a> — classic script, defines the global <code>gai</code></li>
+            <li><a href="https://schmidtdse.github.io/gai/gai.min.js">gai.min.js</a> · ES module, for <code>&lt;script type="module"&gt;</code></li>
+            <li><a href="https://schmidtdse.github.io/gai/gai.iife.min.js">gai.iife.min.js</a> · classic script, defines the global <code>gai</code></li>
           </ul>
           <p class="hint">Each file ships with a source map. Prefer no build tooling at all? Import the ES modules in <code>js/</code> directly from the <a href="https://github.com/SchmidtDSE/gai">repository</a>.</p>
         </div>
@@ -292,7 +292,7 @@ footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;f
 <section class="sec sec-alt" id="demos" aria-labelledby="demos-h">
   <div class="wrap">
     <h2 id="demos-h">Try it in your browser</h2>
-    <p class="lede">The two demos below call an OpenAI-compatible endpoint directly from this page. Enter your credentials to enable them — nothing is sent anywhere except the endpoint you choose, and nothing is stored once you close the tab.</p>
+    <p class="lede">The two demos below call an OpenAI-compatible endpoint directly from this page. Enter your credentials to enable them. Your key never leaves this tab and is never sent anywhere except your endpoint.</p>
     <form class="cred-card" id="demo-form">
       <div class="cred-grid">
         <div class="field full">
@@ -303,7 +303,7 @@ footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;f
         <div class="field full">
           <label for="apikey">API key</label>
           <input type="password" id="apikey" name="apikey" placeholder="sk-or-..." autocomplete="off" spellcheck="false">
-          <p class="hint">Kept in this tab's memory only — never written to storage, never sent anywhere except your endpoint. Leave blank for endpoints that need no key.</p>
+          <p class="hint">Kept in this tab's memory only. So, it is never written to storage, never sent anywhere except your endpoint. Leave blank for endpoints that need no key.</p>
         </div>
         <div class="field full">
           <label for="model">Model</label>
@@ -319,7 +319,7 @@ footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;f
 <section class="sec" id="chat" aria-labelledby="chat-h">
   <div class="wrap">
     <h2 id="chat-h">Adding chat</h2>
-    <p class="lede">Start with a <code>Model</code> — it can talk, but it can't use tools yet.</p>
+    <p class="lede">Start with a <code>Model</code>. It can talk, but it can't use tools yet.</p>
     <div class="split">
       <div>
         <p class="code-label">chat.js</p>
@@ -373,7 +373,7 @@ console.log(response);</code></pre>
           </tbody>
         </table>
         <p>Callbacks can also be added for UI. Each takes a callback whose argument is the <code>Prompt</code>: <code>setOnThinkingStart</code>, <code>setOnThinkingEnd</code>, <code>setOnReasoning</code>, <code>setOnResponse</code>, <code>setOnError</code> and <code>setOnRetry</code>.</p>
-        <p>The built <code>Model</code> is immutable and has a getter for every setting above. <code>sendMessage(message)</code> returns a <code>Prompt</code> immediately and never sends tools or a tool choice; use the Agent layer for tool use. A <code>Prompt</code> has <code>cancel()</code>, <code>getCompleteResponse(): Promise&lt;string&gt;</code>, <code>getReasoning(): string | null</code>, <code>getError(): Error | null</code>, <code>getRetryCount(): number</code>, <code>isCancelled(): boolean</code>, <code>getChatId(): number</code>, <code>getUserMessage(): string</code> and <code>getToolCalls(): [ToolCall]</code> (empty unless the model requested tools through an Agent). Transient failures (timeouts, network errors, 5xx and 429) are retried once automatically.</p>
+        <p>The built <code>Model</code> is immutable and has a getter for every setting above. <code>sendMessage(message)</code> returns a <code>Prompt</code> immediately and never sends tools or a tool choice. Use the Agent layer for tool use. A <code>Prompt</code> has <code>cancel()</code>, <code>getCompleteResponse(): Promise&lt;string&gt;</code>, <code>getReasoning(): string | null</code>, <code>getError(): Error | null</code>, <code>getRetryCount(): number</code>, <code>isCancelled(): boolean</code>, <code>getChatId(): number</code>, <code>getUserMessage(): string</code> and <code>getToolCalls(): [ToolCall]</code> (empty unless the model requested tools through an Agent). Transient failures (timeouts, network errors, 5xx and 429) are retried once automatically.</p>
       </div>
     </details>
   </div>
@@ -381,8 +381,8 @@ console.log(response);</code></pre>
 <section class="sec sec-alt" id="tools" aria-labelledby="tools-h">
   <div class="wrap">
     <h2 id="tools-h">Creating a tool</h2>
-    <p class="lede">In addition to chatting, you can build tools for the AI to use. We will use <a href="https://kalker.xyz">Kalker</a>, which helps the LLM perform calculations. First, describe how the tool can be used — in this case there is a single parameter, the expression to evaluate:</p>
-    <p class="code-label">tool.js — parameters</p>
+    <p class="lede">In addition to chatting, you can build tools for the AI to use. We will use <a href="https://kalker.xyz">Kalker</a>, which helps the LLM perform calculations. First, describe how the tool can be used. In this case there is a single parameter, the expression to evaluate:</p>
+    <p class="code-label">tool.js · parameters</p>
 <pre class="language-javascript"><code class="language-javascript">import {ToolObjectParamsBuilder} from "./gai.min.js";
 
 const EXPRESSION_DESCRIPTION =
@@ -398,7 +398,7 @@ paramsBuilder.addProperty(
 );
 const kalkerParams = paramsBuilder.build();</code></pre>
     <p class="lede" style="margin-top:26px">Then register the tool with that set of parameters:</p>
-    <p class="code-label">tool.js — registration</p>
+    <p class="code-label">tool.js · registration</p>
 <pre class="language-javascript"><code class="language-javascript">import {ToolBuilder} from "./gai.min.js";
 
 const KALKER_DESCRIPTION =
@@ -432,7 +432,7 @@ const kalkerTool = kalkerBuilder.build();</code></pre>
 <section class="sec" id="agent" aria-labelledby="agent-h">
   <div class="wrap">
     <h2 id="agent-h">Creating an agent</h2>
-    <p class="lede">Give the model access to tools and it becomes an agent. Here is the same Kalker tool wired into one — ask it something like <em>“What is 5 + 5? Please use Kalker.”</em></p>
+    <p class="lede">Give the model access to tools and it becomes an agent. Here is the same Kalker tool wired into one. Ask it something like <em>"What is 5 + 5? Please use Kalker."</em></p>
     <div class="split">
       <div>
         <p class="code-label">agent.js</p>
@@ -474,7 +474,7 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
     request.deny("User declined");
   }
 });</code></pre>
-        <p>A <code>ToolRequest</code> has <code>getId()</code>, <code>getName()</code>, <code>getArguments()</code> (raw JSON string), <code>getStatus()</code> (<code>"pending"</code>, <code>"approved"</code> or <code>"denied"</code>), <code>getReason()</code>, <code>approve()</code> and <code>deny(reason)</code>. The first decision wins and later calls are no-ops. <code>onToolProposal</code> is not called when auto-approve is on; if the callback throws, the call is denied. Denying a call stops the turn, exactly like cancelling it: the call is logged with <code>error: true</code>, no tool runs, and <code>getCompleteLog()</code> rejects with an <code>AbortError</code>.</p>
+        <p>A <code>ToolRequest</code> has <code>getId()</code>, <code>getName()</code>, <code>getArguments()</code> (raw JSON string), <code>getStatus()</code> (<code>"pending"</code>, <code>"approved"</code> or <code>"denied"</code>), <code>getReason()</code>, <code>approve()</code> and <code>deny(reason)</code>. The first decision wins and later calls are no-ops. <code>onToolProposal</code> is not called when auto-approve is on. If the callback throws, the call is denied. Denying a call stops the turn, exactly like cancelling it: the call is logged with <code>error: true</code>, no tool runs, and <code>getCompleteLog()</code> rejects with an <code>AbortError</code>.</p>
       </div>
     </details>
 
@@ -489,7 +489,7 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
             <tr><td><code>addTool(tool)</code></td><td>none</td><td>Register a built <code>Tool</code>. Throws on duplicate names.</td></tr>
             <tr><td><code>getTools()</code></td><td><code>[]</code></td><td>The tools, in the order added.</td></tr>
             <tr><td><code>setTurnMaxTools(n)</code> / <code>clearTurnMaxTools()</code></td><td>unset</td><td>Positive integer cap on tool calls per turn. At the limit the turn wraps up with a summary and <code>Turn.isCheckpoint()</code> is true.</td></tr>
-            <tr><td><code>setToolChoice(choice)</code></td><td><code>"auto"</code></td><td><code>"auto"</code>, <code>"required"</code> (first round only) or <code>"none"</code>. Sent only when tools exist; never sent by the Model layer.</td></tr>
+            <tr><td><code>setToolChoice(choice)</code></td><td><code>"auto"</code></td><td><code>"auto"</code>, <code>"required"</code> (first round only) or <code>"none"</code>. Sent only when tools exist. Never sent by the Model layer.</td></tr>
             <tr><td><code>setAutoApprove(flag)</code></td><td><code>true</code></td><td><code>false</code> routes every call through <code>onToolProposal</code>.</td></tr>
           </tbody>
         </table>
@@ -537,7 +537,7 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
     <div class="foot-grid">
       <div>
         <div class="foot-brand">gai</div>
-        <p>A tiny, dependency-free harness that adds an AI assistant to any web page — running entirely in the browser, against the endpoint you choose. A <a href="https://dse.berkeley.edu/">Schmidt DSE</a> project, based on <a href="https://schmidtdse.github.io/glen/">GLEN</a>.</p>
+        <p>A tiny, dependency-free harness that adds an AI assistant to any web page. It runs entirely in the browser, against the endpoint you choose. A <a href="https://dse.berkeley.edu/">Schmidt DSE</a> project, based on <a href="https://schmidtdse.github.io/glen/">GLEN</a>.</p>
       </div>
       <div>
         <h3>Resources</h3>
@@ -557,7 +557,7 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
       </div>
     </div>
     <div class="foot-bottom">
-      <span>Gai is a temporary name. An early prototype — feedback welcome on GitHub.</span>
+      <span>Gai is a temporary name. An early prototype. Feedback welcome on GitHub.</span>
       <span>Design inspired by the GLEN website.</span>
     </div>
   </div>

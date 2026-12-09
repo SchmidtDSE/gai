@@ -1,5 +1,5 @@
 # Gai quickstart
-Gai is a tiny JavaScript harness that adds an AI assistant to any web page. It talks to any OpenAI-compatible endpoint (OpenRouter, vLLM, or your own server) directly from the browser — no build step, no servers of your own, and your users' API keys never leave their machine.
+Gai is a tiny JavaScript harness that adds an AI assistant to any web page. It talks to any OpenAI-compatible endpoint (OpenRouter, vLLM, or your own server) directly from the browser: no build step, no servers of your own, and your users' API keys never leave their machine.
 
 This guide takes you from an empty page to a working agent. For every option and callback, see the [API documentation](https://schmidtdse.github.io/gai/jsdoc/); for the design, see [spec.md](https://github.com/SchmidtDSE/gai/blob/main/spec.md).
 
@@ -60,10 +60,10 @@ The endpoint defaults to `https://openrouter.ai/api/v1` and the model to `thinki
 
 Useful options (see the [API documentation](https://schmidtdse.github.io/gai/jsdoc/) for the full list):
 
- - `setTemperature(t)` — default `0`.
- - `setMaxTokens(n)` / `clearMaxTokens()` — default `16000`.
- - `setReasoning(flag)` — default `true`; `setReasoningType("OpenRouter" | "vLLM")` picks how the flag is sent.
- - `setResponseTimeout(seconds)` — default `300`.
+ - `setTemperature(t)`, default `0`.
+ - `setMaxTokens(n)` / `clearMaxTokens()`, default `16000`.
+ - `setReasoning(flag)`, default `true`. `setReasoningType("OpenRouter" | "vLLM")` picks how the flag is sent.
+ - `setResponseTimeout(seconds)`, default `300`.
  - Callbacks for UI: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError`, `setOnRetry`.
 
 > **Using vLLM?** vLLM servers need `--enable-auto-tool-choice` and a matching `--tool-call-parser` (for example `--tool-call-parser hermes`) to accept the `tool_choice: "auto"` that the Agent sends. Without those flags, tool use fails even though plain chat works.
@@ -163,16 +163,16 @@ const tools = await client.buildTools(); // one Gai Tool per server tool
 tools.forEach((tool) => agentBuilder.addTool(tool));
 ```
 
-`client.buildTool(definition)` builds a single tool from an `McpToolDefinition`, and `client.callTool(name, args)` calls one directly. If you want to customize a single tool (validation, retries, wrapping the output), build it by hand with `ToolBuilder` and call `client.callTool` inside `execute` instead — see the [design specification](https://github.com/SchmidtDSE/gai/blob/main/spec.md) for a complete example.
+`client.buildTool(definition)` builds a single tool from an `McpToolDefinition`, and `client.callTool(name, args)` calls one directly. If you want to customize a single tool (validation, retries, wrapping the output), build it by hand with `ToolBuilder` and call `client.callTool` inside `execute` instead. See the [design specification](https://github.com/SchmidtDSE/gai/blob/main/spec.md) for a complete example.
 
 ### Browsers and CORS
 
 MCP servers called from a browser must be CORS-enabled for the exact headers the client sends. A plain JSON `POST` triggers a preflight, so the server's `Access-Control-Allow-Headers` must list:
 
- - `content-type` and `mcp-protocol-version`, and `authorization` if you use it — for both protocol revisions;
+ - `content-type` and `mcp-protocol-version`, and `authorization` if you use it, for both protocol revisions;
  - for `2026-07-28`, additionally `mcp-method`, `mcp-name`, and every `mcp-param-*` header the server asks clients to mirror with `x-mcp-header` annotations.
 
-`Access-Control-Allow-Headers: *` covers the `mcp-*` names but **not** `Authorization`, which must be listed explicitly — and when credentials are included, `*` is a literal string, not a wildcard, so you must enumerate every header anyway. The legacy revision additionally needs `Access-Control-Expose-Headers: Mcp-Session-Id` so the browser can read the session id from the `initialize` response.
+`Access-Control-Allow-Headers: *` covers the `mcp-*` names but **not** `Authorization`, which must be listed explicitly, and when credentials are included, `*` is a literal string, not a wildcard, so you must enumerate every header anyway. The legacy revision additionally needs `Access-Control-Expose-Headers: Mcp-Session-Id` so the browser can read the session id from the `initialize` response.
 
 Example nginx configuration:
 
@@ -210,13 +210,13 @@ Things to know:
 
  - **The `mcp-param-*` header names come from the server's own tool schemas**, via `x-mcp-header` annotations, so the client cannot know them ahead of time. The server author is the one who must allow them. The client only sends them for tools it has listed (`listTools` / `buildTools`); for a tool it has not listed, it relies on the one-time refresh and retry after a `-32020` error. The MCP spec requires clients to mirror these headers, so there is no switch to turn this off.
  - **Argument values mirrored into headers are visible to CDNs, gateways and logs** on the path, and long values may exceed header size limits of intermediaries. Values that are not safe printable ASCII are base64 encoded by the client.
- - **A rejected preflight reaches the page as a bare `TypeError`** ("Failed to fetch") with no status or body, indistinguishable from a network failure. The client's mapping of `-32022`, `-32020` and `-32601` errors — and its hint to try `setProtocolVersion("2025-11-25")` — can only work when the response body is readable. A missing CORS allowance in a browser therefore shows up as a generic network error. Likewise, a legacy server that does not allow `mcp-method` / `mcp-name` fails the same way for a `2026-07-28` client, because its preflight is rejected before it can send the identifying `400`.
+ - **A rejected preflight reaches the page as a bare `TypeError`** ("Failed to fetch") with no status or body, indistinguishable from a network failure. The client's mapping of `-32022`, `-32020` and `-32601` errors, and its hint to try `setProtocolVersion("2025-11-25")`, can only work when the response body is readable. A missing CORS allowance in a browser therefore shows up as a generic network error. Likewise, a legacy server that does not allow `mcp-method` / `mcp-name` fails the same way for a `2026-07-28` client, because its preflight is rejected before it can send the identifying `400`.
  - A future `"auto"` mode (probing with `2026-07-28` and falling back to the `2025-11-25` handshake, as the spec suggests for dual-era clients) cannot inspect the body of a `400` in a browser, because a preflight failure carries no readable body. A browser therefore cannot tell a legacy server from a modern server with incomplete CORS. If `"auto"` is added it should be opt-in and documented as best-effort in browsers, or use `server/discover` instead of relying on error bodies.
 
 
 ## Where next
 
- - [API documentation](https://schmidtdse.github.io/gai/jsdoc/) — generated from the source.
- - [Design specification](https://github.com/SchmidtDSE/gai/blob/main/spec.md) — the full design and rationale.
- - [Landing page](https://schmidtdse.github.io/gai/) — try the demos with your own endpoint and key.
- - [GitHub](https://github.com/SchmidtDSE/gai) — source, issues and discussions.
+ - [API documentation](https://schmidtdse.github.io/gai/jsdoc/), generated from the source.
+ - [Design specification](https://github.com/SchmidtDSE/gai/blob/main/spec.md), the full design and rationale.
+ - [Landing page](https://schmidtdse.github.io/gai/), try the demos with your own endpoint and key.
+ - [GitHub](https://github.com/SchmidtDSE/gai), source, issues and discussions.
