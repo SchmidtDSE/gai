@@ -62,6 +62,20 @@ pnpm exec grunt test-bundle
 
 <br>
 
+## Landing page
+The repository has a landing page (`landing.html`) deployed to GitHub Pages from the `main` branch by `.github/workflows/pages.yaml`. To preview it locally:
+
+```bash
+pnpm run build                       # the page imports the real dist/gai.min.js
+bash ./support/install_site_deps.sh  # fonts, Prism and kalk (hash-checked, git-ignored)
+bash ./support/build_site.sh         # assemble _site/
+python3 -m http.server -d _site 8000 # or any static server
+```
+
+`landing/vendor/` is git-ignored and hash-checked in `support/install_site_deps.sh` (hashes also in `support/dep_hashes.json`). Licenses for the vendored assets are downloaded into `landing/vendor/licenses/` and ship with the site. The demos on the page call whatever OpenAI-compatible endpoint you configure in the page; nothing is sent anywhere else.
+
+<br>
+
 ## Style
 ```bash
 pnpm exec eslint ./js/*.js

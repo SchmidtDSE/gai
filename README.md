@@ -230,7 +230,7 @@ Uses open source:
  - [kalk (`@paddim8/kalk`)](https://github.com/PaddiM8/kalker) under [MIT](https://github.com/PaddiM8/kalker/blob/master/LICENSE) (landing page demo only).
  - [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), [Crimson Pro](https://github.com/googlefonts/crimsonpro) and [DM Mono](https://github.com/googlefonts/dm-mono) under the [SIL Open Font License 1.1](https://openfontlicense.org/) (landing page only).
 
-Some build scripts use pnpm.
+Some build scripts use pnpm. Vendored copies of the landing page assets live in `landing/vendor/` (downloaded by `support/install_site_deps.sh`, hashes in `support/dep_hashes.json`) with their licenses in `landing/vendor/licenses/`.
 
 ### License
 This project's code is available under the [BSD-3-Clause license](LICENSE.md). All documentation is available under the [Creative Commons CC-BY 4.0 International License](https://creativecommons.org/licenses/by/4.0/deed.en).
