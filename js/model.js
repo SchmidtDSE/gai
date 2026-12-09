@@ -35,17 +35,35 @@ import {
   requireStrategy,
 } from "./validation.js";
 
-/** Endpoint used if none is given. */
+/**
+ * Endpoint used if none is given.
+ * @private
+ */
 const DEFAULT_ENDPOINT = "https://openrouter.ai/api/v1";
-/** Model name used if none is given. */
+/**
+ * Model name used if none is given.
+ * @private
+ */
 const DEFAULT_MODEL_NAME = "thinkingmachines/inkling-2-small";
-/** Path appended to the endpoint to reach chat completions. */
+/**
+ * Path appended to the endpoint to reach chat completions.
+ * @private
+ */
 const COMPLETIONS_SUFFIX = "/chat/completions";
-/** Default response timeout in seconds. */
+/**
+ * Default response timeout in seconds.
+ * @private
+ */
 const DEFAULT_TIMEOUT_SECONDS = 300;
-/** Largest random session id (2^31 - 1). */
+/**
+ * Largest random session id (2^31 - 1).
+ * @private
+ */
 const MAX_SESSION_ID = 2147483647;
-/** Number of distinct Uint32 values (2^32), used to scale a random Uint32 into [0, 1). */
+/**
+ * Number of distinct Uint32 values (2^32), used to scale a random Uint32 into [0, 1).
+ * @private
+ */
 const UINT32_RANGE = 4294967296;
 
 /**
@@ -62,6 +80,7 @@ const UINT32_RANGE = 4294967296;
  *
  * @param {string} endpoint Base endpoint like https://openrouter.ai/api/v1.
  * @return {string} Full chat completions URL.
+  * @private
  */
 function getCompletionsUrl(endpoint) {
   const trimmed = endpoint.replace(/\/+$/, "");
@@ -75,6 +94,7 @@ function getCompletionsUrl(endpoint) {
  * number of distinct Uint32 values) to scale it into [0, 1), and Math.random otherwise.
  *
  * @return {number} Integer from 1 to 2^31 - 1.
+  * @private
  */
 function makeRandomSessionId() {
   const getRandom = () => {

@@ -20,16 +20,23 @@ import {
   requireNonEmptyString,
 } from "./validation.js";
 
-/** The protocol revision this client asks for. */
+/**
+ * The protocol revision this client asks for.
+ * @private
+ */
 const PROTOCOL_VERSION = "2025-11-25";
 
 /**
  * Protocol revisions this client accepts from a server in its initialize answer. This is not the
  * list of revisions a client can be built for (see CLIENT_PROTOCOL_VERSIONS in mcp.js).
+  * @private
  */
 const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, "2025-06-18", "2025-03-26"]);
 
-/** Header names (lowercase) which the client always sets itself. */
+/**
+ * Header names (lowercase) which the client always sets itself.
+ * @private
+ */
 const RESERVED_HEADERS = Object.freeze([
   "accept",
   "content-type",
@@ -39,6 +46,7 @@ const RESERVED_HEADERS = Object.freeze([
 
 /**
  * Mutable state of the connection of one client: session and protocol version.
+  * @private
  */
 class McpSession {
   /**
@@ -177,6 +185,7 @@ class McpSession {
  * const client = builder.build();
  * await client.connect();
  * const text = await client.callTool("query", {sql_query: "SELECT 1"});
+  * @private
  */
 class McpSessionClient {
   /**

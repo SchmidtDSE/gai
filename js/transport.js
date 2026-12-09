@@ -109,7 +109,10 @@ class TransportResponse {
   }
 }
 
-/** Number of response characters included in HTTP error messages. */
+/**
+ * Number of response characters included in HTTP error messages.
+ * @private
+ */
 const ERROR_PREVIEW_LENGTH = 200;
 
 /**

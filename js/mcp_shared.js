@@ -21,7 +21,10 @@ import {
   tryParseJson,
 } from "./validation.js";
 
-/** Text returned for a tool result which holds nothing to show. */
+/**
+ * Text returned for a tool result which holds nothing to show.
+ * @private
+ */
 const EMPTY_RESULT_TEXT = "The tool returned no content.";
 
 /**
@@ -35,6 +38,7 @@ const EMPTY_RESULT_TEXT = "The tool returned no content.";
  * @param {string} method The method name like tools/call.
  * @param {Object=} params Parameters, left out if undefined.
  * @return {string} JSON text of the request.
+  * @private
  */
 function makeJsonRpcRequest(id, method, params) {
   return JSON.stringify({jsonrpc: "2.0", id: id, method: method, params: params});
@@ -49,6 +53,7 @@ function makeJsonRpcRequest(id, method, params) {
  * @param {string} method The method name like notifications/initialized.
  * @param {Object=} params Parameters, left out if undefined.
  * @return {string} JSON text of the notification.
+  * @private
  */
 function makeJsonRpcNotification(method, params) {
   return JSON.stringify({jsonrpc: "2.0", method: method, params: params});
@@ -63,6 +68,7 @@ function makeJsonRpcNotification(method, params) {
  * @example
  * const reader = new ServerSentEventDataReader("data: {\"a\": 1}\n\n: comment\n\ndata:\n\n");
  * reader.getEventData();  // ["{\"a\": 1}"]
+  * @private
  */
 class ServerSentEventDataReader {
   /**
@@ -151,6 +157,7 @@ class ServerSentEventDataReader {
  * @example
  * const message = new JsonRpcResponseParser(response, 1).getMessage();
  * message.result;
+  * @private
  */
 class JsonRpcResponseParser {
   /**
@@ -307,6 +314,7 @@ class JsonRpcResponseParser {
  * @param {*} result The result of tools/call.
  * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
+  * @private
  */
 function getResultText(result, isAnyStructuredAllowed) {
   const safeResult = isObject(result) ? result : {};
@@ -329,13 +337,22 @@ function getResultText(result, isAnyStructuredAllowed) {
   }
 }
 
-/** Default seconds a request may take. */
+/**
+ * Default seconds a request may take.
+ * @private
+ */
 const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
 
-/** Most pages of tools which listTools follows before giving up. */
+/**
+ * Most pages of tools which listTools follows before giving up.
+ * @private
+ */
 const MAX_TOOL_PAGES = 100;
 
-/** Input schema of a tool which has none or whose schema is not an object schema. */
+/**
+ * Input schema of a tool which has none or whose schema is not an object schema.
+ * @private
+ */
 const EMPTY_SCHEMA = deepFreezeJsonCopy({type: "object", properties: {}}, "Schema");
 
 /**
@@ -470,6 +487,7 @@ class McpToolDefinition {
 
 /**
  * Immutable pairing of the result of a request with the HTTP response which carried it.
+  * @private
  */
 class McpReply {
   /**
@@ -526,6 +544,7 @@ class McpReply {
  * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
  * @throws {McpError} If the result has isError set, with the text as the message.
+  * @private
  */
 function readCallResult(result, isAnyStructuredAllowed) {
   const text = getResultText(result, isAnyStructuredAllowed);
@@ -541,6 +560,7 @@ function readCallResult(result, isAnyStructuredAllowed) {
  *
  * @example
  * const definitions = await new ToolEnumerator(async (cursor) => fetchResult(cursor)).getTools();
+  * @private
  */
 class ToolEnumerator {
   /**
@@ -643,6 +663,7 @@ class ToolEnumerator {
  * @return {Tool} A built tool ready for AgentBuilder.addTool.
  * @throws {Error} If the definition is not an McpToolDefinition or its name is not 1 to 64
  *     letters, digits, underscores or hyphens.
+  * @private
  */
 function buildMcpTool(client, definition) {
   if (!(definition instanceof McpToolDefinition)) {
@@ -670,6 +691,7 @@ function buildMcpTool(client, definition) {
  *     ignored. All tools are used if not given.
  * @return {Promise<Array<Tool>>} The built tools.
  * @throws {Error} If a tool wanted has a name Gai cannot send, naming it.
+ * @private
  */
 async function buildMcpTools(client, names) {
   const hasNames = getIfNoneOrDefault(names, null) !== null;
@@ -690,6 +712,7 @@ async function buildMcpTools(client, names) {
  * @example
  * const exchange = new McpHttpExchange(builder, ["accept", "content-type"]);
  * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+  * @private
  */
 class McpHttpExchange {
   /**

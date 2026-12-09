@@ -70,10 +70,14 @@ import {
 /**
  * Protocol revisions a client can be built for. This is not the list of revisions a server may
  * answer with in initialize (SUPPORTED_PROTOCOL_VERSIONS).
+  * @private
  */
 const CLIENT_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, STATELESS_PROTOCOL_VERSION]);
 
-/** How to make the client for each version in CLIENT_PROTOCOL_VERSIONS. */
+/**
+ * How to make the client for each version in CLIENT_PROTOCOL_VERSIONS.
+ * @private
+ */
 const CLIENT_FACTORIES = Object.freeze({
   [PROTOCOL_VERSION]: (builder) => new McpSessionClient(builder),
   [STATELESS_PROTOCOL_VERSION]: (builder) => new McpStatelessClient(builder),

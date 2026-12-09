@@ -230,6 +230,7 @@ class ToolCall {
  * @param {AbortSignal|ToolAbortSignal=} signal Any signal-like object, see requireAbortSignal, or
  *     undefined for no signal.
  * @return {ToolAbortSignal|NoOpAbortSignal|Object} A view which can be asked if it aborted.
+  * @private
  */
 function toAbortSignalView(signal) {
   if (signal === undefined) {
@@ -242,6 +243,7 @@ function toAbortSignalView(signal) {
 
 /**
  * Parameter schema of a tool which takes no arguments.
+  * @private
  */
 const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({})});
 
@@ -250,6 +252,7 @@ const EMPTY_PARAMS = Object.freeze({type: "object", properties: Object.freeze({}
  *
  * @param {Error} error The failure.
  * @return {string} JSON text sent to the model.
+  * @private
  */
 const defaultOnError = (error) => JSON.stringify({success: false, error: error.message});
 
@@ -869,10 +872,16 @@ class ToolBuilder {
   }
 }
 
-/** Scalar property types. */
+/**
+ * Scalar property types.
+ * @private
+ */
 const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"]);
 
-/** Every property type ToolPropertyBuilder accepts. */
+/**
+ * Every property type ToolPropertyBuilder accepts.
+ * @private
+ */
 const ALL_PROPERTY_TYPES = Object.freeze([...PROPERTY_TYPES, "array", "object"]);
 
 /**
@@ -1536,7 +1545,10 @@ class ToolObjectParamsBuilder {
   }
 }
 
-/** Reason recorded on a request which was denied because its turn was cancelled. */
+/**
+ * Reason recorded on a request which was denied because its turn was cancelled.
+ * @private
+ */
 const CANCELLED_REASON = "The turn was cancelled.";
 
 /**
@@ -1544,6 +1556,7 @@ const CANCELLED_REASON = "The turn was cancelled.";
  *
  * @readonly
  * @enum {string}
+  * @private
  */
 const ToolRequestStatus = Object.freeze({
   PENDING: "pending",
@@ -1553,6 +1566,7 @@ const ToolRequestStatus = Object.freeze({
 
 /**
  * Immutable decision made about a tool request.
+  * @private
  */
 class ToolDecision {
   /**
@@ -1603,6 +1617,7 @@ class ToolDecision {
  * Mutable internal state of a tool request, shared with the code waiting for a decision.
  *
  * Not part of the public API. The first decision wins and later ones are ignored.
+  * @private
  */
 class ToolRequestState {
   /**
@@ -1847,6 +1862,7 @@ class ToolRequest {
  * const pair = new ToolRequestAndCall(request, prepared);
  * pair.getRequest();  // The ToolRequest or null.
  * pair.getCall();  // The prepared call.
+  * @private
  */
 class ToolRequestAndCall {
   /**

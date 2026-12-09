@@ -29,13 +29,22 @@ import {
   tryParseJson,
 } from "./validation.js";
 
-/** Text of the tool result for a call the user denied. */
+/**
+ * Text of the tool result for a call the user denied.
+ * @private
+ */
 const DENIED_TEXT = "The user denied this tool call.";
 
-/** Text of the tool result for a call beyond the turn max tools limit. */
+/**
+ * Text of the tool result for a call beyond the turn max tools limit.
+ * @private
+ */
 const LIMIT_TEXT = "Tool call limit reached for this turn.";
 
-/** Reason given to a tool request when the approval callback fails. */
+/**
+ * Reason given to a tool request when the approval callback fails.
+ * @private
+ */
 const APPROVAL_FAILED_REASON = "Approval handler failed.";
 
 /**
@@ -44,6 +53,7 @@ const APPROVAL_FAILED_REASON = "Approval handler failed.";
  * Callbacks are agent owned and independent of those on the ModelBuilder, which take a Prompt and
  * fire for every model call whoever makes it. A callback which throws or rejects is logged and
  * does not break the turn.
+  * @private
  */
 class AgentCallbacks {
   /**
@@ -345,6 +355,7 @@ class AgentCallbacks {
  *
  * @param {string} error Description of the failure.
  * @return {string} JSON text.
+  * @private
  */
 function makeBuiltInError(error) {
   return JSON.stringify({success: false, error: error});
@@ -355,6 +366,7 @@ function makeBuiltInError(error) {
  *
  * @param {number} count Tool calls made so far in the turn.
  * @return {string} Text of a user message.
+  * @private
  */
 function makeWrapUpMessage(count) {
   return `You have reached the tool call limit for this turn after ${count} tool calls. ` +
@@ -364,6 +376,7 @@ function makeWrapUpMessage(count) {
 
 /**
  * Immutable plan for one round of a turn.
+  * @private
  */
 class RoundPlan {
   /**
@@ -412,6 +425,7 @@ class RoundPlan {
 
 /**
  * Immutable tool call checked before it runs.
+  * @private
  */
 class PreparedToolCall {
   /**
@@ -513,6 +527,7 @@ class PreparedToolCall {
  * Immutable outcome of the model call of one round.
  *
  * On success the error is null. On failure the prompt and content may be null.
+  * @private
  */
 class AgentTurnResponse {
   /**
@@ -598,6 +613,7 @@ class AgentTurnResponse {
  * responseBuilder.setPlan(plan);
  * responseBuilder.setContent("Hello");
  * const response = responseBuilder.build();
+  * @private
  */
 class AgentTurnResponseBuilder {
   /**
@@ -728,6 +744,7 @@ class AgentTurnResponseBuilder {
  * Make one per turn. It counts rounds and remembers whether the turn settled. The lambdas it is
  * given take no parameters, so the data of the current round is read back from the settler:
  * getLatestResponse and getRounds are current by the time resolveState is called.
+  * @private
  */
 class TurnSettler {
   /**

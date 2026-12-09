@@ -71,6 +71,7 @@ class TurnResponse {
  * Mutable internal state of a turn, shared between the Turn and the Agent running it.
  *
  * Not part of the public API.
+  * @private
  */
 class TurnState {
   /**
