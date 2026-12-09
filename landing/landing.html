@@ -6,204 +6,9 @@
 <title>Gai: Globally embeddable AI harness</title>
 <meta name="description" content="Gai is a tiny open source JS harness that adds an AI assistant to any web page through any OpenAI-compatible endpoint. It runs fully in the browser: no servers, no installs, and your users' keys never leave their machine.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'><path d='M16 2 28.4 9.2v13.6L16 30 3.6 22.8V9.2Z' fill='%23344B8F'/><path d='M16 8.5 23.5 12.8v8.4L16 25.5 8.5 21.2v-8.4Z' fill='none' stroke='%23F8F2EC' stroke-width='2'/></svg>">
-<link rel="stylesheet" href="vendor/prism/prism-tomorrow.min.css">
-<style>
-/* ------------------------------------------------------------------ */
-/* Gai landing page. Design language follows the GLEN website          */
-/* (github.com/SchmidtDSE/glen-website): warm cream palette, Bricolage */
-/* Grotesque / Crimson Pro / DM Mono, hexagon motifs.                  */
-/* ------------------------------------------------------------------ */
-@font-face{font-family:"Bricolage Grotesque";src:url("vendor/fonts/BricolageGrotesque.ttf") format("truetype-variations");font-weight:200 800;font-stretch:75% 100%;font-display:swap}
-@font-face{font-family:"Crimson Pro";src:url("vendor/fonts/CrimsonPro.ttf") format("truetype-variations");font-weight:200 900;font-display:swap}
-@font-face{font-family:"Crimson Pro";src:url("vendor/fonts/CrimsonPro-Italic.ttf") format("truetype-variations");font-weight:200 900;font-style:italic;font-display:swap}
-@font-face{font-family:"DM Mono";src:url("vendor/fonts/DMMono-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
-@font-face{font-family:"DM Mono";src:url("vendor/fonts/DMMono-Medium.ttf") format("truetype");font-weight:500;font-display:swap}
+<link rel="stylesheet" href="third_party/prism/prism-tomorrow.min.css">
+<link rel="stylesheet" href="landing.css">
 
-:root{
-  --fhead:"Bricolage Grotesque",system-ui,sans-serif;
-  --fbody:"Crimson Pro",Georgia,serif;
-  --fmeta:"DM Mono",ui-monospace,monospace;
-  --fmono:"DM Mono",ui-monospace,monospace;
-  --hw:700; --hls:-.015em;
-  --bg:#F8F2EC; --bg-alt:#F0E8DE; --card:#FFFCF8; --line:#DDD3C5;
-  --ink:#3B3226; --muted:#574A38; --faint:#6F5F48;
-  --accent:#344B8F; --accent-hover:#22346E; --accent-ink:#F8F2EC; --accent2:#984934;
-  --r-sm:2px; --r-md:3px; --r-lg:4px;
-  --navbg:rgba(248,242,236,.94);
-  --cardshadow:0 12px 30px rgba(59,50,38,.12);
-  --herobg:#F8F2EC; --heroink:#3B3226; --heroh1:#3B3226; --herosub:#574A38; --heroline:#6F5F48;
-  --hl:#C3674E;
-  --democard:#FFFCF8; --demoline:#DDD3C5; --demobar:#F0E8DE; --demodot:#C0B29E;
-  --demoink:#3B3226; --demomuted:#6F5F48; --demouser:#F0E8DE;
-  --codebg:#33302C; --codeink:#F0E8DE;
-  --inputbg:#FFFCF8; --field-line:#6F5F48;
-  --focus:#344B8F; --focus-halo:#F8F2EC;
-  --footbg:#18264E; --footink:#DDD3C5; --footh:#F8F2EC; --footaccent:#A9B8E4;
-}
-
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--fbody);font-size:1.125rem;line-height:1.55;-webkit-font-smoothing:antialiased}
-h1,h2,h3,h4{margin:0;font-family:var(--fhead);font-weight:var(--hw);line-height:1.14;letter-spacing:var(--hls)}
-p{margin:0}
-a{color:var(--accent);text-decoration:none}
-a:hover{text-decoration:underline}
-img,svg{display:block}
-.wrap{max-width:1160px;margin:0 auto;padding:0 26px}
-
-.skip{position:absolute;left:-9999px;top:0;z-index:100}
-.skip:focus{left:10px;top:10px;background:var(--accent);color:var(--accent-ink);padding:11px 18px;border-radius:var(--r-sm);font-weight:600;text-decoration:none}
-#main:focus{outline:none}
-
-:focus-visible{outline:3px solid var(--focus);outline-offset:2px;box-shadow:0 0 0 6px var(--focus-halo)}
-
-@media (prefers-reduced-motion: reduce){
-  html{scroll-behavior:auto}
-  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
-}
-
-/* Nav */
-nav{position:sticky;top:0;z-index:30;background:var(--navbg);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:24px;height:64px}
-.logo{display:flex;gap:10px;align-items:center;font-family:var(--fmeta);font-weight:500;font-size:1.15rem;letter-spacing:.12em;color:var(--ink);margin-right:auto}
-.logo:hover{text-decoration:none}
-.logo svg{width:26px;height:26px}
-.navlinks a{color:var(--muted);font-size:.90625rem;margin-left:24px;display:inline-block;padding:7px 0}
-.navlinks a:hover{color:var(--accent);text-decoration:none}
-.navlinks a:first-child{margin-left:0}
-nav .ghbtn{border:1px solid var(--line);padding:7px 15px;border-radius:var(--r-sm);color:var(--ink);font-size:.90625rem}
-nav .ghbtn:hover{border-color:var(--accent);text-decoration:none}
-.navtoggle{display:none;width:42px;height:42px;margin-left:-12px;border:1px solid var(--line);border-radius:var(--r-sm);background:transparent;color:var(--ink);cursor:pointer;place-items:center}
-.navtoggle svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.navtoggle .x,nav.open .navtoggle .bars{display:none}
-nav.open .navtoggle .x{display:inline}
-@media(max-width:900px){
-  .navtoggle{display:grid}
-  .navlinks{display:none;position:absolute;top:100%;left:0;right:0;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:var(--cardshadow);padding:8px 26px 16px}
-  nav.open .navlinks{display:block}
-  .navlinks a{display:block;margin:0;padding:13px 0;font-size:1rem;border-bottom:1px solid var(--line)}
-  .navlinks a:last-child{border-bottom:0}
-}
-
-/* Hero */
-.hero{position:relative;overflow:hidden;background-color:var(--herobg);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='41.57' height='72' viewBox='0 0 41.57 72'%3E%3Cg fill='none' stroke='%23C0B29E' stroke-opacity='0.35'%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(20.78 12)'/%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(0 48)'/%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(41.57 48)'/%3E%3C/g%3E%3C/svg%3E");color:var(--heroink);border-bottom:1px solid var(--line)}
-.hero .wrap{padding:84px 26px 80px;position:relative}
-.hero-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:48px;align-items:center}
-@media(max-width:960px){.hero-grid{grid-template-columns:1fr;gap:36px}}
-.eyebrow{font-family:var(--fmeta);font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent2);margin-bottom:18px}
-.hero h1{font-size:clamp(2.25rem,5.2vw,3.4rem);color:var(--heroh1);max-width:16em}
-.hero .hl{color:var(--hl)}
-.hero .sub{font-size:1.25rem;color:var(--herosub);max-width:36em;margin-top:20px}
-.cta{margin-top:30px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
-.fine{margin-top:22px;font-family:var(--fmeta);font-size:.78rem;color:var(--faint);letter-spacing:.02em}
-.btn{display:inline-block;padding:13px 24px;border-radius:var(--r-sm);font-weight:600;font-size:.9375rem;border:1px solid transparent;cursor:pointer;font-family:var(--fhead)}
-.btn-main{background:var(--accent);color:var(--accent-ink)}
-.btn-main:hover{background:var(--accent-hover);text-decoration:none}
-.btn-alt{border-color:var(--heroline);color:var(--heroink);background:transparent}
-.btn-alt:hover{border-color:var(--hl);text-decoration:none}
-
-/* Hero mock chat card */
-.mock{background:var(--democard);border:1px solid var(--demoline);border-radius:var(--r-md);box-shadow:0 18px 44px rgba(59,50,38,.18);overflow:hidden;font-size:.95rem}
-.mock .bar{display:flex;gap:6px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--demoline);background:var(--demobar)}
-.mock .bar i{width:10px;height:10px;border-radius:50%;background:var(--demodot)}
-.mock .bar span{margin-left:10px;font-family:var(--fmeta);font-size:.68rem;color:var(--demomuted);letter-spacing:.08em;text-transform:uppercase}
-.mock .body{padding:16px 16px 18px;display:flex;flex-direction:column;gap:10px}
-.msg{max-width:88%;padding:8px 12px;border-radius:var(--r-sm);font-size:.95rem;line-height:1.45}
-.msg.user{align-self:flex-end;background:var(--demouser);border:1px solid var(--demoline)}
-.msg.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--demoline)}
-.msg .toolline{display:block;font-family:var(--fmono);font-size:.72rem;color:var(--demomuted);margin-bottom:6px;word-break:break-all}
-
-/* Sections */
-.sec{padding:76px 0}
-.sec-alt{background:var(--bg-alt)}
-.sec h2{font-size:clamp(1.5rem,2.6vw,2rem);padding-bottom:14px;border-bottom:1.5px solid var(--hl);margin-bottom:10px}
-.sec .lede{font-size:1.15rem;color:var(--muted);max-width:46em;margin-top:10px}
-
-/* Setup */
-.setup-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:40px;margin-top:30px;align-items:start}
-@media(max-width:960px){.setup-grid{grid-template-columns:1fr}}
-.field{margin-bottom:16px}
-.field label{display:block;font-family:var(--fhead);font-weight:600;font-size:.9rem;margin-bottom:6px}
-.field select,.field input[type=text],.field input[type=password],.field input[type=url]{width:100%;font-family:var(--fbody);font-size:1rem;color:var(--ink);background:var(--inputbg);border:1px solid var(--field-line);border-radius:var(--r-sm);padding:10px 12px}
-.field select:focus,.field input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
-.field .hint{font-size:.85rem;color:var(--faint);margin-top:6px}
-.dl-list{list-style:none;padding:0;margin:18px 0 0}
-.dl-list li{margin:8px 0}
-.dl-list a{font-family:var(--fmono);font-size:.9rem}
-
-/* Code blocks */
-pre[class*="language-"]{background:var(--codebg);border-radius:var(--r-md);margin:0;padding:16px 18px;font-size:.83rem;line-height:1.55;border:1px solid rgba(0,0,0,.25);overflow-x:auto}
-code[class*="language-"]{font-family:var(--fmono);text-shadow:none}
-.code-label{font-family:var(--fmeta);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin:0 0 6px}
-
-/* Split snippet + demo */
-.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:26px;align-items:start}
-@media(max-width:960px){.split{grid-template-columns:1fr}}
-
-/* Demo card */
-.demo{background:var(--democard);border:1px solid var(--demoline);border-radius:var(--r-md);box-shadow:var(--cardshadow);overflow:hidden;display:flex;flex-direction:column}
-.demo .bar{display:flex;gap:6px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--demoline);background:var(--demobar)}
-.demo .bar i{width:10px;height:10px;border-radius:50%;background:var(--demodot)}
-.demo .bar span{margin-left:10px;font-family:var(--fmeta);font-size:.68rem;color:var(--demomuted);letter-spacing:.08em;text-transform:uppercase}
-.demo-body{position:relative;padding:14px;display:flex;flex-direction:column;gap:12px}
-.transcript{min-height:180px;max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px}
-.bubble{max-width:88%;padding:8px 12px;border-radius:var(--r-sm);font-size:.95rem;line-height:1.45;white-space:pre-wrap;word-break:break-word}
-.bubble.user{align-self:flex-end;background:var(--demouser);border:1px solid var(--demoline)}
-.bubble.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--demoline)}
-.bubble.error{align-self:flex-start;background:#F7E3DE;border:1px solid #B4443C;color:#6E2B26}
-.tool-line{font-family:var(--fmono);font-size:.72rem;color:var(--demomuted);align-self:flex-start;background:var(--bg-alt);border:1px solid var(--line);border-radius:var(--r-sm);padding:4px 8px;max-width:100%;word-break:break-all}
-.demo-form{display:flex;gap:8px}
-.demo-form input{flex:1;font-family:var(--fbody);font-size:.95rem;padding:9px 11px;border:1px solid var(--field-line);border-radius:var(--r-sm);background:var(--inputbg);color:var(--ink)}
-.demo-form input:focus{outline:2px solid var(--accent);outline-offset:1px}
-.demo-form button{white-space:nowrap}
-.demo-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:rgba(248,242,236,.78);backdrop-filter:blur(2px);padding:20px;font-size:.98rem;color:var(--muted)}
-.demo-overlay strong{color:var(--ink)}
-.demo-overlay[hidden]{display:none}
-.dots::after{content:"…";animation:dots 1.2s steps(4) infinite}
-@keyframes dots{0%{content:""}33%{content:"."}66%{content:".."}100%{content:"..."}}
-
-/* Details blocks */
-details{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);margin-top:22px;padding:0}
-details summary{cursor:pointer;list-style:none;padding:14px 18px;font-family:var(--fhead);font-weight:600;font-size:1.02rem;display:flex;align-items:center;gap:10px}
-details summary::-webkit-details-marker{display:none}
-details summary::before{content:"+";font-family:var(--fmono);color:var(--accent);font-size:1.1rem;line-height:1}
-details[open] summary::before{content:"–"}
-details summary:hover{color:var(--accent)}
-details .details-body{border-top:1px solid var(--line);padding:16px 18px;font-size:.98rem}
-details table{width:100%;border-collapse:collapse;font-size:.92rem;margin:10px 0}
-details th,details td{text-align:left;border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
-details th{font-family:var(--fhead);font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--faint)}
-details :not(pre) > code,.sec :not(pre) > code{font-family:var(--fmono);font-size:.85em;background:var(--bg-alt);border:1px solid var(--line);border-radius:3px;padding:0 4px}
-details pre code{background:none;border:0;padding:0}
-
-/* Lists */
-.plain{list-style:none;padding:0}
-.plain li{margin:8px 0;padding-left:22px;position:relative}
-.plain li::before{content:"▸";position:absolute;left:0;color:var(--accent)}
-.os-list{columns:2;gap:32px}
-@media(max-width:700px){.os-list{columns:1}}
-
-/* Footer */
-footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;font-size:.95rem}
-.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:40px}
-@media(max-width:800px){.foot-grid{grid-template-columns:1fr}}
-.foot-grid h3{color:var(--footh);font-size:.8rem;text-transform:uppercase;letter-spacing:.12em;font-family:var(--fmeta);font-weight:500;margin-bottom:12px}
-.foot-grid a{color:var(--footaccent)}
-.foot-grid ul{list-style:none;padding:0;margin:0}
-.foot-grid li{margin:7px 0}
-.foot-brand{font-family:var(--fmeta);font-size:1.05rem;letter-spacing:.12em;color:var(--footh);margin-bottom:10px}
-.foot-bottom{border-top:1px solid rgba(248,242,236,.18);margin-top:36px;padding-top:18px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:.82rem;color:#A9B8E4}
-
-/* Demo credentials */
-.cred-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:22px;box-shadow:var(--cardshadow);max-width:720px;margin-top:24px}
-.cred-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media(max-width:700px){.cred-grid{grid-template-columns:1fr}}
-.cred-grid .full{grid-column:1/-1}
-.privacy-note{font-size:.88rem;color:var(--muted);margin-top:12px}
-.status{font-size:.92rem;margin-top:10px;min-height:1.4em}
-.status.ok{color:#1E6B3C}
-.status.err{color:#8A2B1F}
-</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -280,9 +85,13 @@ footer{background-color:var(--footbg);color:var(--footink);padding:56px 0 28px;f
       </div>
       <div>
         <p class="code-label">Your page</p>
-        <pre class="language-markup"><code id="bundle-code" class="language-markup">&lt;script type="module"&gt;
+        <pre class="language-markup" data-bundle="module"><code class="language-markup">&lt;script type="module"&gt;
   import {ModelBuilder} from "https://schmidtdse.github.io/gai/gai.min.js";
   const modelBuilder = new ModelBuilder();
+&lt;/script&gt;</code></pre>
+        <pre class="language-markup" data-bundle="iife" hidden><code class="language-markup">&lt;script src="https://schmidtdse.github.io/gai/gai.iife.min.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  const modelBuilder = new gai.ModelBuilder();
 &lt;/script&gt;</code></pre>
       </div>
     </div>
@@ -519,7 +328,7 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
       <li><a href="https://github.com/PaddiM8/kalker">kalk</a> under <a href="https://github.com/PaddiM8/kalker/blob/master/LICENSE">MIT</a> (this page)</li>
       <li><a href="https://github.com/ateliertriay/bricolage">Bricolage Grotesque</a>, <a href="https://github.com/googlefonts/crimsonpro">Crimson Pro</a>, <a href="https://github.com/googlefonts/dm-mono">DM Mono</a> under the <a href="https://openfontlicense.org/">SIL Open Font License 1.1</a> (this page)</li>
     </ul>
-    <p class="hint" style="margin-top:14px;font-size:.9rem;color:var(--faint)">Vendored copies and their licenses ship with this site under <code>vendor/licenses/</code>.</p>
+    <p class="hint" style="margin-top:14px;font-size:.9rem;color:var(--faint)">Vendored copies and their licenses ship with this site under <code>third_party/licenses/</code>.</p>
   </div>
 </section>
 
@@ -563,262 +372,363 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
   </div>
 </footer>
 
-<script src="vendor/prism/prism.min.js"></script>
-<script>
-// Bundle dropdown + mobile nav. Kept dependency-free and separate from the
-// module script so the page still works if the bundle is missing.
-(function () {
-  var toggle = document.getElementById("navtoggle");
-  var nav = toggle.closest("nav");
-  toggle.addEventListener("click", function () {
-    var open = nav.classList.toggle("open");
-    toggle.setAttribute("aria-expanded", String(open));
-  });
-
-  var select = document.getElementById("bundle-select");
-  var code = document.getElementById("bundle-code");
-  var snippets = {
-    module: '<script type="module">\n  import {ModelBuilder} from "https://schmidtdse.github.io/gai/gai.min.js";\n  const modelBuilder = new ModelBuilder();\n</' + "script>",
-    iife: '<script src="https://schmidtdse.github.io/gai/gai.iife.min.js"></' + "script>\n<script>\n  const modelBuilder = new gai.ModelBuilder();\n</" + "script>"
-  };
-  select.addEventListener("change", function () {
-    code.textContent = snippets[select.value];
-    if (window.Prism) { Prism.highlightElement(code); }
-  });
-})();
-</script>
+<script src="third_party/prism/prism.min.js"></script>
+<script src="landing.js"></script>
 <script type="module">
-// Live demos. Loaded as a module so it can import the real gai bundle.
-// gai is imported lazily on first use so the rest of the page works even
-// if the bundle is missing.
-const state = { session: null };
-
-const $ = (id) => document.getElementById(id);
-const endpointInput = $("endpoint");
-const apikeyInput = $("apikey");
-const modelInput = $("model");
-const demoForm = $("demo-form");
-const enableButton = $("enable-demos");
-const demoStatus = $("demo-status");
-
+/**
+ * Live demos. Loaded as a module so it can import the real gai bundle.
+ * gai is imported lazily on first use so the rest of the page works even
+ * if the bundle is missing.
+ */
+const FAILED_ENDPOINT_ERROR_STR =
+  "Could not reach the endpoint. Check the URL, your connection, and that the endpoint allows browser (CORS) requests.";
 const KALKER_DESCRIPTION =
   "Evaluate a mathematical expression using the Kalker calculator and return the result.";
 const EXPRESSION_DESCRIPTION =
   "A mathematical expression to evaluate, for example '2 + 2' or 'sin(pi / 2)'. " +
   "Supports variables, functions, derivatives and integrals.";
 
-let gaiModule = null;
-async function ensureGai() {
-  if (!gaiModule) {
-    gaiModule = await import("./gai.min.js");
+/** Loads the gai bundle and the Kalker WASM module on first use and caches what can be reused. */
+class GaiRunner {
+  /**
+   * Creates a runner with nothing loaded yet.
+   */
+  constructor() {
+    this._gai = null;
+    this._kalk = null;
+    this._model = null;
+    this._modelSession = null;
   }
-  return gaiModule;
-}
 
-let kalkModule = null;
-async function ensureKalk() {
-  if (kalkModule) { return kalkModule; }
-  const kalkBg = await import("./vendor/kalk/kalk_bg.js");
-  const response = await fetch("./vendor/kalk/kalk_bg.wasm");
-  const bytes = await response.arrayBuffer();
-  const {instance} = await WebAssembly.instantiate(bytes, {"./kalk_bg.js": kalkBg});
-  kalkBg.__wbg_set_wasm(instance.exports);
-  kalkBg.__wbindgen_init_externref_table();
-  kalkModule = kalkBg;
-  return kalkModule;
-}
-
-function setStatus(message, kind) {
-  demoStatus.textContent = message;
-  demoStatus.className = "status" + (kind ? " " + kind : "");
-}
-
-function friendlyError(err) {
-  const message = err && err.message ? String(err.message) : String(err);
-  if (err instanceof TypeError && /fetch|network|load/i.test(message)) {
-    return "Could not reach the endpoint. Check the URL, your connection, and that the endpoint allows browser (CORS) requests.";
+  /**
+   * Loads the gai bundle, once.
+   *
+   * @return {Promise<object>} The gai module.
+   */
+  async ensureGai() {
+    if (!this._gai) {
+      this._gai = await import("./gai.min.js");
+    }
+    return this._gai;
   }
-  return message;
-}
 
-function appendBubble(transcript, kind, text) {
-  const bubble = document.createElement("div");
-  bubble.className = "bubble " + kind;
-  bubble.textContent = text;
-  transcript.appendChild(bubble);
-  transcript.scrollTop = transcript.scrollHeight;
-  return bubble;
-}
-
-function appendToolLine(transcript, text) {
-  const line = document.createElement("div");
-  line.className = "tool-line";
-  line.textContent = text;
-  transcript.appendChild(line);
-  transcript.scrollTop = transcript.scrollHeight;
-}
-
-function setDemoEnabled(enabled) {
-  for (const id of ["chat", "agent"]) {
-    $(id + "-overlay").hidden = enabled;
-    $(id + "-input").disabled = !enabled;
-    $(id + "-send").disabled = !enabled;
+  /**
+   * Loads the Kalker WASM module, once.
+   *
+   * @return {Promise<object>} The initialized kalk module.
+   */
+  async ensureKalk() {
+    if (this._kalk) {
+      return this._kalk;
+    }
+    const kalkBg = await import("./third_party/kalk/kalk_bg.js");
+    const response = await fetch("./third_party/kalk/kalk_bg.wasm");
+    const bytes = await response.arrayBuffer();
+    const {instance} = await WebAssembly.instantiate(bytes, {"./kalk_bg.js": kalkBg});
+    kalkBg.__wbg_set_wasm(instance.exports);
+    kalkBg.__wbindgen_init_externref_table();
+    this._kalk = kalkBg;
+    return this._kalk;
   }
-  enableButton.textContent = enabled ? "Disable demos" : "Enable demos";
-  enableButton.setAttribute("aria-pressed", String(enabled));
-}
 
-demoForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (state.session) {
-    state.session = null;
-    apikeyInput.value = "";
-    setDemoEnabled(false);
-    setStatus("Demos disabled. The API key has been cleared from memory.", "");
-    return;
+  /**
+   * Builds, or returns the cached, Model for a session. Rebuilt only when the
+   * session object changed.
+   *
+   * @param {{endpoint: string, apiKey: string, model: string}} session The current demo session.
+   * @return {Promise<object>} The Model for that session.
+   */
+  async getModel(session) {
+    if (!this._model || this._modelSession !== session) {
+      const gai = await this.ensureGai();
+      const builder = new gai.ModelBuilder();
+      builder.setEndpoint(session.endpoint);
+      builder.setApiKey(session.apiKey);
+      builder.setModelName(session.model);
+      this._model = builder.build();
+      this._modelSession = session;
+    }
+    return this._model;
   }
-  const endpoint = endpointInput.value.trim().replace(/\/+$/, "");
-  const apiKey = apikeyInput.value.trim();
-  const model = modelInput.value.trim();
-  if (!/^https?:\/\//i.test(endpoint)) {
-    setStatus("The endpoint must be an http(s) URL.", "err");
-    return;
-  }
-  if (!model) {
-    setStatus("Please enter a model name.", "err");
-    return;
-  }
-  state.session = {endpoint, apiKey, model};
-  setDemoEnabled(true);
-  setStatus("Demos enabled. Your key stays in this tab and is sent only to " + endpoint + ".", "ok");
-});
 
-async function sendChat(event) {
-  event.preventDefault();
-  const input = $("chat-input");
-  const send = $("chat-send");
-  const transcript = $("chat-transcript");
-  const text = input.value.trim();
-  if (!text || !state.session) { return; }
-  appendBubble(transcript, "user", text);
-  input.value = "";
-  input.disabled = true;
-  send.disabled = true;
-  const pending = appendBubble(transcript, "assistant", "");
-  pending.classList.add("dots");
-  try {
-    const gai = await ensureGai();
-    const builder = new gai.ModelBuilder();
-    builder.setEndpoint(state.session.endpoint);
-    builder.setApiKey(state.session.apiKey);
-    builder.setModelName(state.session.model);
-    const model = builder.build();
-    const reply = await model.sendMessage(text).getCompleteResponse();
-    pending.remove();
-    appendBubble(transcript, "assistant", reply);
-  } catch (err) {
-    pending.remove();
-    appendBubble(transcript, "error", friendlyError(err));
-  } finally {
-    input.disabled = false;
-    send.disabled = false;
-    input.focus();
+  /**
+   * Drops the built Model, e.g. when the demos are disabled.
+   */
+  reset() {
+    this._model = null;
+    this._modelSession = null;
   }
 }
-$("chat-form").addEventListener("submit", sendChat);
 
-async function sendAgent(event) {
-  event.preventDefault();
-  const input = $("agent-input");
-  const send = $("agent-send");
-  const transcript = $("agent-transcript");
-  const text = input.value.trim();
-  if (!text || !state.session) { return; }
-  appendBubble(transcript, "user", text);
-  input.value = "";
-  input.disabled = true;
-  send.disabled = true;
-  const pending = appendBubble(transcript, "assistant", "");
-  pending.classList.add("dots");
-  try {
-    const gai = await ensureGai();
-    const kalk = await ensureKalk();
-    const kalkContext = new kalk.Context();
+/** Drives the landing page demos: the credentials form and the two live demos. */
+class LandingPresenter {
+  /**
+   * Looks up the elements the demos need and wires the event listeners.
+   */
+  constructor() {
+    this._runner = new GaiRunner();
+    this._session = null;
+    this._endpointInput = document.getElementById("endpoint");
+    this._apikeyInput = document.getElementById("apikey");
+    this._modelInput = document.getElementById("model");
+    this._demoStatus = document.getElementById("demo-status");
+    this._enableButton = document.getElementById("enable-demos");
 
-    const paramsBuilder = new gai.ToolObjectParamsBuilder();
-    paramsBuilder.addProperty(true, "expression", "string", EXPRESSION_DESCRIPTION);
-    const kalkerParams = paramsBuilder.build();
-
-    const kalkerBuilder = new gai.ToolBuilder();
-    kalkerBuilder.setName("calculate");
-    kalkerBuilder.setDescription(KALKER_DESCRIPTION);
-    kalkerBuilder.setParams(kalkerParams);
-    kalkerBuilder.setExecute(async (args) => {
-      const expression = String(args && args.expression != null ? args.expression : "");
-      try {
-        const result = kalkContext.evaluate(expression);
-        if (!result) {
-          return JSON.stringify({success: false, expression, error: "Could not parse expression."});
-        }
-        return JSON.stringify({success: true, expression, result: result.toString()});
-      } catch (err) {
-        return JSON.stringify({success: false, expression, error: String(err && err.message ? err.message : err)});
-      }
+    document.getElementById("demo-form").addEventListener("submit", (event) => {
+      this.toggleDemos(event);
     });
-    kalkerBuilder.setOnError((err) => JSON.stringify({
-      success: false,
-      error: "Calculation failed: " + (err && err.message ? err.message : String(err)),
-    }));
-    const kalkerTool = kalkerBuilder.build();
+    document.getElementById("chat-form").addEventListener("submit", (event) => {
+      this.sendChat(event);
+    });
+    document.getElementById("agent-form").addEventListener("submit", (event) => {
+      this.sendAgent(event);
+    });
+  }
 
-    const modelBuilder = new gai.ModelBuilder();
-    modelBuilder.setEndpoint(state.session.endpoint);
-    modelBuilder.setApiKey(state.session.apiKey);
-    modelBuilder.setModelName(state.session.model);
-    const model = modelBuilder.build();
+  /**
+   * Enables the demos from the credentials form, or disables them and clears
+   * the key from memory.
+   *
+   * @param {Event} event The form submit event.
+   */
+  toggleDemos(event) {
+    event.preventDefault();
+    if (this._session) {
+      this._session = null;
+      this._runner.reset();
+      this._apikeyInput.value = "";
+      this.setDemoEnabled(false);
+      this.setStatus("Demos disabled. The API key has been cleared from memory.", "");
+      return;
+    }
+    const endpoint = this._endpointInput.value.trim().replace(/\/+$/, "");
+    const apiKey = this._apikeyInput.value.trim();
+    const model = this._modelInput.value.trim();
+    if (!/^https?:\/\//i.test(endpoint)) {
+      this.setStatus("The endpoint must be an http(s) URL.", "err");
+      return;
+    }
+    if (!model) {
+      this.setStatus("Please enter a model name.", "err");
+      return;
+    }
+    this._session = {endpoint, apiKey, model};
+    this.setDemoEnabled(true);
+    this.setStatus(`Demos enabled. Your key stays in this tab and is sent only to ${endpoint}.`, "ok");
+  }
 
-    const agentBuilder = new gai.AgentBuilder();
-    agentBuilder.setModel(model);
-    agentBuilder.addTool(kalkerTool);
-    let renderedToolCalls = 0;
-    agentBuilder.setOnToolResults((turn) => {
-      const calls = turn.getResponses().filter((r) => r.getType() === "toolCall");
-      for (; renderedToolCalls < calls.length; renderedToolCalls++) {
+  /**
+   * Sends the chat message and renders the reply.
+   *
+   * @param {Event} event The form submit event.
+   */
+  async sendChat(event) {
+    event.preventDefault();
+    const input = document.getElementById("chat-input");
+    const send = document.getElementById("chat-send");
+    const transcript = document.getElementById("chat-transcript");
+    const text = input.value.trim();
+    if (!text) {
+      return;
+    }
+    if (!this._session) {
+      return;
+    }
+    this.appendBubble(transcript, "user", text);
+    input.value = "";
+    input.disabled = true;
+    send.disabled = true;
+    const pending = this.appendBubble(transcript, "assistant", "");
+    pending.classList.add("dots");
+    try {
+      const model = await this._runner.getModel(this._session);
+      const reply = await model.sendMessage(text).getCompleteResponse();
+      pending.remove();
+      this.appendBubble(transcript, "assistant", reply);
+    } catch (err) {
+      pending.remove();
+      this.appendBubble(transcript, "error", this.friendlyError(err));
+    } finally {
+      input.disabled = false;
+      send.disabled = false;
+      input.focus();
+    }
+  }
+
+  /**
+   * Sends the agent message, renders tool call lines as they complete, and
+   * renders the final reply.
+   *
+   * @param {Event} event The form submit event.
+   */
+  async sendAgent(event) {
+    event.preventDefault();
+    const input = document.getElementById("agent-input");
+    const send = document.getElementById("agent-send");
+    const transcript = document.getElementById("agent-transcript");
+    const text = input.value.trim();
+    if (!text) {
+      return;
+    }
+    if (!this._session) {
+      return;
+    }
+    this.appendBubble(transcript, "user", text);
+    input.value = "";
+    input.disabled = true;
+    send.disabled = true;
+    const pending = this.appendBubble(transcript, "assistant", "");
+    pending.classList.add("dots");
+    try {
+      const gai = await this._runner.ensureGai();
+      const kalk = await this._runner.ensureKalk();
+      // Fresh Context per send: variable definitions must not leak between questions.
+      const kalkContext = new kalk.Context();
+
+      const paramsBuilder = new gai.ToolObjectParamsBuilder();
+      paramsBuilder.addProperty(true, "expression", "string", EXPRESSION_DESCRIPTION);
+      const kalkerParams = paramsBuilder.build();
+
+      const kalkerBuilder = new gai.ToolBuilder();
+      kalkerBuilder.setName("calculate");
+      kalkerBuilder.setDescription(KALKER_DESCRIPTION);
+      kalkerBuilder.setParams(kalkerParams);
+      kalkerBuilder.setExecute(async (args) => {
+        const expression = String(args && args.expression != null ? args.expression : "");
         try {
-          const payload = JSON.parse(calls[renderedToolCalls].getPayload());
-          const args = typeof payload.arguments === "string" ? payload.arguments : JSON.stringify(payload.arguments);
-          let outcome = String(payload.result);
-          try {
-            const parsed = JSON.parse(outcome);
-            if (parsed && typeof parsed === "object" && "result" in parsed) {
-              outcome = String(parsed.result);
-            }
-          } catch (e) { /* result was not JSON; show it raw */ }
-          if (outcome.length > 140) { outcome = outcome.slice(0, 140) + "…"; }
-          appendToolLine(transcript, "→ " + payload.name + "(" + args + ") → " + (payload.error ? "error: " : "") + outcome);
-        } catch (e) {
-          appendToolLine(transcript, "→ tool call completed");
+          const result = kalkContext.evaluate(expression);
+          if (!result) {
+            return JSON.stringify({success: false, expression, error: "Could not parse expression."});
+          }
+          return JSON.stringify({success: true, expression, result: result.toString()});
+        } catch (err) {
+          return JSON.stringify({success: false, expression, error: String(err && err.message ? err.message : err)});
         }
-      }
-    });
+      });
+      kalkerBuilder.setOnError((err) => JSON.stringify({
+        success: false,
+        error: "Calculation failed: " + (err && err.message ? err.message : String(err)),
+      }));
+      const kalkerTool = kalkerBuilder.build();
 
-    const agent = agentBuilder.build();
-    const turn = agent.send(text);
-    const log = await turn.getCompleteLog();
-    pending.remove();
-    const chats = log.filter((r) => r.getType() === "chat");
-    const last = chats.length ? chats[chats.length - 1].getPayload() : "(no response)";
-    appendBubble(transcript, "assistant", last);
-  } catch (err) {
-    pending.remove();
-    appendBubble(transcript, "error", friendlyError(err));
-  } finally {
-    input.disabled = false;
-    send.disabled = false;
-    input.focus();
+      const model = await this._runner.getModel(this._session);
+
+      const agentBuilder = new gai.AgentBuilder();
+      agentBuilder.setModel(model);
+      agentBuilder.addTool(kalkerTool);
+      let renderedToolCalls = 0;
+      agentBuilder.setOnToolResults((turn) => {
+        const calls = turn.getResponses().filter((r) => r.getType() === "toolCall");
+        for (; renderedToolCalls < calls.length; renderedToolCalls++) {
+          try {
+            const payload = JSON.parse(calls[renderedToolCalls].getPayload());
+            const args = typeof payload.arguments === "string" ? payload.arguments : JSON.stringify(payload.arguments);
+            let outcome = String(payload.result);
+            try {
+              const parsed = JSON.parse(outcome);
+              if (parsed && typeof parsed === "object" && "result" in parsed) {
+                outcome = String(parsed.result);
+              }
+            } catch (e) { /* result was not JSON; show it raw */ }
+            if (outcome.length > 140) { outcome = outcome.slice(0, 140) + "…"; }
+            this.appendToolLine(transcript, "→ " + payload.name + "(" + args + ") → " + (payload.error ? "error: " : "") + outcome);
+          } catch (e) {
+            this.appendToolLine(transcript, "→ tool call completed");
+          }
+        }
+      });
+
+      const agent = agentBuilder.build();
+      const turn = agent.send(text);
+      const log = await turn.getCompleteLog();
+      pending.remove();
+      const chats = log.filter((r) => r.getType() === "chat");
+      const last = chats.length ? chats[chats.length - 1].getPayload() : "(no response)";
+      this.appendBubble(transcript, "assistant", last);
+    } catch (err) {
+      pending.remove();
+      this.appendBubble(transcript, "error", this.friendlyError(err));
+    } finally {
+      input.disabled = false;
+      send.disabled = false;
+      input.focus();
+    }
+  }
+
+  /**
+   * Translates an error into something readable. TypeError from fetch means the
+   * endpoint could not be reached or rejected the request.
+   *
+   * @param {Error} err The failure.
+   * @return {string} A user-facing message.
+   */
+  friendlyError(err) {
+    const message = err && err.message ? String(err.message) : String(err);
+    if (err instanceof TypeError && /fetch|network|load/i.test(message)) {
+      return FAILED_ENDPOINT_ERROR_STR;
+    }
+    return message;
+  }
+
+  /**
+   * Shows a status line under the credentials form.
+   *
+   * @param {string} message The text to show, or empty to clear.
+   * @param {string} kind "ok", "err" or "" for neutral.
+   */
+  setStatus(message, kind) {
+    this._demoStatus.textContent = message;
+    this._demoStatus.className = "status" + (kind ? " " + kind : "");
+  }
+
+  /**
+   * Appends a chat bubble and scrolls the transcript to the bottom.
+   *
+   * @param {HTMLElement} transcript The transcript element.
+   * @param {"user"|"assistant"|"error"} kind Which side and styling.
+   * @param {string} text The text to render.
+   * @return {HTMLElement} The bubble that was appended.
+   */
+  appendBubble(transcript, kind, text) {
+    const bubble = document.createElement("div");
+    bubble.className = "bubble " + kind;
+    bubble.textContent = text;
+    transcript.appendChild(bubble);
+    transcript.scrollTop = transcript.scrollHeight;
+    return bubble;
+  }
+
+  /**
+   * Appends a tool call line and scrolls the transcript to the bottom.
+   *
+   * @param {HTMLElement} transcript The transcript element.
+   * @param {string} text The tool line to render.
+   */
+  appendToolLine(transcript, text) {
+    const line = document.createElement("div");
+    line.className = "tool-line";
+    line.textContent = text;
+    transcript.appendChild(line);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  /**
+   * Toggles the demo inputs and the locked-state overlays.
+   *
+   * @param {boolean} enabled True to enable the demos, false to disable and lock them.
+   */
+  setDemoEnabled(enabled) {
+    for (const id of ["chat", "agent"]) {
+      document.getElementById(id + "-overlay").hidden = enabled;
+      document.getElementById(id + "-input").disabled = !enabled;
+      document.getElementById(id + "-send").disabled = !enabled;
+    }
+    this._enableButton.textContent = enabled ? "Disable demos" : "Enable demos";
+    this._enableButton.setAttribute("aria-pressed", String(enabled));
   }
 }
-$("agent-form").addEventListener("submit", sendAgent);
+
+new LandingPresenter();
 </script>
 </body>
 </html>

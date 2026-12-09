@@ -25,7 +25,7 @@ test/qunit.css
 dist/
 
 # Landing page vendored assets (see support/install_site_deps.sh)
-landing/vendor/
+landing/third_party/
 _site/
 _site-docs/
 .tools/
