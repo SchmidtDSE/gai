@@ -1,28 +1,236 @@
 # Gai
-A tiny client-side JS harness for OpenAI API compatible endpoints, usable fully in the browser. Gai is a temporary name and this project is an early prototype.
+Globally embeddable AI harness.
 
-<br>
+Gai is a temporary name and this project is an early prototype.
 
-## Objective
-Some DSE projects offer AI assistant support through LLMs.txt but integrated chat may be useful for government partners:
+[Landing page](https://schmidtdse.github.io/gai/) · [Quickstart](https://schmidtdse.github.io/gai/quickstart.html) · [API documentation](https://schmidtdse.github.io/gai/jsdoc/) · [Design specification](spec.md)
 
- - **Accessible**: Some partners cannot easily install new software. Gai works fully in-browser without any external install.
- - **Private**: Users choose which endpoint their data goes to. DSE does not host servers for this.
- - **Independent**: Users can use this software without engaging DSE or its partners. They just open the web page.
+## Purpose
+Based on [GLEN](https://schmidtdse.github.io/glen/), this JS microlibrary offers a generalized AI harness running fully in browser. Gai lets you add a large language model (LLM) behind an OpenAI API compatible endpoint to any webpage, letting the user's browser connect to AI directly without any other software install or involving your own servers.
 
-Gai is vanilla JS for easy re-use in projects regardless of npm integration. See [spec.md](spec.md) for the design.
+Supporting tool calls and MCP, here are some things you can build with Gai:
 
-<br>
+ - Embedded chatbot helping users navigate and understand documentation.
+ - AI assistant for using browser-based tools.
+ - LLM user support to fill out forms or complete online workflows.
+ - Intelligent processing of user files while keeping those files on the user's machine.
 
-## Use without a build tool
-Besides importing the ES modules in `js/` directly, a build produces minified single-file versions in `dist/` (see [DEVELOPING.md](DEVELOPING.md)): `gai.min.js` for ES modules and `gai.iife.min.js`, a classic script which defines the global `gai`. Load `gai.min.js` with `<script type="module">` (a plain `<script>` cannot use `import`).
+All you need is static hosting. See [spec.md](spec.md) for the design.
 
-<br>
+## Setup
+Gai can be added a few different ways. The snippets below import from `./gai.min.js`; adjust the path to wherever you host the bundle (or use the ES module build).
 
-## Development
-See [DEVELOPING.md](DEVELOPING.md) for setup and [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+As an ES module (minified), for example with `<script type="module">`:
 
-<br>
+```html
+<script type="module">
+  import {ModelBuilder} from "./gai.min.js";
+  const modelBuilder = new ModelBuilder();
+</script>
+```
 
-## License
-Released under the BSD-3-Clause license. See [LICENSE.md](LICENSE.md).
+As a classic script, which defines the global `gai` (works from `file://` too):
+
+```html
+<script src="gai.iife.min.js"></script>
+<script>
+  const modelBuilder = new gai.ModelBuilder();
+</script>
+```
+
+Or as plain ES modules with no build step at all: import the files in [js/](js/) directly.
+
+We recommend downloading these from our GitHub Pages at the following URLs instead of using a CDN:
+
+ - [gai.min.js](https://schmidtdse.github.io/gai/gai.min.js) (ES module)
+ - [gai.iife.min.js](https://schmidtdse.github.io/gai/gai.iife.min.js) (classic script, defines the global `gai`)
+
+Each is published with a source map alongside it.
+
+## Usage
+This is a full sequenced guide to getting Gai working for you. If you would rather try it in the browser first, the [landing page](https://schmidtdse.github.io/gai/) has interactive demos that run against your own endpoint and API key (the key stays in your browser and is only sent to the endpoint you configure).
+
+### Adding chat
+We can start by creating a Model which can only talk but can't use tools.
+
+```javascript
+import {ModelBuilder} from "./gai.min.js";
+
+const modelBuilder = new ModelBuilder();
+modelBuilder.setEndpoint("https://openrouter.ai/api/v1");
+modelBuilder.setApiKey("sk-or-...");
+modelBuilder.setModelName("thinkingmachines/inkling-2-small");
+
+const model = modelBuilder.build();
+
+const response = await model.sendMessage("Howdy!").getCompleteResponse();
+console.log(response);
+```
+
+Quite a few options are available for configuring how the model works, which can be carried over to tool use later as well.
+
+<details>
+<summary>More info about model and model builder</summary>
+
+`ModelBuilder` methods (all optional, all must be called before `build()`):
+
+| Method | Default | Description |
+| --- | --- | --- |
+| `setEndpoint(url)` | `https://openrouter.ai/api/v1` | Base URL of an OpenAI API compatible endpoint. `/chat/completions` is appended. |
+| `setApiKey(key)` | `""` | API key sent as a bearer token. A blank key omits the `Authorization` header. |
+| `setModelName(name)` | `thinkingmachines/inkling-2-small` | Model to request. |
+| `setTemperature(t)` | `0` | Sampling temperature, between 0 and 2. |
+| `setTopP(p)` | `1` | Nucleus sampling parameter, between 0 and 1. |
+| `setSeed(seed)` / `clearSeed()` | unset | Seed for reproducible sampling. |
+| `setMaxTokens(n)` / `clearMaxTokens()` | `16000` | Maximum tokens to generate; a positive integer. |
+| `setReasoning(flag)` | `true` | Whether to ask the model to reason. |
+| `setPromptCache(flag)` | `false` | Ask the provider to cache the prompt prefix. |
+| `setResponseTimeout(seconds)` / `clearResponseTimeout()` | `300` | Per-request timeout; a positive integer. |
+| `setClientHeaderHosts(hosts)` | `[]` | Host suffixes (e.g. `["nrp-nautilus.io"]`) that receive the `X-Client` attribution header. |
+| `setReasoningType(name)` | `"OpenRouter"` | How the reasoning flag is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
+| `setSessionId(id)` / `useRandomSessionId()` | random | Positive integer session id sent with requests. |
+| `setTransportStrategy(strategy)` | `FetchTransportStrategy` | Custom transport, mainly for testing. |
+
+Callbacks can also be added for UI. Each takes a callback whose argument is the `Prompt`: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError` and `setOnRetry`.
+
+The built `Model` is immutable and has a getter for every setting above. `sendMessage(message)` returns a `Prompt` immediately and never sends tools or a tool choice; use the Agent layer for tool use. A `Prompt` has `cancel()`, `getCompleteResponse(): Promise<string>`, `getReasoning(): string | null`, `getError(): Error | null`, `getRetryCount(): number`, `isCancelled(): boolean`, `getChatId(): number`, `getUserMessage(): string` and `getToolCalls(): [ToolCall]` (empty unless the model requested tools through an Agent). Transient failures (timeouts, network errors, 5xx and 429) are retried once automatically.
+</details>
+
+### Creating a tool
+In addition to chatting, we can build tools for our AI to use. We will use [Kalker](https://kalker.xyz) which helps our LLM perform calculations. We will do this by building upon our prior model that we created in the prior step.
+
+First, we specify how the tool can be used. In this case there is just a single property in the parameters passed to Kalker. It contains the expression to be evaluated.
+
+```javascript
+import {ToolObjectParamsBuilder} from "./gai.min.js";
+
+const EXPRESSION_DESCRIPTION =
+  "A mathematical expression to evaluate, for example '2 + 2' or 'sin(pi / 2)'. " +
+  "Supports variables, functions, derivatives and integrals.";
+
+const paramsBuilder = new ToolObjectParamsBuilder();
+paramsBuilder.addProperty(
+  true,  // Required
+  "expression",  // Name
+  "string",  // Type
+  EXPRESSION_DESCRIPTION  // Full description
+);
+const kalkerParams = paramsBuilder.build();
+```
+
+Next, we can register the tool using that set of parameters.
+
+```javascript
+import {ToolBuilder} from "./gai.min.js";
+
+const KALKER_DESCRIPTION =
+  "Evaluate a mathematical expression using the Kalker calculator and return the result.";
+
+const kalkerBuilder = new ToolBuilder();
+kalkerBuilder.setName("calculate");
+kalkerBuilder.setDescription(KALKER_DESCRIPTION);
+kalkerBuilder.setParams(kalkerParams);
+
+kalkerBuilder.setExecute(async (args) => {
+  const expression = args.expression;
+  const out = await kalker.evaluate(expression);
+  return JSON.stringify({
+    success: true,
+    expression: expression,
+    result: out,
+  });
+});
+
+kalkerBuilder.setOnError((err) => JSON.stringify({
+  success: false,
+  error: `Calculation failed: ${err.message}`,
+}));
+
+const kalkerTool = kalkerBuilder.build();
+```
+
+Note that this callback could execute any JS function. `execute` is called as `execute(args, signal)` where `signal` is an `AbortSignal` that aborts when the turn is cancelled or the tool times out, so it can be passed on to `fetch` or similar. `setExecuteTimeout(seconds)` limits how long a call may take; a timeout fails only that call and the turn continues.
+
+### Creating an agent
+Finally, giving our model access to tools makes it into an agent.
+
+```javascript
+import {AgentBuilder} from "./gai.min.js";
+
+const agentBuilder = new AgentBuilder();
+agentBuilder.setModel(model);
+agentBuilder.addTool(kalkerTool);
+
+const agent = agentBuilder.build();
+const turn = agent.send("What is 5 + 5? Please use Kalker.");
+const log = await turn.getCompleteLog();
+```
+
+<details>
+<summary>More details about approval</summary>
+
+By default, tool calls are auto-approved. To have the user confirm each call before it runs, pass `false` to `setAutoApprove` and register `setOnToolProposal`. The callback receives the `Turn` and a `ToolRequest`:
+
+```javascript
+agentBuilder.setAutoApprove(false);
+agentBuilder.setOnToolProposal((turn, request) => {
+  const ok = window.confirm(`Allow ${request.getName()}(${request.getArguments()})?`);
+  if (ok) {
+    request.approve();
+  } else {
+    request.deny("User declined");
+  }
+});
+```
+
+A `ToolRequest` has `getId()`, `getName()`, `getArguments()` (raw JSON string), `getStatus()` (`"pending"`, `"approved"` or `"denied"`), `getReason()`, `approve()` and `deny(reason)`. The first decision wins and later calls are no-ops. `onToolProposal` is not called when auto-approve is on; if the callback throws, the call is denied. Denying a call stops the turn, exactly like cancelling it: the call is logged with `error: true`, no tool runs, and `getCompleteLog()` rejects with an `AbortError`.
+</details>
+
+Like with the model, there are lots of options to customize how an agent works. These are largely done through the builder.
+
+<details>
+<summary>More info about agent and agent builder</summary>
+
+`AgentBuilder` methods:
+
+| Method | Default | Description |
+| --- | --- | --- |
+| `setModel(model)` | required | The `Model` to use. `build()` throws if unset. |
+| `addTool(tool)` | none | Register a built `Tool`. Throws on duplicate names. |
+| `getTools()` | `[]` | The tools, in the order added. |
+| `setTurnMaxTools(n)` / `clearTurnMaxTools()` | unset | Positive integer cap on tool calls per turn. At the limit the turn wraps up with a summary and `Turn.isCheckpoint()` is true. |
+| `setToolChoice(choice)` | `"auto"` | `"auto"`, `"required"` (first round only) or `"none"`. Sent only when tools exist; never sent by the Model layer. |
+| `setAutoApprove(flag)` | `true` | `false` routes every call through `onToolProposal`. |
+
+Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnToolProposal(turn, request)`, `setOnToolExecuting(turn, request)`, `setOnToolResults`, `setOnResponse`, `setOnError`, `setOnRetry`, and `setOnCheckpoint` (fires once, after `onResponse`, when the turn resolves at the tool-call limit).
+
+The built `Agent` is immutable and has getters for these values. `agent.send(message)` returns a `Turn` immediately. A `Turn` has `cancel()`, `isCancelled()`, `isCheckpoint()`, `isResumable()`, `getConversation()`, `getChatId()`, `getUserMessage()`, `getResponses()`, `getError()`, `getRetryCount()` and `getCompleteLog(): Promise<TurnResponse[]>`. Each `TurnResponse` has `getType()` (`"reasoning"`, `"chat"` or `"toolCall"`) and `getPayload()` (for `"toolCall"`, a JSON string `{id, name, arguments, result, error}`). A turn that resolved at the tool limit can be continued with `agent.resume(turn, "message")`.
+</details>
+
+## Building
+Convinced? Interested in contributing to Gai or putting Gai into your own projects?
+
+### Developing
+Gai is pure JS in the [js directory](https://github.com/SchmidtDSE/gai/tree/main/js). See [DEVELOPING.md](DEVELOPING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Open Source
+Uses open source:
+
+ - [esbuild](https://esbuild.github.io/) under [MIT](https://github.com/evanw/esbuild/blob/main/LICENSE.md).
+ - [ESLint](https://eslint.org/) under [MIT](https://github.com/eslint/eslint/blob/main/LICENSE).
+ - [Grunt](https://gruntjs.com/) under [MIT](https://github.com/gruntjs/grunt/blob/main/LICENSE).
+ - [grunt-contrib-connect](https://github.com/gruntjs/grunt-contrib-connect) under [MIT](https://github.com/gruntjs/grunt-contrib-connect/blob/main/LICENSE-MIT).
+ - [grunt-contrib-qunit](https://github.com/gruntjs/grunt-contrib-qunit) under [MIT](https://github.com/gruntjs/grunt-contrib-qunit/blob/main/LICENSE-MIT).
+ - [QUnit](https://qunitjs.com/) under [MIT](https://github.com/qunitjs/qunit/blob/main/LICENSE.txt).
+ - [JSDoc](https://jsdoc.app/) under [Apache-2.0](https://github.com/jsdoc/jsdoc/blob/main/LICENSE).
+ - [Puppeteer](https://pptr.dev/) under [Apache-2.0](https://github.com/puppeteer/puppeteer/blob/main/LICENSE).
+ - [pnpm](https://pnpm.io/) under [MIT](https://github.com/pnpm/pnpm/blob/main/LICENSE).
+ - [Comrak](https://comrak.ee/) under [BSD-2-Clause](https://github.com/kivikakk/comrak/blob/main/COPYING) (documentation build only).
+ - [Prism](https://prismjs.com/) under [MIT](https://github.com/PrismJS/prism/blob/v2/LICENSE) (landing page only).
+ - [kalk (`@paddim8/kalk`)](https://github.com/PaddiM8/kalker) under [MIT](https://github.com/PaddiM8/kalker/blob/master/LICENSE) (landing page demo only).
+ - [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), [Crimson Pro](https://github.com/googlefonts/crimsonpro) and [DM Mono](https://github.com/googlefonts/dm-mono) under the [SIL Open Font License 1.1](https://openfontlicense.org/) (landing page only).
+
+Some build scripts use pnpm.
+
+### License
+This project's code is available under the [BSD-3-Clause license](LICENSE.md). All documentation is available under the [Creative Commons CC-BY 4.0 International License](https://creativecommons.org/licenses/by/4.0/deed.en).
