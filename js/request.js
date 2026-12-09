@@ -171,11 +171,23 @@ class ParsedResponse {
    */
   constructor(content, reasoning, toolCalls) {
     const self = this;
-    /** @private {string} Response text without think blocks. */
+    /**
+     * Response text without think blocks.
+     * @private
+     * @type {string}
+     */
     self._content = content;
-    /** @private {string|null} Reasoning text or null if there was none. */
+    /**
+     * Reasoning text or null if there was none.
+     * @private
+     * @type {string|null}
+     */
     self._reasoning = reasoning;
-    /** @private {Array<ToolCall>} Tool calls requested by the model. */
+    /**
+     * Tool calls requested by the model.
+     * @private
+     * @type {Array<ToolCall>}
+     */
     self._toolCalls = Object.freeze(toolCalls.slice());
     Object.freeze(self);
   }

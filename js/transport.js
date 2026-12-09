@@ -49,13 +49,25 @@ class TransportResponse {
    */
   constructor(status, headers, body) {
     const self = this;
-    /** @private {number} The HTTP status code. */
+    /**
+     * The HTTP status code.
+     * @private
+     * @type {number}
+     */
     self._status = status;
-    /** @private {Object<string, string>} Frozen headers with lowercased names. */
+    /**
+     * Frozen headers with lowercased names.
+     * @private
+     * @type {Object<string, string>}
+     */
     self._headers = Object.freeze(Object.fromEntries(
       Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
     ));
-    /** @private {string} The response body text. */
+    /**
+     * The response body text.
+     * @private
+     * @type {string}
+     */
     self._body = body;
     Object.freeze(self);
   }

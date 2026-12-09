@@ -83,9 +83,17 @@ class McpToolHeader {
    */
   constructor(name, path) {
     const self = this;
-    /** @private {string} The name from the annotation. */
+    /**
+     * The name from the annotation.
+     * @private
+     * @type {string}
+     */
     self._name = name;
-    /** @private {Array<string>} Frozen property names leading to the argument. */
+    /**
+     * Frozen property names leading to the argument.
+     * @private
+     * @type {Array<string>}
+     */
     self._path = Object.freeze([...path]);
     Object.freeze(self);
   }
@@ -137,9 +145,17 @@ class McpToolHeaders {
    */
   constructor(headers, problem) {
     const self = this;
-    /** @private {Array<McpToolHeader>} Frozen annotated arguments. */
+    /**
+     * Frozen annotated arguments.
+     * @private
+     * @type {Array<McpToolHeader>}
+     */
     self._headers = Object.freeze([...headers]);
-    /** @private {string|null} Why the annotations are invalid or null. */
+    /**
+     * Why the annotations are invalid or null.
+     * @private
+     * @type {string|null}
+     */
     self._problem = problem;
     Object.freeze(self);
   }
@@ -177,11 +193,23 @@ class SchemaWalker {
    */
   constructor() {
     const self = this;
-    /** @private {Array<McpToolHeader>} The annotations found. */
+    /**
+     * The annotations found.
+     * @private
+     * @type {Array<McpToolHeader>}
+     */
     self._headers = [];
-    /** @private {Set<string>} Lowercase names already used. */
+    /**
+     * Lowercase names already used.
+     * @private
+     * @type {Set<string>}
+     */
     self._names = new Set();
-    /** @private {string|null} The first problem or null. */
+    /**
+     * The first problem or null.
+     * @private
+     * @type {string|null}
+     */
     self._problem = null;
   }
 

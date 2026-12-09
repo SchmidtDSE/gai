@@ -31,9 +31,17 @@ class TurnResponse {
    */
   constructor(type, payload) {
     const self = this;
-    /** @private {string} One of the TurnResponseType values. */
+    /**
+     * One of the TurnResponseType values.
+     * @private
+     * @type {string}
+     */
     self._type = type;
-    /** @private {string} Text of the response. */
+    /**
+     * Text of the response.
+     * @private
+     * @type {string}
+     */
     self._payload = payload;
     Object.freeze(self);
   }
@@ -70,33 +78,89 @@ class TurnState {
    */
   constructor() {
     const self = this;
-    /** @private {Array<TurnResponse>} Responses collected so far. */
+    /**
+     * Responses collected so far.
+     * @private
+     * @type {Array<TurnResponse>}
+     */
     self._responses = [];
-    /** @private {boolean} Whether the turn has resolved or rejected. */
+    /**
+     * Whether the turn has resolved or rejected.
+     * @private
+     * @type {boolean}
+     */
     self._settled = false;
-    /** @private {boolean} Whether cancel took effect. */
+    /**
+     * Whether cancel took effect.
+     * @private
+     * @type {boolean}
+     */
     self._cancelled = false;
-    /** @private {boolean} Whether the turn ended at the turn max tools limit. */
+    /**
+     * Whether the turn ended at the turn max tools limit.
+     * @private
+     * @type {boolean}
+     */
     self._checkpoint = false;
-    /** @private {Array<Object>|null} Frozen conversation kept if the turn is resumable. */
+    /**
+     * Frozen conversation kept if the turn is resumable.
+     * @private
+     * @type {Array<Object>|null}
+     */
     self._conversation = null;
-    /** @private {AbortController} Aborted on cancel so in-flight work can be raced against it. */
+    /**
+     * Aborted on cancel so in-flight work can be raced against it.
+     * @private
+     * @type {AbortController}
+     */
     self._controller = new AbortController();
-    /** @private {Prompt|null} Prompt of the model call in progress. */
+    /**
+     * Prompt of the model call in progress.
+     * @private
+     * @type {Prompt|null}
+     */
     self._activePrompt = null;
-    /** @private {Array<ToolRequest>} Requests waiting for a decision. */
+    /**
+     * Requests waiting for a decision.
+     * @private
+     * @type {Array<ToolRequest>}
+     */
     self._pending = [];
-    /** @private {Error|null} Model failure which rejected the turn. */
+    /**
+     * Model failure which rejected the turn.
+     * @private
+     * @type {Error|null}
+     */
     self._error = null;
-    /** @private {number} Model retries over all rounds. */
+    /**
+     * Model retries over all rounds.
+     * @private
+     * @type {number}
+     */
     self._retryCount = 0;
-    /** @private {number} Tool calls answered so far. */
+    /**
+     * Tool calls answered so far.
+     * @private
+     * @type {number}
+     */
     self._toolCallCount = 0;
-    /** @private {function(Array<TurnResponse>): void} Resolves the complete log. */
+    /**
+     * Resolves the complete log.
+     * @private
+     * @type {function(Array<TurnResponse>): void}
+     */
     self._resolve = null;
-    /** @private {function(Error): void} Rejects the complete log. */
+    /**
+     * Rejects the complete log.
+     * @private
+     * @type {function(Error): void}
+     */
     self._reject = null;
-    /** @private {Promise<Array<TurnResponse>>} Settles with the turn. */
+    /**
+     * Settles with the turn.
+     * @private
+     * @type {Promise<Array<TurnResponse>>}
+     */
     self._promise = new Promise((resolve, reject) => {
       self._resolve = resolve;
       self._reject = reject;
@@ -341,11 +405,23 @@ class Turn {
    */
   constructor(chatId, userMessage, state) {
     const self = this;
-    /** @private {number} Integer identifying this turn. */
+    /**
+     * Integer identifying this turn.
+     * @private
+     * @type {number}
+     */
     self._chatId = chatId;
-    /** @private {string} Message sent by the user. */
+    /**
+     * Message sent by the user.
+     * @private
+     * @type {string}
+     */
     self._userMessage = userMessage;
-    /** @private {TurnState} Shared internal state. */
+    /**
+     * Shared internal state.
+     * @private
+     * @type {TurnState}
+     */
     self._state = state;
 
     self._handleUnobservedTurn();

@@ -75,9 +75,17 @@ class ServerSentEventDataReader {
    */
   constructor(body) {
     const self = this;
-    /** @private {Array<string>} The data of each event read which has some, in order. */
+    /**
+     * The data of each event read which has some, in order.
+     * @private
+     * @type {Array<string>}
+     */
     self._events = [];
-    /** @private {Array<string>} The data lines of the event being read. */
+    /**
+     * The data lines of the event being read.
+     * @private
+     * @type {Array<string>}
+     */
     self._dataLines = [];
 
     body.split(/\r\n|\r|\n/).forEach((line) => self._readLine(line));
@@ -157,9 +165,17 @@ class JsonRpcResponseParser {
    */
   constructor(response, id) {
     const self = this;
-    /** @private {{getHeader: function(string): ?string, getBody: function(): string}} Response. */
+    /**
+     * Response.
+     * @private
+     * @type {{getHeader: function(string): ?string, getBody: function(): string}}
+     */
     self._response = response;
-    /** @private {number} The id of the request which was sent. */
+    /**
+     * The id of the request which was sent.
+     * @private
+     * @type {number}
+     */
     self._id = id;
   }
 
@@ -344,9 +360,17 @@ class McpError extends Error {
     super(message);
     const self = this;
     self.name = "McpError";
-    /** @private {number|null} The JSON-RPC error code or null. */
+    /**
+     * The JSON-RPC error code or null.
+     * @private
+     * @type {number|null}
+     */
     self._code = Number.isInteger(code) ? code : null;
-    /** @private {*} Deep frozen data from the server or null. */
+    /**
+     * Deep frozen data from the server or null.
+     * @private
+     * @type {*}
+     */
     self._data = getIfNoneOrDefault(data, null) === null ? null : deepFreezeJsonCopy(data, "Data");
     Object.freeze(self);
   }
@@ -392,11 +416,23 @@ class McpToolDefinition {
     const self = this;
     requireNonEmptyString(name, "Name");
     const hasSchema = isObject(inputSchema) && inputSchema.type === "object";
-    /** @private {string} The name of the tool. */
+    /**
+     * The name of the tool.
+     * @private
+     * @type {string}
+     */
     self._name = name;
-    /** @private {string} The description, empty if the server gave none. */
+    /**
+     * The description, empty if the server gave none.
+     * @private
+     * @type {string}
+     */
     self._description = getStringOrDefault(description, "");
-    /** @private {Object} Deep frozen JSON schema of the arguments. */
+    /**
+     * Deep frozen JSON schema of the arguments.
+     * @private
+     * @type {Object}
+     */
     self._inputSchema = hasSchema ? deepFreezeJsonCopy(inputSchema, "Input schema") : EMPTY_SCHEMA;
     Object.freeze(self);
   }
@@ -444,9 +480,17 @@ class McpReply {
    */
   constructor(result, response) {
     const self = this;
-    /** @private {*} The result member of the JSON-RPC response. */
+    /**
+     * The result member of the JSON-RPC response.
+     * @private
+     * @type {*}
+     */
     self._result = result;
-    /** @private {TransportResponse} The HTTP response which held it. */
+    /**
+     * The HTTP response which held it.
+     * @private
+     * @type {TransportResponse}
+     */
     self._response = response;
     Object.freeze(self);
   }
@@ -505,18 +549,34 @@ class ToolEnumerator {
    * @example
    * const enumerator = new ToolEnumerator(async (cursor) => fetchResult(cursor));
    *
-   * @param {function(string|null): Promise<*>} fetchPage Gets the result of one tools/list
+   * @param {function((string|null)): Promise<*>} fetchPage Gets the result of one tools/list
    *     request given the cursor of the previous page or null for the first.
    */
   constructor(fetchPage) {
     const self = this;
-    /** @private {function(string|null): Promise<*>} Gets the result of one page. */
+    /**
+     * Gets the result of one page.
+     * @private
+     * @type {function((string|null)): Promise<*>}
+     */
     self._fetchPage = fetchPage;
-    /** @private {string|null} Cursor of the next page or null for the first or after the last. */
+    /**
+     * Cursor of the next page or null for the first or after the last.
+     * @private
+     * @type {string|null}
+     */
     self._cursor = null;
-    /** @private {number} Pages requested so far. */
+    /**
+     * Pages requested so far.
+     * @private
+     * @type {number}
+     */
     self._pages = 0;
-    /** @private {Array<McpToolDefinition>} The tools read so far. */
+    /**
+     * The tools read so far.
+     * @private
+     * @type {Array<McpToolDefinition>}
+     */
     self._definitions = [];
   }
 
@@ -643,21 +703,53 @@ class McpHttpExchange {
    */
   constructor(builder, reservedHeaders, reservedHeaderPrefixes) {
     const self = this;
-    /** @private {string} URL of the MCP endpoint. */
+    /**
+     * URL of the MCP endpoint.
+     * @private
+     * @type {string}
+     */
     self._endpoint = builder.getEndpoint();
-    /** @private {Object<string, string>} Frozen headers sent with every request. */
+    /**
+     * Frozen headers sent with every request.
+     * @private
+     * @type {Object<string, string>}
+     */
     self._headers = builder.getHeaders();
-    /** @private {ResponseTransportStrategy} Strategy used to send requests. */
+    /**
+     * Strategy used to send requests.
+     * @private
+     * @type {ResponseTransportStrategy}
+     */
     self._transportStrategy = builder.getTransportStrategy();
-    /** @private {number|null} Seconds a request may take or null for no limit. */
+    /**
+     * Seconds a request may take or null for no limit.
+     * @private
+     * @type {number|null}
+     */
     self._requestTimeout = builder.getRequestTimeout();
-    /** @private {TimerHooks} Timer hooks used for request timeouts. */
+    /**
+     * Timer hooks used for request timeouts.
+     * @private
+     * @type {TimerHooks}
+     */
     self._timer = builder.getTimer();
-    /** @private {Array<string>} Lowercase header names dropped from the builder headers. */
+    /**
+     * Lowercase header names dropped from the builder headers.
+     * @private
+     * @type {Array<string>}
+     */
     self._reservedHeaders = Object.freeze([...reservedHeaders]);
-    /** @private {Array<string>} Lowercase header name prefixes dropped from the builder headers. */
+    /**
+     * Lowercase header name prefixes dropped from the builder headers.
+     * @private
+     * @type {Array<string>}
+     */
     self._reservedHeaderPrefixes = Object.freeze([...(reservedHeaderPrefixes || [])]);
-    /** @private {number} Last request id used, never reset. */
+    /**
+     * Last request id used, never reset.
+     * @private
+     * @type {number}
+     */
     self._lastId = 0;
   }
 

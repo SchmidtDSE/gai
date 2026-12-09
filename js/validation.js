@@ -450,11 +450,23 @@ class JsonParseResult {
    */
   constructor(isValid, value, errorMessage) {
     const self = this;
-    /** @private {boolean} True if the text parsed. */
+    /**
+     * True if the text parsed.
+     * @private
+     * @type {boolean}
+     */
     self._isValid = isValid;
-    /** @private {*} The parsed value or null. */
+    /**
+     * The parsed value or null.
+     * @private
+     * @type {*}
+     */
     self._value = value;
-    /** @private {string|null} Why parsing failed or null. */
+    /**
+     * Why parsing failed or null.
+     * @private
+     * @type {string|null}
+     */
     self._errorMessage = errorMessage;
     Object.freeze(self);
   }

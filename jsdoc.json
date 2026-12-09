@@ -1,0 +1,16 @@
+{
+  "source": {
+    "include": ["js/"],
+    "includePattern": "\\.js$"
+  },
+  "opts": {
+    "destination": "_site-docs/jsdoc",
+    "recurse": true
+  },
+  "plugins": [],
+  "templates": {
+    "default": {
+      "outputSourceFiles": true
+    }
+  }
+}

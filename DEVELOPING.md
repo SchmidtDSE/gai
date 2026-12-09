@@ -76,6 +76,17 @@ python3 -m http.server -d _site 8000 # or any static server
 
 <br>
 
+## Documentation
+`quickstart.md` is the source for the quickstart page, and [JSDoc](https://jsdoc.app/) comments in `js/` are the source for the API reference. Both are built by:
+
+```bash
+bash ./support/build_docs.sh
+```
+
+This writes `_site-docs/quickstart.html` (quickstart.md rendered by [Comrak](https://comrak.ee/), which is downloaded hash-checked on first run) and `_site-docs/jsdoc/` (JSDoc, configured in `jsdoc.json`). `bash ./support/build_site.sh` copies both into `_site/`. The GitHub Pages workflow builds both as artifacts and deploys them alongside the bundles and the landing page. `jsdoc` is a dev dependency; Comrak is not — the script fetches a pinned, hash-checked binary if `comrak` is not already on the PATH.
+
+<br>
+
 ## Style
 ```bash
 pnpm exec eslint ./js/*.js

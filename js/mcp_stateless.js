@@ -118,13 +118,29 @@ class McpStatelessClient {
    */
   constructor(builder) {
     const self = this;
-    /** @private {McpHttpExchange} Sends the messages. */
+    /**
+     * Sends the messages.
+     * @private
+     * @type {McpHttpExchange}
+     */
     self._exchange = new McpHttpExchange(builder, RESERVED_HEADERS, RESERVED_HEADER_PREFIXES);
-    /** @private {boolean} True once connect was called and disconnect was not. */
+    /**
+     * True once connect was called and disconnect was not.
+     * @private
+     * @type {boolean}
+     */
     self._connected = false;
-    /** @private {Map<string, McpToolHeaders>} Annotated arguments by name of tool listed. */
+    /**
+     * Annotated arguments by name of tool listed.
+     * @private
+     * @type {Map<string, McpToolHeaders>}
+     */
     self._toolHeaders = new Map();
-    /** @private {Map<string, string>} Why each tool listed was ignored, by name. */
+    /**
+     * Why each tool listed was ignored, by name.
+     * @private
+     * @type {Map<string, string>}
+     */
     self._rejected = new Map();
   }
 

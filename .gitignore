@@ -27,3 +27,5 @@ dist/
 # Landing page vendored assets (see support/install_site_deps.sh)
 landing/vendor/
 _site/
+_site-docs/
+.tools/
