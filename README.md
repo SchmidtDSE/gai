@@ -1,9 +1,9 @@
 # Gai
 Globally embeddable AI harness.
 
-Gai is a temporary name and this project is an early prototype.
+[Demo / documentation](https://schmidtdse.github.io/gai/) · [Quickstart](https://github.com/SchmidtDSE/gai/blob/main/quickstart.md) · [API details](https://schmidtdse.github.io/gai/jsdoc/)
 
-[Landing page](https://schmidtdse.github.io/gai/) · [Quickstart](https://github.com/SchmidtDSE/gai/blob/main/quickstart.md) · [API documentation](https://schmidtdse.github.io/gai/jsdoc/) · [Design specification](spec.md)
+<br>
 
 ## Purpose
 Based on [GLEN](https://schmidtdse.github.io/glen/), this JS microlibrary offers a generalized AI harness running fully in browser. Gai lets you add a large language model (LLM) behind an OpenAI API compatible endpoint to any webpage, letting the user's browser connect to AI directly without any other software install or involving your own servers.
@@ -15,7 +15,7 @@ Supporting tool calls and MCP, here are some things you can build with Gai:
  - LLM user support to fill out forms or complete online workflows.
  - Intelligent processing of user files while keeping those files on the user's machine.
 
-All you need is static hosting. See [spec.md](spec.md) for the design.
+<br>
 
 ## Setup
 Gai can be added a few different ways. The snippets below import from `./gai.min.js`; adjust the path to wherever you host the bundle (or use the ES module build).
@@ -46,6 +46,8 @@ We recommend downloading these from our GitHub Pages at the following URLs inste
  - [gai.iife.min.js](https://schmidtdse.github.io/gai/gai.iife.min.js) (classic script, defines the global `gai`)
 
 Each is published with a source map alongside it.
+
+<br>
 
 ## Usage
 This is a full sequenced guide to getting Gai working for you. If you would rather try it in the browser first, the [landing page](https://schmidtdse.github.io/gai/) has interactive demos that run against your own endpoint and API key (the key stays in your browser and is only sent to the endpoint you configure).
@@ -207,6 +209,8 @@ Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `se
 The built `Agent` is immutable and has getters for these values. `agent.send(message)` returns a `Turn` immediately. A `Turn` has `cancel()`, `isCancelled()`, `isCheckpoint()`, `isResumable()`, `getConversation()`, `getChatId()`, `getUserMessage()`, `getResponses()`, `getError()`, `getRetryCount()` and `getCompleteLog(): Promise<TurnResponse[]>`. Each `TurnResponse` has `getType()` (`"reasoning"`, `"chat"` or `"toolCall"`) and `getPayload()` (for `"toolCall"`, a JSON string `{id, name, arguments, result, error}`). A turn that resolved at the tool limit can be continued with `agent.resume(turn, "message")`.
 </details>
 
+<br>
+
 ## Building
 Convinced? Interested in contributing to Gai or putting Gai into your own projects?
 
@@ -232,5 +236,7 @@ Uses open source:
 
 Some build scripts use pnpm. Third-party copies of the landing page assets live in `landing/third_party/` (downloaded by `support/install_site_deps.sh`, hashes in `support/dep_hashes.json`) with their licenses in `landing/third_party/licenses/`.
 
-### License
+<br>
+
+## License
 This project's code is available under the [BSD-3-Clause license](LICENSE.md). All documentation is available under the [Creative Commons CC-BY 4.0 International License](https://creativecommons.org/licenses/by/4.0/deed.en).
