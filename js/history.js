@@ -74,13 +74,14 @@ function trimHistory(messages, maxMessages) {
       boundaries.push(i);
     }
   }
-  for (let b = 0; b < boundaries.length; b++) {
-    const next = b + 1 < boundaries.length ? boundaries[b + 1] : messages.length;
+  // Drop whole oldest rounds, but never the current (last) round, even if it alone exceeds the cap.
+  for (let b = 0; b < boundaries.length - 1; b++) {
+    const next = boundaries[b + 1];
     if (messages.length - next <= maxMessages) {
       return messages.slice(next);
     }
   }
-  return messages.slice();
+  return messages.slice(boundaries[boundaries.length - 1]);
 }
 
 /**
