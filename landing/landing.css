@@ -310,7 +310,7 @@ nav.open .navtoggle .x {
   position:relative;
   overflow:hidden;
   background-color:var(--herobg);
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='41.57' height='72' viewBox='0 0 41.57 72'%3E%3Cg fill='none' stroke='%23C0B29E' stroke-opacity='0.35'%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(20.78 12)'/%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(0 48)'/%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(41.57 48)'/%3E%3C/g%3E%3C/svg%3E");
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='41.57' height='72' viewBox='0 0 41.57 72'%3E%3Cg fill='none' stroke='%23FFFFFF' stroke-opacity='0.35'%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(20.78 12)'/%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(0 48)'/%3E%3Cpath d='M0 -24 L20.78 -12 L20.78 12 L0 24 L-20.78 12 L-20.78 -12 Z' transform='translate(41.57 48)'/%3E%3C/g%3E%3C/svg%3E");
   color:var(--heroink);
   border-bottom:1px solid var(--line)
 }
