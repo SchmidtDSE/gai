@@ -20,6 +20,7 @@ mkdir -p _site
 cp landing/landing.html _site/index.html
 cp landing/landing.css _site/landing.css
 cp landing/landing.js _site/landing.js
+cp landing/demo.js _site/demo.js
 cp landing/favicon.ico _site/favicon.ico
 cp -r landing/third_party _site/third_party
 cp dist/gai.min.js dist/gai.min.js.map dist/gai.iife.min.js dist/gai.iife.min.js.map _site/

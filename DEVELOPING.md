@@ -63,7 +63,7 @@ pnpm exec grunt test-bundle
 <br>
 
 ## Landing page
-The repository has a landing page (`landing/landing.html`, with its stylesheet in `landing/landing.css` and its classic script in `landing/landing.js`) deployed to GitHub Pages from the `main` branch by `.github/workflows/pages.yaml`. To preview it locally:
+The repository has a landing page (`landing/landing.html`, with its stylesheet in `landing/landing.css`, the classic script in `landing/landing.js` and the demos in `landing/demo.js`) deployed to GitHub Pages from the `main` branch by `.github/workflows/pages.yaml`. To preview it locally:
 
 ```bash
 pnpm run build                       # the page imports the real dist/gai.min.js

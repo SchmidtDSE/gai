@@ -1,11 +1,12 @@
 /**
- * Gai landing page: bundle picker and mobile nav toggle. Kept dependency-free
- * and separate from the module script so the page still works if the bundle
- * is missing.
+ * Gai landing page: bundle picker, mobile nav toggle and API key visibility.
+ * Kept dependency-free and separate from the module script so the page still
+ * works if the bundle is missing.
  */
 
 /**
- * Wires the navigation toggle and the bundle picker.
+ * Wires the navigation toggle, the bundle picker and the API key visibility
+ * toggle.
  */
 function main() {
   const toggle = document.getElementById("navtoggle");
@@ -25,6 +26,12 @@ function main() {
     if (window.Prism && visible) {
       Prism.highlightElement(visible);
     }
+  });
+
+  const apikeyToggle = document.getElementById("apikey-toggle");
+  const apikey = document.getElementById("apikey");
+  apikeyToggle.addEventListener("change", () => {
+    apikey.type = apikeyToggle.checked ? "text" : "password";
   });
 }
 
