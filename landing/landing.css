@@ -513,7 +513,7 @@ nav.open .navtoggle .x {
 
 @media(max-width:960px) {
   .setup-grid {
-    grid-template-columns:1fr
+    grid-template-columns:minmax(0,1fr)
   }
 }
 
@@ -599,12 +599,13 @@ code[class*="language-"] {
   grid-template-columns:minmax(0,1fr) minmax(0,1fr);
   gap:28px;
   margin-top:26px;
+  min-width:0;
   align-items:start
 }
 
 @media(max-width:960px) {
   .split {
-    grid-template-columns:1fr
+    grid-template-columns:minmax(0,1fr)
   }
 }
 
@@ -1022,4 +1023,15 @@ footer {
   cursor:pointer;
   user-select:none;
   white-space:nowrap
+}
+
+
+.setup-grid > *,
+.split > * {
+  min-width:0
+}
+
+details table {
+  display:block;
+  overflow-x:auto
 }
