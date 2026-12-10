@@ -15,6 +15,7 @@ import {
   makeTimeoutError,
   parseResponse,
 } from "./request.js";
+import {copyMessages, recordHistory, buildAssistantMessage} from "./history.js";
 import {
   DEFAULT_TIMER,
   TOOL_CHOICES,
@@ -232,6 +233,41 @@ class Model {
      * @type {TimerHooks}
      */
     self._timer = builder.getTimer();
+    /**
+     * Whether the model keeps a conversation history across sends.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._historyEnabled = builder.getHistoryEnabled();
+    /**
+     * Whether reasoning text is stored on assistant messages in the history.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._historyIncludeReasoning = builder.getHistoryIncludeReasoning();
+    /**
+     * Whether failed turns are recorded in the history.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._historyIncludeFailedTurns = builder.getHistoryIncludeFailedTurns();
+    /**
+     * Maximum number of messages kept in the history, or null for no limit.
+     *
+     * @private
+     * @type {number|null}
+     */
+    self._maxHistoryMessages = builder.getMaxHistoryMessages();
+    /**
+     * Stored conversation, oldest first.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._history = [];
     /**
      * Callback for onThinkingStart, a no-op by default.
      *
@@ -489,6 +525,64 @@ class Model {
   }
 
   /**
+   * Get whether the model keeps a conversation history.
+   *
+   * @return {boolean} True if the history is enabled.
+   */
+  getHistoryEnabled() {
+    const self = this;
+    return self._historyEnabled;
+  }
+
+  /**
+   * Get whether reasoning is stored on assistant messages in the history.
+   *
+   * @return {boolean} True if reasoning is included.
+   */
+  getHistoryIncludeReasoning() {
+    const self = this;
+    return self._historyIncludeReasoning;
+  }
+
+  /**
+   * Get whether failed turns are recorded in the history.
+   *
+   * @return {boolean} True if failed turns are recorded.
+   */
+  getHistoryIncludeFailedTurns() {
+    const self = this;
+    return self._historyIncludeFailedTurns;
+  }
+
+  /**
+   * Get the maximum number of messages kept in the history.
+   *
+   * @return {number|null} The maximum, or null for no limit.
+   */
+  getMaxHistoryMessages() {
+    const self = this;
+    return self._maxHistoryMessages;
+  }
+
+  /**
+   * Get a copy of the stored conversation history, oldest first.
+   *
+   * @return {Array<Object>} The stored messages.
+   */
+  getHistory() {
+    const self = this;
+    return copyMessages(self._history);
+  }
+
+  /**
+   * Drop all stored history messages.
+   */
+  clearHistory() {
+    const self = this;
+    self._history.length = 0;
+  }
+
+  /**
    * Send a message to the model. The request starts on the next microtask.
    *
    * @example
@@ -501,7 +595,23 @@ class Model {
   sendMessage(message) {
     const self = this;
     requireNonEmptyString(message, "Message");
-    return self._sendConversation([{role: "user", content: message}], [], null);
+    const outbound = self._historyEnabled ?
+      [...copyMessages(self._history), {role: "user", content: message}] :
+      [{role: "user", content: message}];
+    const prompt = self._sendConversation(outbound, [], null);
+    prompt.getCompleteResponse().then(
+      (content) => {
+        const assistant = buildAssistantMessage(
+          content,
+          prompt.getToolCalls(),
+          prompt.getReasoning(),
+          self._historyIncludeReasoning,
+        );
+        recordHistory(self, outbound, assistant, false);
+      },
+      () => recordHistory(self, outbound, null, true),
+    );
+    return prompt;
   }
 
   /**
@@ -813,6 +923,34 @@ class ModelBuilder {
      */
     self._sessionId = makeRandomSessionId();
     /**
+     * Whether the model keeps a conversation history across sends.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._historyEnabled = true;
+    /**
+     * Whether reasoning text is stored on assistant messages in the history.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._historyIncludeReasoning = false;
+    /**
+     * Whether failed turns are recorded in the history.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._historyIncludeFailedTurns = false;
+    /**
+     * Maximum number of messages kept in the history, or null for no limit.
+     *
+     * @private
+     * @type {number|null}
+     */
+    self._maxHistoryMessages = null;
+    /**
      * Timer hooks used for response timeouts.
      *
      * @private
@@ -971,6 +1109,46 @@ class ModelBuilder {
   getTimer() {
     const self = this;
     return self._timer;
+  }
+
+  /**
+   * Get whether the model keeps a conversation history.
+   *
+   * @return {boolean} True if the history is enabled.
+   */
+  getHistoryEnabled() {
+    const self = this;
+    return self._historyEnabled;
+  }
+
+  /**
+   * Get whether reasoning is stored on assistant messages in the history.
+   *
+   * @return {boolean} True if reasoning is included.
+   */
+  getHistoryIncludeReasoning() {
+    const self = this;
+    return self._historyIncludeReasoning;
+  }
+
+  /**
+   * Get whether failed turns are recorded in the history.
+   *
+   * @return {boolean} True if failed turns are recorded.
+   */
+  getHistoryIncludeFailedTurns() {
+    const self = this;
+    return self._historyIncludeFailedTurns;
+  }
+
+  /**
+   * Get the maximum number of messages kept in the history.
+   *
+   * @return {number|null} The maximum, or null for no limit.
+   */
+  getMaxHistoryMessages() {
+    const self = this;
+    return self._maxHistoryMessages;
   }
 
   /**
@@ -1224,6 +1402,66 @@ class ModelBuilder {
   useRandomSessionId() {
     const self = this;
     self._sessionId = makeRandomSessionId();
+  }
+
+  /**
+   * Set whether the model keeps a conversation history across sends. Default true.
+   *
+   * @param {boolean} flag True to enable the history.
+   */
+  setHistoryEnabled(flag) {
+    const self = this;
+    requireBoolean(flag, "History enabled");
+    self._historyEnabled = flag;
+  }
+
+  /**
+   * Set whether reasoning text is stored on assistant messages in the history. Default false.
+   *
+   * Storing reasoning is best effort and provider-dependent: OpenRouter accepts
+   * reasoning fields on assistant messages, other providers may ignore them.
+   *
+   * @param {boolean} flag True to store reasoning in the history.
+   */
+  setHistoryIncludeReasoning(flag) {
+    const self = this;
+    requireBoolean(flag, "History include reasoning");
+    self._historyIncludeReasoning = flag;
+  }
+
+  /**
+   * Set whether turns which fail or are cancelled are recorded in the history. Default false.
+   *
+   * A cancel which lands once the turn max tools limit is reached and every tool call is
+   * answered is treated as a completed turn and is recorded regardless of this flag.
+   *
+   * @param {boolean} flag True to record failed turns in the history.
+   */
+  setHistoryIncludeFailedTurns(flag) {
+    const self = this;
+    requireBoolean(flag, "History include failed turns");
+    self._historyIncludeFailedTurns = flag;
+  }
+
+  /**
+   * Set the maximum number of messages kept in the history. Oldest whole rounds are
+   * dropped first, so tool calls always travel with their tool results. A single round
+   * larger than the limit is kept whole.
+   *
+   * @param {number} maxMessages Positive integer.
+   */
+  setMaxHistoryMessages(maxMessages) {
+    const self = this;
+    requirePositiveInteger(maxMessages, "Max history messages");
+    self._maxHistoryMessages = maxMessages;
+  }
+
+  /**
+   * Remove the limit on the number of messages kept in the history.
+   */
+  clearMaxHistoryMessages() {
+    const self = this;
+    self._maxHistoryMessages = null;
   }
 
   /**

@@ -69,6 +69,25 @@ Useful options (see the [API documentation](https://schmidtdse.github.io/gai/jsd
 > **Using vLLM?** vLLM servers need `--enable-auto-tool-choice` and a matching `--tool-call-parser` (for example `--tool-call-parser hermes`) to accept the `tool_choice: "auto"` that the Agent sends. Without those flags, tool use fails even though plain chat works.
 
 
+## Memory between messages
+
+The model keeps a conversation history by default, so you do not have to thread messages by hand:
+
+```javascript
+const first = await model.sendMessage("My name is Gai.").getCompleteResponse();
+const second = await model.sendMessage("What is my name?").getCompleteResponse();
+// second knows the first message; the model saw it in the second request.
+```
+
+`model.getHistory()` returns a copy of the stored messages and `model.clearHistory()` empties them. An agent shares its model's history, and `agent.getHistory()` / `agent.clearHistory()` delegate to it. Cancelled and failed turns are not recorded (a cancel at the tool-call limit counts as completed); reasoning text is not stored unless you opt in.
+
+Useful options:
+
+ - `setHistoryEnabled(false)` to turn memory off (default `true`).
+ - `setHistoryIncludeReasoning(true)` to also store reasoning text on assistant messages (default `false`).
+ - `setHistoryIncludeFailedTurns(true)` to record turns which fail or are cancelled (default `false`).
+ - `setMaxHistoryMessages(n)` / `clearMaxHistoryMessages()` to cap the history; the oldest whole rounds are dropped first, so tool calls always keep their results.
+
 ## Adding a tool
 
 Tools let the model call your code. This example uses [Kalker](https://kalker.xyz) to evaluate math expressions. First describe the parameters:
