@@ -70,10 +70,16 @@ import {
 /**
  * Protocol revisions a client can be built for. This is not the list of revisions a server may
  * answer with in initialize (SUPPORTED_PROTOCOL_VERSIONS).
+  *
+  * @private
  */
 const CLIENT_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, STATELESS_PROTOCOL_VERSION]);
 
-/** How to make the client for each version in CLIENT_PROTOCOL_VERSIONS. */
+/**
+ * How to make the client for each version in CLIENT_PROTOCOL_VERSIONS.
+ *
+ * @private
+ */
 const CLIENT_FACTORIES = Object.freeze({
   [PROTOCOL_VERSION]: (builder) => new McpSessionClient(builder),
   [STATELESS_PROTOCOL_VERSION]: (builder) => new McpStatelessClient(builder),
@@ -94,17 +100,47 @@ class McpClientBuilder {
    */
   constructor() {
     const self = this;
-    /** @private {string|null} URL of the MCP endpoint or null if unset. */
+    /**
+     * URL of the MCP endpoint or null if unset.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._endpoint = null;
-    /** @private {Object<string, string>} Frozen headers sent with every request. */
+    /**
+     * Frozen headers sent with every request.
+     *
+     * @private
+     * @type {Object<string, string>}
+     */
     self._headers = Object.freeze({});
-    /** @private {ResponseTransportStrategy} Strategy used to send requests. */
+    /**
+     * Strategy used to send requests.
+     *
+     * @private
+     * @type {ResponseTransportStrategy}
+     */
     self._transportStrategy = new FetchTransportStrategy();
-    /** @private {number|null} Seconds a request may take or null for no limit. */
+    /**
+     * Seconds a request may take or null for no limit.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._requestTimeout = DEFAULT_REQUEST_TIMEOUT_SECONDS;
-    /** @private {TimerHooks} Timer hooks used for request timeouts. */
+    /**
+     * Timer hooks used for request timeouts.
+     *
+     * @private
+     * @type {TimerHooks}
+     */
     self._timer = DEFAULT_TIMER;
-    /** @private {string} Protocol revision the client is built for. */
+    /**
+     * Protocol revision the client is built for.
+     *
+     * @private
+     * @type {string}
+     */
     self._protocolVersion = PROTOCOL_VERSION;
   }
 

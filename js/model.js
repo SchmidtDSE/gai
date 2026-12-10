@@ -35,17 +35,41 @@ import {
   requireStrategy,
 } from "./validation.js";
 
-/** Endpoint used if none is given. */
+/**
+ * Endpoint used if none is given.
+ *
+ * @private
+ */
 const DEFAULT_ENDPOINT = "https://openrouter.ai/api/v1";
-/** Model name used if none is given. */
-const DEFAULT_MODEL_NAME = "deepseek/deepseek-v4.1-flash-1017";
-/** Path appended to the endpoint to reach chat completions. */
+/**
+ * Model name used if none is given.
+ *
+ * @private
+ */
+const DEFAULT_MODEL_NAME = "thinkingmachines/inkling-2-small";
+/**
+ * Path appended to the endpoint to reach chat completions.
+ *
+ * @private
+ */
 const COMPLETIONS_SUFFIX = "/chat/completions";
-/** Default response timeout in seconds. */
+/**
+ * Default response timeout in seconds.
+ *
+ * @private
+ */
 const DEFAULT_TIMEOUT_SECONDS = 300;
-/** Largest random session id (2^31 - 1). */
+/**
+ * Largest random session id (2^31 - 1).
+ *
+ * @private
+ */
 const MAX_SESSION_ID = 2147483647;
-/** Number of distinct Uint32 values (2^32), used to scale a random Uint32 into [0, 1). */
+/**
+ * Number of distinct Uint32 values (2^32), used to scale a random Uint32 into [0, 1).
+ *
+ * @private
+ */
 const UINT32_RANGE = 4294967296;
 
 /**
@@ -62,6 +86,8 @@ const UINT32_RANGE = 4294967296;
  *
  * @param {string} endpoint Base endpoint like https://openrouter.ai/api/v1.
  * @return {string} Full chat completions URL.
+  *
+  * @private
  */
 function getCompletionsUrl(endpoint) {
   const trimmed = endpoint.replace(/\/+$/, "");
@@ -75,6 +101,8 @@ function getCompletionsUrl(endpoint) {
  * number of distinct Uint32 values) to scale it into [0, 1), and Math.random otherwise.
  *
  * @return {number} Integer from 1 to 2^31 - 1.
+  *
+  * @private
  */
 function makeRandomSessionId() {
   const getRandom = () => {
@@ -99,47 +127,152 @@ class Model {
    */
   constructor(builder) {
     const self = this;
-    /** @private {string} Base endpoint URL. */
+    /**
+     * Base endpoint URL.
+     *
+     * @private
+     * @type {string}
+     */
     self._endpoint = builder.getEndpoint();
-    /** @private {string} API key, possibly empty. */
+    /**
+     * API key, possibly empty.
+     *
+     * @private
+     * @type {string}
+     */
     self._apiKey = builder.getApiKey();
-    /** @private {string} Name of the model requested. */
+    /**
+     * Name of the model requested.
+     *
+     * @private
+     * @type {string}
+     */
     self._modelName = builder.getModelName();
-    /** @private {TransportStrategy} Strategy used to send requests. */
+    /**
+     * Strategy used to send requests.
+     *
+     * @private
+     * @type {TransportStrategy}
+     */
     self._transportStrategy = builder.getTransportStrategy();
-    /** @private {number} Sampling temperature. */
+    /**
+     * Sampling temperature.
+     *
+     * @private
+     * @type {number}
+     */
     self._temperature = builder.getTemperature();
-    /** @private {number} Nucleus sampling probability. */
+    /**
+     * Nucleus sampling probability.
+     *
+     * @private
+     * @type {number}
+     */
     self._topP = builder.getTopP();
-    /** @private {number|null} Seed or null if unset. */
+    /**
+     * Seed or null if unset.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._seed = builder.getSeed();
-    /** @private {number|null} Maximum tokens or null if unlimited. */
+    /**
+     * Maximum tokens or null if unlimited.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._maxTokens = builder.getMaxTokens();
-    /** @private {boolean} Whether reasoning is requested. */
+    /**
+     * Whether reasoning is requested.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._reasoning = builder.getReasoning();
-    /** @private {boolean} Whether prompt caching is requested. */
+    /**
+     * Whether prompt caching is requested.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._promptCache = builder.getPromptCache();
-    /** @private {number|null} Timeout in seconds or null if cleared. */
+    /**
+     * Timeout in seconds or null if cleared.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._responseTimeout = builder.getResponseTimeout();
-    /** @private {Array<string>} Frozen array of host suffixes. */
+    /**
+     * Frozen array of host suffixes.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._clientHeaderHosts = builder.getClientHeaderHosts();
-    /** @private {string} Canonical reasoning strategy name. */
+    /**
+     * Canonical reasoning strategy name.
+     *
+     * @private
+     * @type {string}
+     */
     self._reasoningType = builder.getReasoningType();
-    /** @private {number} Session identifier. */
+    /**
+     * Session identifier.
+     *
+     * @private
+     * @type {number}
+     */
     self._sessionId = builder.getSessionId();
-    /** @private {TimerHooks} Timer hooks used for response timeouts. */
+    /**
+     * Timer hooks used for response timeouts.
+     *
+     * @private
+     * @type {TimerHooks}
+     */
     self._timer = builder.getTimer();
-    /** @private {function(Prompt): void} Callback for onThinkingStart, a no-op by default. */
+    /**
+     * Callback for onThinkingStart, a no-op by default.
+     *
+     * @private
+     * @type {function(Prompt): void}
+     */
     self._onThinkingStart = builder.getOnThinkingStart();
-    /** @private {function(Prompt): void} Callback for onThinkingEnd, a no-op by default. */
+    /**
+     * Callback for onThinkingEnd, a no-op by default.
+     *
+     * @private
+     * @type {function(Prompt): void}
+     */
     self._onThinkingEnd = builder.getOnThinkingEnd();
-    /** @private {function(Prompt): void} Callback for onReasoning, a no-op by default. */
+    /**
+     * Callback for onReasoning, a no-op by default.
+     *
+     * @private
+     * @type {function(Prompt): void}
+     */
     self._onReasoning = builder.getOnReasoning();
-    /** @private {function(Prompt): void} Callback for onResponse, a no-op by default. */
+    /**
+     * Callback for onResponse, a no-op by default.
+     *
+     * @private
+     * @type {function(Prompt): void}
+     */
     self._onResponse = builder.getOnResponse();
-    /** @private {function(Prompt): void} Callback for onError, a no-op by default. */
+    /**
+     * Callback for onError, a no-op by default.
+     *
+     * @private
+     * @type {function(Prompt): void}
+     */
     self._onError = builder.getOnError();
-    /** @private {function(Prompt): void} Callback for onRetry, a no-op by default. */
+    /**
+     * Callback for onRetry, a no-op by default.
+     *
+     * @private
+     * @type {function(Prompt): void}
+     */
     self._onRetry = builder.getOnRetry();
 
     Object.freeze(self);
@@ -382,7 +515,7 @@ class Model {
    * @param {Array<Object>} tools OpenAI tool definitions, possibly empty.
    * @param {string|null} toolChoice Tool choice (auto, required or none) or null to leave it to
    *     the provider. Must be null if there are no tools.
-   * @param {(function(Prompt): void)|null=} onRetry Called right after this model's own onRetry
+   * @param {function(Prompt): void} [onRetry] Called right after this model's own onRetry
    *     when a transient failure is about to be retried, or null for none.
    * @return {Prompt} Prompt whose getToolCalls lists any requested tools once resolved.
    */
@@ -445,7 +578,7 @@ class Model {
    * @param {PromptState} state State to update and settle.
    * @param {Prompt} prompt Prompt passed to callbacks.
    * @param {string} body JSON request body.
-   * @param {(function(Prompt): void)|null} onRetry Extra callback for a retry or null.
+   * @param {function(Prompt): void} [onRetry] Extra callback for a retry or null.
    */
   async _run(state, prompt, body, onRetry) {
     const self = this;
@@ -577,39 +710,114 @@ class Model {
  */
 class ModelBuilder {
   /**
-   * Create a builder with OpenRouter and DeepSeek defaults.
+   * Create a builder with OpenRouter and Inkling defaults.
    */
   constructor() {
     const self = this;
-    /** @private {string} Base endpoint URL. */
+    /**
+     * Base endpoint URL.
+     *
+     * @private
+     * @type {string}
+     */
     self._endpoint = DEFAULT_ENDPOINT;
-    /** @private {string} API key, possibly empty. */
+    /**
+     * API key, possibly empty.
+     *
+     * @private
+     * @type {string}
+     */
     self._apiKey = "";
-    /** @private {string} Name of the model requested. */
+    /**
+     * Name of the model requested.
+     *
+     * @private
+     * @type {string}
+     */
     self._modelName = DEFAULT_MODEL_NAME;
-    /** @private {TransportStrategy} Strategy used to send requests. */
+    /**
+     * Strategy used to send requests.
+     *
+     * @private
+     * @type {TransportStrategy}
+     */
     self._transportStrategy = new FetchTransportStrategy();
-    /** @private {number} Sampling temperature. */
+    /**
+     * Sampling temperature.
+     *
+     * @private
+     * @type {number}
+     */
     self._temperature = 0;
-    /** @private {number} Nucleus sampling probability. */
+    /**
+     * Nucleus sampling probability.
+     *
+     * @private
+     * @type {number}
+     */
     self._topP = 1;
-    /** @private {number|null} Seed or null if unset. */
+    /**
+     * Seed or null if unset.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._seed = null;
-    /** @private {number|null} Maximum tokens or null if unlimited. */
+    /**
+     * Maximum tokens or null if unlimited.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._maxTokens = 16000;
-    /** @private {boolean} Whether reasoning is requested. */
+    /**
+     * Whether reasoning is requested.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._reasoning = true;
-    /** @private {boolean} Whether prompt caching is requested. */
+    /**
+     * Whether prompt caching is requested.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._promptCache = false;
-    /** @private {number|null} Timeout in seconds or null if cleared. */
+    /**
+     * Timeout in seconds or null if cleared.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._responseTimeout = DEFAULT_TIMEOUT_SECONDS;
-    /** @private {Array<string>} Frozen array of host suffixes. */
+    /**
+     * Frozen array of host suffixes.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._clientHeaderHosts = Object.freeze([]);
-    /** @private {string} Canonical reasoning strategy name. */
+    /**
+     * Canonical reasoning strategy name.
+     *
+     * @private
+     * @type {string}
+     */
     self._reasoningType = DEFAULT_REASONING_TYPE;
-    /** @private {number} Session identifier. */
+    /**
+     * Session identifier.
+     *
+     * @private
+     * @type {number}
+     */
     self._sessionId = makeRandomSessionId();
-    /** @private {TimerHooks} Timer hooks used for response timeouts. */
+    /**
+     * Timer hooks used for response timeouts.
+     *
+     * @private
+     * @type {TimerHooks}
+     */
     self._timer = DEFAULT_TIMER;
 
     self._setDefaultCallbacks();

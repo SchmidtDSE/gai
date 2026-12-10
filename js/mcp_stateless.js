@@ -26,13 +26,25 @@ import {
   tryParseJson,
 } from "./validation.js";
 
-/** The protocol revision this client speaks. */
+/**
+ * The protocol revision this client speaks.
+ *
+ * @private
+ */
 const STATELESS_PROTOCOL_VERSION = "2026-07-28";
 
-/** Most times a server may answer one tools/call with input_required before giving up. */
+/**
+ * Most times a server may answer one tools/call with input_required before giving up.
+ *
+ * @private
+ */
 const MAX_INPUT_RETRIES = 10;
 
-/** Header names (lowercase) which the client always sets itself. */
+/**
+ * Header names (lowercase) which the client always sets itself.
+ *
+ * @private
+ */
 const RESERVED_HEADERS = Object.freeze([
   "accept",
   "content-type",
@@ -42,16 +54,32 @@ const RESERVED_HEADERS = Object.freeze([
   "mcp-session-id",
 ]);
 
-/** Prefixes (lowercase) of header names which the client always sets itself. */
+/**
+ * Prefixes (lowercase) of header names which the client always sets itself.
+ *
+ * @private
+ */
 const RESERVED_HEADER_PREFIXES = Object.freeze(["mcp-param-"]);
 
-/** JSON-RPC code of a server saying the headers do not match the body. */
+/**
+ * JSON-RPC code of a server saying the headers do not match the body.
+ *
+ * @private
+ */
 const HEADER_MISMATCH_CODE = -32020;
 
-/** JSON-RPC code of a server which does not speak the requested protocol version. */
+/**
+ * JSON-RPC code of a server which does not speak the requested protocol version.
+ *
+ * @private
+ */
 const UNSUPPORTED_VERSION_CODE = -32022;
 
-/** JSON-RPC code of a server which needs a capability the client did not declare. */
+/**
+ * JSON-RPC code of a server which needs a capability the client did not declare.
+ *
+ * @private
+ */
 const MISSING_CAPABILITY_CODE = -32021;
 
 /**
@@ -64,6 +92,8 @@ const MISSING_CAPABILITY_CODE = -32021;
  * @param {*} result The result member of a response.
  * @return {string} Either complete or input_required.
  * @throws {McpError} If the server sent another type.
+  *
+  * @private
  */
 function readResultType(result) {
   const type = isObject(result) ? result.resultType : undefined;
@@ -83,6 +113,8 @@ function readResultType(result) {
  *
  * @param {Object} result The result member.
  * @return {Object|null} The requests by key or null if there are none.
+  *
+  * @private
  */
 function getInputRequests(result) {
   const requests = result.inputRequests;
@@ -109,6 +141,8 @@ function getInputRequests(result) {
  * const client = builder.build();
  * await client.connect();
  * const text = await client.callTool("query", {sql_query: "SELECT 1"});
+  *
+  * @private
  */
 class McpStatelessClient {
   /**
@@ -118,13 +152,33 @@ class McpStatelessClient {
    */
   constructor(builder) {
     const self = this;
-    /** @private {McpHttpExchange} Sends the messages. */
+    /**
+     * Sends the messages.
+     *
+     * @private
+     * @type {McpHttpExchange}
+     */
     self._exchange = new McpHttpExchange(builder, RESERVED_HEADERS, RESERVED_HEADER_PREFIXES);
-    /** @private {boolean} True once connect was called and disconnect was not. */
+    /**
+     * True once connect was called and disconnect was not.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._connected = false;
-    /** @private {Map<string, McpToolHeaders>} Annotated arguments by name of tool listed. */
+    /**
+     * Annotated arguments by name of tool listed.
+     *
+     * @private
+     * @type {Map<string, McpToolHeaders>}
+     */
     self._toolHeaders = new Map();
-    /** @private {Map<string, string>} Why each tool listed was ignored, by name. */
+    /**
+     * Why each tool listed was ignored, by name.
+     *
+     * @private
+     * @type {Map<string, string>}
+     */
     self._rejected = new Map();
   }
 

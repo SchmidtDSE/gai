@@ -7,25 +7,53 @@
 
 import {isObject, isPlainObject} from "./validation.js";
 
-/** Prefix of the headers which mirror tool arguments. */
+/**
+ * Prefix of the headers which mirror tool arguments.
+ *
+ * @private
+ */
 const PARAM_HEADER_PREFIX = "Mcp-Param-";
 
-/** Most levels of a tool schema which are searched for x-mcp-header. */
+/**
+ * Most levels of a tool schema which are searched for x-mcp-header.
+ *
+ * @private
+ */
 const MAX_SCHEMA_DEPTH = 64;
 
-/** The name of the annotation which mirrors an argument into a header. */
+/**
+ * The name of the annotation which mirrors an argument into a header.
+ *
+ * @private
+ */
 const ANNOTATION = "x-mcp-header";
 
-/** Names which hold a map of schemas by name, so that its keys are not schema keywords. */
+/**
+ * Names which hold a map of schemas by name, so that its keys are not schema keywords.
+ *
+ * @private
+ */
 const SCHEMA_MAP_KEYS = Object.freeze(["properties", "$defs", "definitions", "patternProperties"]);
 
-/** Names which hold data, not schemas. */
+/**
+ * Names which hold data, not schemas.
+ *
+ * @private
+ */
 const SCHEMA_DATA_KEYS = Object.freeze(["enum", "const", "default", "examples"]);
 
-/** Schema types an annotated parameter may have. */
+/**
+ * Schema types an annotated parameter may have.
+ *
+ * @private
+ */
 const ANNOTATED_TYPES = Object.freeze(["string", "integer", "boolean"]);
 
-/** What a header name given by x-mcp-header must look like: a non-empty RFC 9110 token. */
+/**
+ * What a header name given by x-mcp-header must look like: a non-empty RFC 9110 token.
+ *
+ * @private
+ */
 const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /**
@@ -40,6 +68,8 @@ const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
  *
  * @param {string} text The text to check.
  * @return {boolean} True if the text needs no encoding.
+  *
+  * @private
  */
 function isHeaderSafe(text) {
   const isSentinel = text.startsWith("=?base64?") && text.endsWith("?=");
@@ -56,6 +86,8 @@ function isHeaderSafe(text) {
  *
  * @param {string} text The text to send.
  * @return {string} The text or its encoding.
+  *
+  * @private
  */
 function encodeHeaderValue(text) {
   if (isHeaderSafe(text)) {
@@ -73,6 +105,8 @@ function encodeHeaderValue(text) {
  * @example
  * const header = getToolHeaders(schema).getHeaders()[0];
  * header.getHeaderName();  // "Mcp-Param-Region"
+  *
+  * @private
  */
 class McpToolHeader {
   /**
@@ -83,9 +117,19 @@ class McpToolHeader {
    */
   constructor(name, path) {
     const self = this;
-    /** @private {string} The name from the annotation. */
+    /**
+     * The name from the annotation.
+     *
+     * @private
+     * @type {string}
+     */
     self._name = name;
-    /** @private {Array<string>} Frozen property names leading to the argument. */
+    /**
+     * Frozen property names leading to the argument.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._path = Object.freeze([...path]);
     Object.freeze(self);
   }
@@ -127,6 +171,8 @@ class McpToolHeader {
  * @example
  * const result = getToolHeaders(definition.getInputSchema());
  * result.getProblem();  // null if the annotations are valid
+  *
+  * @private
  */
 class McpToolHeaders {
   /**
@@ -137,9 +183,19 @@ class McpToolHeaders {
    */
   constructor(headers, problem) {
     const self = this;
-    /** @private {Array<McpToolHeader>} Frozen annotated arguments. */
+    /**
+     * Frozen annotated arguments.
+     *
+     * @private
+     * @type {Array<McpToolHeader>}
+     */
     self._headers = Object.freeze([...headers]);
-    /** @private {string|null} Why the annotations are invalid or null. */
+    /**
+     * Why the annotations are invalid or null.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._problem = problem;
     Object.freeze(self);
   }
@@ -167,6 +223,8 @@ class McpToolHeaders {
 
 /**
  * Collects the annotations while a schema is walked, keeping the first problem.
+  *
+  * @private
  */
 class SchemaWalker {
   /**
@@ -177,11 +235,26 @@ class SchemaWalker {
    */
   constructor() {
     const self = this;
-    /** @private {Array<McpToolHeader>} The annotations found. */
+    /**
+     * The annotations found.
+     *
+     * @private
+     * @type {Array<McpToolHeader>}
+     */
     self._headers = [];
-    /** @private {Set<string>} Lowercase names already used. */
+    /**
+     * Lowercase names already used.
+     *
+     * @private
+     * @type {Set<string>}
+     */
     self._names = new Set();
-    /** @private {string|null} The first problem or null. */
+    /**
+     * The first problem or null.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._problem = null;
   }
 
@@ -330,6 +403,8 @@ class SchemaWalker {
  *
  * @param {*} inputSchema The input schema of a tool, which has no annotations if not an object.
  * @return {McpToolHeaders} The annotations or the problem.
+  *
+  * @private
  */
 function getToolHeaders(inputSchema) {
   const walker = new SchemaWalker();
@@ -349,6 +424,8 @@ function getToolHeaders(inputSchema) {
  *
  * @param {*} value The argument, which is not undefined or null.
  * @return {string|null} The text or null if the value cannot be sent in a header.
+  *
+  * @private
  */
 function getHeaderText(value) {
   if (typeof value === "string") {
@@ -371,6 +448,8 @@ function getHeaderText(value) {
  * @param {Object} args The arguments.
  * @param {Array<string>} path Property names.
  * @return {*} The value or undefined if any step is missing or not an object.
+  *
+  * @private
  */
 function getAtPath(args, path) {
   let current = args;

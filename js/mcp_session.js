@@ -20,16 +20,26 @@ import {
   requireNonEmptyString,
 } from "./validation.js";
 
-/** The protocol revision this client asks for. */
+/**
+ * The protocol revision this client asks for.
+ *
+ * @private
+ */
 const PROTOCOL_VERSION = "2025-11-25";
 
 /**
  * Protocol revisions this client accepts from a server in its initialize answer. This is not the
  * list of revisions a client can be built for (see CLIENT_PROTOCOL_VERSIONS in mcp.js).
+  *
+  * @private
  */
 const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, "2025-06-18", "2025-03-26"]);
 
-/** Header names (lowercase) which the client always sets itself. */
+/**
+ * Header names (lowercase) which the client always sets itself.
+ *
+ * @private
+ */
 const RESERVED_HEADERS = Object.freeze([
   "accept",
   "content-type",
@@ -39,6 +49,8 @@ const RESERVED_HEADERS = Object.freeze([
 
 /**
  * Mutable state of the connection of one client: session and protocol version.
+  *
+  * @private
  */
 class McpSession {
   /**
@@ -46,13 +58,33 @@ class McpSession {
    */
   constructor() {
     const self = this;
-    /** @private {string|null} The Mcp-Session-Id of the server or null. */
+    /**
+     * The Mcp-Session-Id of the server or null.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._sessionId = null;
-    /** @private {string|null} The negotiated protocol version or null. */
+    /**
+     * The negotiated protocol version or null.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._protocolVersion = null;
-    /** @private {boolean} True once the handshake is complete. */
+    /**
+     * True once the handshake is complete.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._connected = false;
-    /** @private {Promise<void>|null} The handshake in progress or null. */
+    /**
+     * The handshake in progress or null.
+     *
+     * @private
+     * @type {Promise<void>|null}
+     */
     self._connectPromise = null;
   }
 
@@ -161,6 +193,8 @@ class McpSession {
  * const client = builder.build();
  * await client.connect();
  * const text = await client.callTool("query", {sql_query: "SELECT 1"});
+  *
+  * @private
  */
 class McpSessionClient {
   /**
@@ -170,9 +204,19 @@ class McpSessionClient {
    */
   constructor(builder) {
     const self = this;
-    /** @private {McpHttpExchange} Sends the messages. */
+    /**
+     * Sends the messages.
+     *
+     * @private
+     * @type {McpHttpExchange}
+     */
     self._exchange = new McpHttpExchange(builder, RESERVED_HEADERS);
-    /** @private {McpSession} State of the connection. */
+    /**
+     * State of the connection.
+     *
+     * @private
+     * @type {McpSession}
+     */
     self._session = new McpSession();
   }
 

@@ -63,7 +63,7 @@ function buildModelTests() {
       const modelBuilder = new ModelBuilder();
       modelBuilder.setEndpoint("https://openrouter.ai/api/v1");
       modelBuilder.setApiKey("sk-or-test");
-      modelBuilder.setModelName("deepseek/deepseek-v4.1-flash-1017");
+      modelBuilder.setModelName("thinkingmachines/inkling-2-small");
       modelBuilder.setTransportStrategy(mock);
 
       const model = modelBuilder.build();
@@ -81,7 +81,7 @@ function buildModelTests() {
       assert.strictEqual(call.headers["Authorization"], "Bearer sk-or-test");
       assert.strictEqual(call.headers["Content-Type"], "application/json");
       const sent = JSON.parse(call.message);
-      assert.strictEqual(sent.model, "deepseek/deepseek-v4.1-flash-1017");
+      assert.strictEqual(sent.model, "thinkingmachines/inkling-2-small");
       assert.deepEqual(sent.messages, [{role: "user", content: "What is 5 + 5?"}]);
     });
 
@@ -90,7 +90,7 @@ function buildModelTests() {
       builder.setTransportStrategy(makeMock(makeBody("x")));
       const model = builder.build();
       assert.strictEqual(model.getEndpoint(), "https://openrouter.ai/api/v1");
-      assert.strictEqual(model.getModelName(), "deepseek/deepseek-v4.1-flash-1017");
+      assert.strictEqual(model.getModelName(), "thinkingmachines/inkling-2-small");
       assert.strictEqual(model.getApiKey(), "");
     });
 

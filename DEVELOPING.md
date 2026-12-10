@@ -62,6 +62,31 @@ pnpm exec grunt test-bundle
 
 <br>
 
+## Landing page
+The repository has a landing page (`landing/landing.html`, with its stylesheet in `landing/landing.css`, the classic script in `landing/landing.js` and the demos in `landing/demo.js`) deployed to GitHub Pages from the `main` branch by `.github/workflows/pages.yaml`. To preview it locally:
+
+```bash
+pnpm run build                       # the page imports the real dist/gai.min.js
+bash ./support/install_site_deps.sh  # fonts, Prism and kalk (hash-checked, git-ignored)
+bash ./support/build_site.sh         # assemble _site/
+python3 -m http.server -d _site 8000 # or any static server
+```
+
+`landing/third_party/` is git-ignored and hash-checked in `support/install_site_deps.sh` (hashes also in `support/dep_hashes.json`). Licenses for the third-party assets are downloaded into `landing/third_party/licenses/` and ship with the site. The demos on the page call whatever OpenAI-compatible endpoint you configure in the page; nothing is sent anywhere else.
+
+<br>
+
+## Documentation
+The [quickstart](https://github.com/SchmidtDSE/gai/blob/main/quickstart.md) is kept as plain markdown (`quickstart.md`) and linked from the site and the README; it is not built into HTML. [JSDoc](https://jsdoc.app/) comments in `js/` are the source for the API reference, built by:
+
+```bash
+bash ./support/build_docs.sh
+```
+
+This writes `_site-docs/jsdoc/` (JSDoc, configured in `jsdoc.json`). `bash ./support/build_site.sh` copies it into `_site/`. The GitHub Pages workflow builds the JSDoc as an artifact and deploys it alongside the bundles and the landing page. `jsdoc` is a dev dependency.
+
+<br>
+
 ## Style
 ```bash
 pnpm exec eslint ./js/*.js

@@ -29,13 +29,25 @@ import {
   tryParseJson,
 } from "./validation.js";
 
-/** Text of the tool result for a call the user denied. */
+/**
+ * Text of the tool result for a call the user denied.
+ *
+ * @private
+ */
 const DENIED_TEXT = "The user denied this tool call.";
 
-/** Text of the tool result for a call beyond the turn max tools limit. */
+/**
+ * Text of the tool result for a call beyond the turn max tools limit.
+ *
+ * @private
+ */
 const LIMIT_TEXT = "Tool call limit reached for this turn.";
 
-/** Reason given to a tool request when the approval callback fails. */
+/**
+ * Reason given to a tool request when the approval callback fails.
+ *
+ * @private
+ */
 const APPROVAL_FAILED_REASON = "Approval handler failed.";
 
 /**
@@ -44,6 +56,8 @@ const APPROVAL_FAILED_REASON = "Approval handler failed.";
  * Callbacks are agent owned and independent of those on the ModelBuilder, which take a Prompt and
  * fire for every model call whoever makes it. A callback which throws or rejects is logged and
  * does not break the turn.
+  *
+  * @private
  */
 class AgentCallbacks {
   /**
@@ -53,25 +67,80 @@ class AgentCallbacks {
    */
   constructor(builder) {
     const self = this;
-    /** @private {Function} Callback for onThinkingStart. */
+    /**
+     * Called when the model starts thinking, once per model call. Takes the Turn as its argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onThinkingStart = builder.getOnThinkingStart();
-    /** @private {Function} Callback for onThinkingEnd. */
+    /**
+     * Called when a model call finishes, whatever the outcome. Takes the Turn as its argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onThinkingEnd = builder.getOnThinkingEnd();
-    /** @private {Function} Callback for onReasoning. */
+    /**
+     * Called when a model call returned reasoning text. Takes the Turn as its argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onReasoning = builder.getOnReasoning();
-    /** @private {Function} Callback for onToolProposal. */
+    /**
+     * Called for a tool request awaiting approval, never on auto-approve. Takes the Turn and the
+     * ToolRequest as its arguments; the first decision wins and later decisions are ignored.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onToolProposal = builder.getOnToolProposal();
-    /** @private {Function} Callback for onToolExecuting. */
+    /**
+     * Called right before a tool runs. Takes the Turn and the ToolRequest about to run as its
+     * arguments.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onToolExecuting = builder.getOnToolExecuting();
-    /** @private {Function} Callback for onToolResults. */
+    /**
+     * Called after all the tool calls of a round are answered. Takes the Turn as its argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onToolResults = builder.getOnToolResults();
-    /** @private {Function} Callback for onResponse. */
+    /**
+     * Called when the turn resolves. Takes the Turn as its argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onResponse = builder.getOnResponse();
-    /** @private {Function} Callback for onError. */
+    /**
+     * Called when the turn was rejected by a failure, never on cancel. Takes the Turn as its
+     * argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onError = builder.getOnError();
-    /** @private {Function} Callback for onRetry. */
+    /**
+     * Called when a model call is retried after a transient failure. Takes the Turn as its
+     * argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onRetry = builder.getOnRetry();
-    /** @private {Function} Callback for onCheckpoint. */
+    /**
+     * Called once, after onResponse, when a turn resolves at the turn max tools limit. Takes the
+     * Turn as its argument.
+     *
+     * @private
+     * @type {Function}
+     */
     self._onCheckpoint = builder.getOnCheckpoint();
     Object.freeze(self);
   }
@@ -305,6 +374,8 @@ class AgentCallbacks {
  *
  * @param {string} error Description of the failure.
  * @return {string} JSON text.
+  *
+  * @private
  */
 function makeBuiltInError(error) {
   return JSON.stringify({success: false, error: error});
@@ -315,6 +386,8 @@ function makeBuiltInError(error) {
  *
  * @param {number} count Tool calls made so far in the turn.
  * @return {string} Text of a user message.
+  *
+  * @private
  */
 function makeWrapUpMessage(count) {
   return `You have reached the tool call limit for this turn after ${count} tool calls. ` +
@@ -324,6 +397,8 @@ function makeWrapUpMessage(count) {
 
 /**
  * Immutable plan for one round of a turn.
+  *
+  * @private
  */
 class RoundPlan {
   /**
@@ -334,9 +409,19 @@ class RoundPlan {
    */
   constructor(toolChoice, isFinal) {
     const self = this;
-    /** @private {string|null} Tool choice to send. */
+    /**
+     * Tool choice to send.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._toolChoice = toolChoice;
-    /** @private {boolean} True for the wrap-up round. */
+    /**
+     * True for the wrap-up round.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._isFinal = isFinal;
     Object.freeze(self);
   }
@@ -364,6 +449,8 @@ class RoundPlan {
 
 /**
  * Immutable tool call checked before it runs.
+  *
+  * @private
  */
 class PreparedToolCall {
   /**
@@ -377,15 +464,40 @@ class PreparedToolCall {
    */
   constructor(call, tool, parsedArguments, error, loggedArguments) {
     const self = this;
-    /** @private {ToolCall} The call the model made. */
+    /**
+     * The call the model made.
+     *
+     * @private
+     * @type {ToolCall}
+     */
     self._call = call;
-    /** @private {Tool|null} The tool to run. */
+    /**
+     * The tool to run.
+     *
+     * @private
+     * @type {Tool|null}
+     */
     self._tool = tool;
-    /** @private {Object} Parsed arguments. */
+    /**
+     * Parsed arguments.
+     *
+     * @private
+     * @type {Object}
+     */
     self._arguments = parsedArguments;
-    /** @private {string|null} Built-in error text. */
+    /**
+     * Built-in error text.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._error = error;
-    /** @private {*} Arguments for the log. */
+    /**
+     * Arguments for the log.
+     *
+     * @private
+     * @type {*}
+     */
     self._loggedArguments = loggedArguments;
     Object.freeze(self);
   }
@@ -445,6 +557,8 @@ class PreparedToolCall {
  * Immutable outcome of the model call of one round.
  *
  * On success the error is null. On failure the prompt and content may be null.
+  *
+  * @private
  */
 class AgentTurnResponse {
   /**
@@ -454,13 +568,33 @@ class AgentTurnResponse {
    */
   constructor(builder) {
     const self = this;
-    /** @private {Prompt|null} Prompt returned by the model. */
+    /**
+     * Prompt returned by the model.
+     *
+     * @private
+     * @type {Prompt|null}
+     */
     self._prompt = builder.getPrompt();
-    /** @private {string|null} Complete response text. */
+    /**
+     * Complete response text.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._content = builder.getContent();
-    /** @private {*} What the call threw or null. */
+    /**
+     * What the call threw or null.
+     *
+     * @private
+     * @type {*}
+     */
     self._error = builder.getError();
-    /** @private {RoundPlan} Plan the round followed. */
+    /**
+     * Plan the round followed.
+     *
+     * @private
+     * @type {RoundPlan}
+     */
     self._plan = builder.getPlan();
     Object.freeze(self);
   }
@@ -514,6 +648,8 @@ class AgentTurnResponse {
  * responseBuilder.setPlan(plan);
  * responseBuilder.setContent("Hello");
  * const response = responseBuilder.build();
+  *
+  * @private
  */
 class AgentTurnResponseBuilder {
   /**
@@ -521,13 +657,33 @@ class AgentTurnResponseBuilder {
    */
   constructor() {
     const self = this;
-    /** @private {Prompt|null} Prompt returned by the model or null if unset. */
+    /**
+     * Prompt returned by the model or null if unset.
+     *
+     * @private
+     * @type {Prompt|null}
+     */
     self._prompt = null;
-    /** @private {string|null} Complete response text or null if unset. */
+    /**
+     * Complete response text or null if unset.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._content = null;
-    /** @private {*} What the call threw or null if unset. */
+    /**
+     * What the call threw or null if unset.
+     *
+     * @private
+     * @type {*}
+     */
     self._error = null;
-    /** @private {RoundPlan|null} Plan the round followed or null if unset. */
+    /**
+     * Plan the round followed or null if unset.
+     *
+     * @private
+     * @type {RoundPlan|null}
+     */
     self._plan = null;
   }
 
@@ -628,6 +784,8 @@ class AgentTurnResponseBuilder {
  * Make one per turn. It counts rounds and remembers whether the turn settled. The lambdas it is
  * given take no parameters, so the data of the current round is read back from the settler:
  * getLatestResponse and getRounds are current by the time resolveState is called.
+  *
+  * @private
  */
 class TurnSettler {
   /**
@@ -640,15 +798,40 @@ class TurnSettler {
    */
   constructor(executeTurn, resolveState) {
     const self = this;
-    /** @private {function(): Promise<AgentTurnResponse>} Makes one round. */
+    /**
+     * Makes one round.
+     *
+     * @private
+     * @type {function(): Promise<AgentTurnResponse>}
+     */
     self._executeTurn = executeTurn;
-    /** @private {function(): boolean} Records a round and says if the turn is over. */
+    /**
+     * Records a round and says if the turn is over.
+     *
+     * @private
+     * @type {function(): boolean}
+     */
     self._resolveState = resolveState;
-    /** @private {number} Rounds made so far. */
+    /**
+     * Rounds made so far.
+     *
+     * @private
+     * @type {number}
+     */
     self._rounds = 0;
-    /** @private {boolean} True once the turn is over. */
+    /**
+     * True once the turn is over.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._settled = false;
-    /** @private {AgentTurnResponse|null} Outcome of the latest round. */
+    /**
+     * Outcome of the latest round.
+     *
+     * @private
+     * @type {AgentTurnResponse|null}
+     */
     self._latestResponse = null;
   }
 
@@ -717,21 +900,61 @@ class Agent {
    */
   constructor(builder) {
     const self = this;
-    /** @private {Model} Model this agent sends to. */
+    /**
+     * Model this agent sends to.
+     *
+     * @private
+     * @type {Model}
+     */
     self._model = builder.getModel();
-    /** @private {Array<Tool>} Tools offered to the model. */
+    /**
+     * Tools offered to the model.
+     *
+     * @private
+     * @type {Array<Tool>}
+     */
     self._tools = builder.getTools();
-    /** @private {Map<string, Tool>} Tools by name. */
+    /**
+     * Tools by name.
+     *
+     * @private
+     * @type {Map<string, Tool>}
+     */
     self._toolsByName = new Map(self._tools.map((x) => [x.getName(), x]));
-    /** @private {Array<Object>} Tool definitions sent to the model. */
+    /**
+     * Tool definitions sent to the model.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
     self._toolDefinitions = Object.freeze(self._tools.map((x) => x.getDefinition()));
-    /** @private {number|null} Most tool calls in one turn or null for no maximum. */
+    /**
+     * Most tool calls in one turn or null for no maximum.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._turnMaxTools = builder.getTurnMaxTools();
-    /** @private {string} Tool choice, one of the AgentToolChoice values. */
+    /**
+     * Tool choice, one of the AgentToolChoice values.
+     *
+     * @private
+     * @type {string}
+     */
     self._toolChoice = builder.getToolChoice();
-    /** @private {boolean} Whether tool calls run without asking. */
+    /**
+     * Whether tool calls run without asking.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._autoApprove = builder.getAutoApprove();
-    /** @private {AgentCallbacks} Callbacks for UI. */
+    /**
+     * Callbacks for UI.
+     *
+     * @private
+     * @type {AgentCallbacks}
+     */
     self._callbacks = new AgentCallbacks(builder);
     Object.freeze(self);
   }
@@ -1691,37 +1914,117 @@ class AgentBuilder {
    */
   constructor() {
     const self = this;
-    /** @private {Model|null} Model the agent sends to or null if unset. */
+    /**
+     * Model the agent sends to or null if unset.
+     *
+     * @private
+     * @type {Model|null}
+     */
     self._model = null;
-    /** @private {Array<Tool>} Tools in the order added. */
+    /**
+     * Tools in the order added.
+     *
+     * @private
+     * @type {Array<Tool>}
+     */
     self._tools = [];
-    /** @private {number|null} Most tool calls in one turn or null for no maximum. */
+    /**
+     * Most tool calls in one turn or null for no maximum.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._turnMaxTools = null;
-    /** @private {string} Tool choice, one of the AgentToolChoice values. */
+    /**
+     * Tool choice, one of the AgentToolChoice values.
+     *
+     * @private
+     * @type {string}
+     */
     self._toolChoice = AgentToolChoice.AUTO;
-    /** @private {boolean} Whether tool calls run without asking. */
+    /**
+     * Whether tool calls run without asking.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._autoApprove = true;
-    /** @private {boolean} Whether onToolProposal was set, which manual approval needs. */
+    /**
+     * Whether onToolProposal was set, which manual approval needs.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._hasToolProposal = false;
-    /** @private {function(Turn): void} Callback for onThinkingStart, a no-op by default. */
+    /**
+     * Callback for onThinkingStart, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onThinkingStart = () => {};
-    /** @private {function(Turn): void} Callback for onThinkingEnd, a no-op by default. */
+    /**
+     * Callback for onThinkingEnd, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onThinkingEnd = () => {};
-    /** @private {function(Turn): void} Callback for onReasoning, a no-op by default. */
+    /**
+     * Callback for onReasoning, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onReasoning = () => {};
-    /** @private {function(Turn, ToolRequest): void} Callback for onToolProposal. */
+    /**
+     * Callback for onToolProposal.
+     *
+     * @private
+     * @type {function(Turn, ToolRequest): void}
+     */
     self._onToolProposal = () => {};
-    /** @private {function(Turn, ToolRequest): void} Callback for onToolExecuting. */
+    /**
+     * Callback for onToolExecuting.
+     *
+     * @private
+     * @type {function(Turn, ToolRequest): void}
+     */
     self._onToolExecuting = () => {};
-    /** @private {function(Turn): void} Callback for onToolResults, a no-op by default. */
+    /**
+     * Callback for onToolResults, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onToolResults = () => {};
-    /** @private {function(Turn): void} Callback for onResponse, a no-op by default. */
+    /**
+     * Callback for onResponse, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onResponse = () => {};
-    /** @private {function(Turn): void} Callback for onError, a no-op by default. */
+    /**
+     * Callback for onError, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onError = () => {};
-    /** @private {function(Turn): void} Callback for onRetry, a no-op by default. */
+    /**
+     * Callback for onRetry, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onRetry = () => {};
-    /** @private {function(Turn): void} Callback for onCheckpoint, a no-op by default. */
+    /**
+     * Callback for onCheckpoint, a no-op by default.
+     *
+     * @private
+     * @type {function(Turn): void}
+     */
     self._onCheckpoint = () => {};
   }
 

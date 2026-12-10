@@ -23,3 +23,9 @@ build/
 test/qunit.min.js
 test/qunit.css
 dist/
+
+# Landing page vendored assets (see support/install_site_deps.sh)
+landing/third_party/
+_site/
+_site-docs/
+.tools/

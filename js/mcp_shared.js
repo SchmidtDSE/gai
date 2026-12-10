@@ -21,7 +21,11 @@ import {
   tryParseJson,
 } from "./validation.js";
 
-/** Text returned for a tool result which holds nothing to show. */
+/**
+ * Text returned for a tool result which holds nothing to show.
+ *
+ * @private
+ */
 const EMPTY_RESULT_TEXT = "The tool returned no content.";
 
 /**
@@ -35,6 +39,8 @@ const EMPTY_RESULT_TEXT = "The tool returned no content.";
  * @param {string} method The method name like tools/call.
  * @param {Object=} params Parameters, left out if undefined.
  * @return {string} JSON text of the request.
+  *
+  * @private
  */
 function makeJsonRpcRequest(id, method, params) {
   return JSON.stringify({jsonrpc: "2.0", id: id, method: method, params: params});
@@ -49,6 +55,8 @@ function makeJsonRpcRequest(id, method, params) {
  * @param {string} method The method name like notifications/initialized.
  * @param {Object=} params Parameters, left out if undefined.
  * @return {string} JSON text of the notification.
+  *
+  * @private
  */
 function makeJsonRpcNotification(method, params) {
   return JSON.stringify({jsonrpc: "2.0", method: method, params: params});
@@ -63,6 +71,8 @@ function makeJsonRpcNotification(method, params) {
  * @example
  * const reader = new ServerSentEventDataReader("data: {\"a\": 1}\n\n: comment\n\ndata:\n\n");
  * reader.getEventData();  // ["{\"a\": 1}"]
+  *
+  * @private
  */
 class ServerSentEventDataReader {
   /**
@@ -75,9 +85,19 @@ class ServerSentEventDataReader {
    */
   constructor(body) {
     const self = this;
-    /** @private {Array<string>} The data of each event read which has some, in order. */
+    /**
+     * The data of each event read which has some, in order.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._events = [];
-    /** @private {Array<string>} The data lines of the event being read. */
+    /**
+     * The data lines of the event being read.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._dataLines = [];
 
     body.split(/\r\n|\r|\n/).forEach((line) => self._readLine(line));
@@ -143,6 +163,8 @@ class ServerSentEventDataReader {
  * @example
  * const message = new JsonRpcResponseParser(response, 1).getMessage();
  * message.result;
+  *
+  * @private
  */
 class JsonRpcResponseParser {
   /**
@@ -157,9 +179,19 @@ class JsonRpcResponseParser {
    */
   constructor(response, id) {
     const self = this;
-    /** @private {{getHeader: function(string): ?string, getBody: function(): string}} Response. */
+    /**
+     * Response.
+     *
+     * @private
+     * @type {{getHeader: function(string): ?string, getBody: function(): string}}
+     */
     self._response = response;
-    /** @private {number} The id of the request which was sent. */
+    /**
+     * The id of the request which was sent.
+     *
+     * @private
+     * @type {number}
+     */
     self._id = id;
   }
 
@@ -291,6 +323,8 @@ class JsonRpcResponseParser {
  * @param {*} result The result of tools/call.
  * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
+  *
+  * @private
  */
 function getResultText(result, isAnyStructuredAllowed) {
   const safeResult = isObject(result) ? result : {};
@@ -313,13 +347,25 @@ function getResultText(result, isAnyStructuredAllowed) {
   }
 }
 
-/** Default seconds a request may take. */
+/**
+ * Default seconds a request may take.
+ *
+ * @private
+ */
 const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
 
-/** Most pages of tools which listTools follows before giving up. */
+/**
+ * Most pages of tools which listTools follows before giving up.
+ *
+ * @private
+ */
 const MAX_TOOL_PAGES = 100;
 
-/** Input schema of a tool which has none or whose schema is not an object schema. */
+/**
+ * Input schema of a tool which has none or whose schema is not an object schema.
+ *
+ * @private
+ */
 const EMPTY_SCHEMA = deepFreezeJsonCopy({type: "object", properties: {}}, "Schema");
 
 /**
@@ -344,9 +390,19 @@ class McpError extends Error {
     super(message);
     const self = this;
     self.name = "McpError";
-    /** @private {number|null} The JSON-RPC error code or null. */
+    /**
+     * The JSON-RPC error code or null.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._code = Number.isInteger(code) ? code : null;
-    /** @private {*} Deep frozen data from the server or null. */
+    /**
+     * Deep frozen data from the server or null.
+     *
+     * @private
+     * @type {*}
+     */
     self._data = getIfNoneOrDefault(data, null) === null ? null : deepFreezeJsonCopy(data, "Data");
     Object.freeze(self);
   }
@@ -392,11 +448,26 @@ class McpToolDefinition {
     const self = this;
     requireNonEmptyString(name, "Name");
     const hasSchema = isObject(inputSchema) && inputSchema.type === "object";
-    /** @private {string} The name of the tool. */
+    /**
+     * The name of the tool.
+     *
+     * @private
+     * @type {string}
+     */
     self._name = name;
-    /** @private {string} The description, empty if the server gave none. */
+    /**
+     * The description, empty if the server gave none.
+     *
+     * @private
+     * @type {string}
+     */
     self._description = getStringOrDefault(description, "");
-    /** @private {Object} Deep frozen JSON schema of the arguments. */
+    /**
+     * Deep frozen JSON schema of the arguments.
+     *
+     * @private
+     * @type {Object}
+     */
     self._inputSchema = hasSchema ? deepFreezeJsonCopy(inputSchema, "Input schema") : EMPTY_SCHEMA;
     Object.freeze(self);
   }
@@ -434,6 +505,8 @@ class McpToolDefinition {
 
 /**
  * Immutable pairing of the result of a request with the HTTP response which carried it.
+  *
+  * @private
  */
 class McpReply {
   /**
@@ -444,9 +517,19 @@ class McpReply {
    */
   constructor(result, response) {
     const self = this;
-    /** @private {*} The result member of the JSON-RPC response. */
+    /**
+     * The result member of the JSON-RPC response.
+     *
+     * @private
+     * @type {*}
+     */
     self._result = result;
-    /** @private {TransportResponse} The HTTP response which held it. */
+    /**
+     * The HTTP response which held it.
+     *
+     * @private
+     * @type {TransportResponse}
+     */
     self._response = response;
     Object.freeze(self);
   }
@@ -482,6 +565,8 @@ class McpReply {
  * @param {boolean=} isAnyStructuredAllowed True to accept structured content of any JSON type.
  * @return {string} The text of the result.
  * @throws {McpError} If the result has isError set, with the text as the message.
+  *
+  * @private
  */
 function readCallResult(result, isAnyStructuredAllowed) {
   const text = getResultText(result, isAnyStructuredAllowed);
@@ -497,6 +582,8 @@ function readCallResult(result, isAnyStructuredAllowed) {
  *
  * @example
  * const definitions = await new ToolEnumerator(async (cursor) => fetchResult(cursor)).getTools();
+  *
+  * @private
  */
 class ToolEnumerator {
   /**
@@ -505,18 +592,38 @@ class ToolEnumerator {
    * @example
    * const enumerator = new ToolEnumerator(async (cursor) => fetchResult(cursor));
    *
-   * @param {function(string|null): Promise<*>} fetchPage Gets the result of one tools/list
+   * @param {function((string|null)): Promise<*>} fetchPage Gets the result of one tools/list
    *     request given the cursor of the previous page or null for the first.
    */
   constructor(fetchPage) {
     const self = this;
-    /** @private {function(string|null): Promise<*>} Gets the result of one page. */
+    /**
+     * Gets the result of one page.
+     *
+     * @private
+     * @type {function((string|null)): Promise<*>}
+     */
     self._fetchPage = fetchPage;
-    /** @private {string|null} Cursor of the next page or null for the first or after the last. */
+    /**
+     * Cursor of the next page or null for the first or after the last.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._cursor = null;
-    /** @private {number} Pages requested so far. */
+    /**
+     * Pages requested so far.
+     *
+     * @private
+     * @type {number}
+     */
     self._pages = 0;
-    /** @private {Array<McpToolDefinition>} The tools read so far. */
+    /**
+     * The tools read so far.
+     *
+     * @private
+     * @type {Array<McpToolDefinition>}
+     */
     self._definitions = [];
   }
 
@@ -583,6 +690,8 @@ class ToolEnumerator {
  * @return {Tool} A built tool ready for AgentBuilder.addTool.
  * @throws {Error} If the definition is not an McpToolDefinition or its name is not 1 to 64
  *     letters, digits, underscores or hyphens.
+  *
+  * @private
  */
 function buildMcpTool(client, definition) {
   if (!(definition instanceof McpToolDefinition)) {
@@ -610,6 +719,8 @@ function buildMcpTool(client, definition) {
  *     ignored. All tools are used if not given.
  * @return {Promise<Array<Tool>>} The built tools.
  * @throws {Error} If a tool wanted has a name Gai cannot send, naming it.
+ *
+ * @private
  */
 async function buildMcpTools(client, names) {
   const hasNames = getIfNoneOrDefault(names, null) !== null;
@@ -630,6 +741,8 @@ async function buildMcpTools(client, names) {
  * @example
  * const exchange = new McpHttpExchange(builder, ["accept", "content-type"]);
  * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+  *
+  * @private
  */
 class McpHttpExchange {
   /**
@@ -643,21 +756,61 @@ class McpHttpExchange {
    */
   constructor(builder, reservedHeaders, reservedHeaderPrefixes) {
     const self = this;
-    /** @private {string} URL of the MCP endpoint. */
+    /**
+     * URL of the MCP endpoint.
+     *
+     * @private
+     * @type {string}
+     */
     self._endpoint = builder.getEndpoint();
-    /** @private {Object<string, string>} Frozen headers sent with every request. */
+    /**
+     * Frozen headers sent with every request.
+     *
+     * @private
+     * @type {Object<string, string>}
+     */
     self._headers = builder.getHeaders();
-    /** @private {ResponseTransportStrategy} Strategy used to send requests. */
+    /**
+     * Strategy used to send requests.
+     *
+     * @private
+     * @type {ResponseTransportStrategy}
+     */
     self._transportStrategy = builder.getTransportStrategy();
-    /** @private {number|null} Seconds a request may take or null for no limit. */
+    /**
+     * Seconds a request may take or null for no limit.
+     *
+     * @private
+     * @type {number|null}
+     */
     self._requestTimeout = builder.getRequestTimeout();
-    /** @private {TimerHooks} Timer hooks used for request timeouts. */
+    /**
+     * Timer hooks used for request timeouts.
+     *
+     * @private
+     * @type {TimerHooks}
+     */
     self._timer = builder.getTimer();
-    /** @private {Array<string>} Lowercase header names dropped from the builder headers. */
+    /**
+     * Lowercase header names dropped from the builder headers.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._reservedHeaders = Object.freeze([...reservedHeaders]);
-    /** @private {Array<string>} Lowercase header name prefixes dropped from the builder headers. */
+    /**
+     * Lowercase header name prefixes dropped from the builder headers.
+     *
+     * @private
+     * @type {Array<string>}
+     */
     self._reservedHeaderPrefixes = Object.freeze([...(reservedHeaderPrefixes || [])]);
-    /** @private {number} Last request id used, never reset. */
+    /**
+     * Last request id used, never reset.
+     *
+     * @private
+     * @type {number}
+     */
     self._lastId = 0;
   }
 

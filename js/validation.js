@@ -9,6 +9,8 @@
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireNonEmptyString(value, name) {
   if (typeof value !== "string" || value.trim() === "") {
@@ -21,6 +23,8 @@ function requireNonEmptyString(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireString(value, name) {
   if (typeof value !== "string") {
@@ -39,6 +43,8 @@ function requireString(value, name) {
  * @param {*} value The value to check.
  * @param {*} defaultValue What to return if the value is null or undefined.
  * @return {*} The value if it is neither null nor undefined or the default value otherwise.
+  *
+  * @private
  */
 function getIfNoneOrDefault(value, defaultValue) {
   if (value === null || value === undefined) {
@@ -61,6 +67,8 @@ function getIfNoneOrDefault(value, defaultValue) {
  * @param {boolean=} emptyAllowed If false, a string empty after trimming is not acceptable.
  *     Defaults to true.
  * @return {*} The target if it is an acceptable string or the default value otherwise.
+  *
+  * @private
  */
 function getStringOrDefault(target, defaultValue, emptyAllowed) {
   const safeEmptyAllowed = emptyAllowed === undefined ? true : emptyAllowed;
@@ -84,6 +92,8 @@ function getStringOrDefault(target, defaultValue, emptyAllowed) {
  * @param {*} target The value to check.
  * @param {*} defaultValue What to return if the target is not an array.
  * @return {*} The target if it is an array or the default value otherwise.
+  *
+  * @private
  */
 function getArrayOrDefault(target, defaultValue) {
   if (Array.isArray(target)) {
@@ -106,6 +116,8 @@ function getArrayOrDefault(target, defaultValue) {
  *
  * @param {*} value The value to convert.
  * @return {string} The value as a string or an empty string if it has no string form.
+  *
+  * @private
  */
 function getAsString(value) {
   if (isObject(value)) {
@@ -120,6 +132,8 @@ function getAsString(value) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireArray(value, name) {
   if (!Array.isArray(value)) {
@@ -132,6 +146,8 @@ function requireArray(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireBoolean(value, name) {
   if (typeof value !== "boolean") {
@@ -144,6 +160,8 @@ function requireBoolean(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireInteger(value, name) {
   if (!Number.isInteger(value)) {
@@ -156,6 +174,8 @@ function requireInteger(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requirePositiveInteger(value, name) {
   if (!Number.isInteger(value) || value <= 0) {
@@ -177,6 +197,8 @@ function requirePositiveInteger(value, name) {
  * @param {number} min Lower bound.
  * @param {number} max Upper bound, inclusive.
  * @param {boolean=} minExclusive If true, the lower bound itself is not allowed.
+  *
+  * @private
  */
 function requireFiniteInRange(value, name, min, max, minExclusive) {
   const isNumber = typeof value === "number" && Number.isFinite(value);
@@ -192,6 +214,8 @@ function requireFiniteInRange(value, name, min, max, minExclusive) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireFunction(value, name) {
   if (typeof value !== "function") {
@@ -205,6 +229,8 @@ function requireFunction(value, name) {
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
  * @param {Array<*>} allowed Allowed values.
+  *
+  * @private
  */
 function requireOneOf(value, name, allowed) {
   if (!allowed.includes(value)) {
@@ -229,6 +255,8 @@ function requireOneOf(value, name, allowed) {
  *
  * @param {*} value The value to check.
  * @return {boolean} True if all four accessor functions are present.
+  *
+  * @private
  */
 function hasAbortAccessors(value) {
   return (
@@ -252,6 +280,8 @@ function hasAbortAccessors(value) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireAbortSignal(value, name) {
   const nativeLike =
@@ -269,6 +299,8 @@ function requireAbortSignal(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireStringArray(value, name) {
   const isValid = Array.isArray(value) && value.every(
@@ -286,6 +318,8 @@ function requireStringArray(value, name) {
  *
  * @param {*} value The value to check.
  * @return {boolean} True if the value is non-null and typeof object.
+  *
+  * @private
  */
 function isObject(value) {
   return value !== null && typeof value === "object";
@@ -301,6 +335,8 @@ function isObject(value) {
  *
  * @param {*} value The value to check.
  * @return {boolean} True if the value is an object and not an array.
+  *
+  * @private
  */
 function isPlainObject(value) {
   if (isObject(value) && !Array.isArray(value)) {
@@ -321,6 +357,8 @@ function isPlainObject(value) {
  * @param {string} name Name of the parameter for the error message.
  * @return {*} Deep copy which shares nothing with the value.
  * @throws {Error} If the value is not JSON serializable.
+  *
+  * @private
  */
 function deepJsonCopy(value, name) {
   const tryStringify = () => {
@@ -350,6 +388,8 @@ function deepJsonCopy(value, name) {
  * @param {string} name Name of the parameter for the error message.
  * @return {*} Deep frozen copy.
  * @throws {Error} If the value is not JSON serializable.
+  *
+  * @private
  */
 function deepFreezeJsonCopy(value, name) {
   const freeze = (x) => {
@@ -374,6 +414,8 @@ function deepFreezeJsonCopy(value, name) {
  *
  * @param {*} value The value to check.
  * @return {boolean} True if the value is a string, number or boolean.
+  *
+  * @private
  */
 function isScalar(value) {
   return ["string", "number", "boolean"].includes(typeof value);
@@ -390,6 +432,8 @@ function isScalar(value) {
  * @param {*} value The value to check.
  * @param {string} type One of string, number, integer or boolean.
  * @return {boolean} True if the value is of that type.
+  *
+  * @private
  */
 function isValueOfType(value, type) {
   if (type === "string") {
@@ -415,6 +459,8 @@ function isValueOfType(value, type) {
  *
  * @param {*} value The value to check.
  * @return {boolean} True if the value has a then function.
+  *
+  * @private
  */
 function isThenable(value) {
   const isContainer = isObject(value) || typeof value === "function";
@@ -432,13 +478,19 @@ function isThenable(value) {
  */
 const AgentToolChoice = Object.freeze({AUTO: "auto", REQUIRED: "required", NONE: "none"});
 
-/** The values of AgentToolChoice in one frozen list. */
+/**
+ * The values of AgentToolChoice in one frozen list.
+ *
+ * @private
+ */
 const TOOL_CHOICES = Object.freeze(Object.values(AgentToolChoice));
 
 /**
  * Immutable outcome of trying to parse JSON text.
  *
  * Tells apart text which is not valid JSON from text which is valid JSON holding null.
+  *
+  * @private
  */
 class JsonParseResult {
   /**
@@ -450,11 +502,26 @@ class JsonParseResult {
    */
   constructor(isValid, value, errorMessage) {
     const self = this;
-    /** @private {boolean} True if the text parsed. */
+    /**
+     * True if the text parsed.
+     *
+     * @private
+     * @type {boolean}
+     */
     self._isValid = isValid;
-    /** @private {*} The parsed value or null. */
+    /**
+     * The parsed value or null.
+     *
+     * @private
+     * @type {*}
+     */
     self._value = value;
-    /** @private {string|null} Why parsing failed or null. */
+    /**
+     * Why parsing failed or null.
+     *
+     * @private
+     * @type {string|null}
+     */
     self._errorMessage = errorMessage;
     Object.freeze(self);
   }
@@ -500,6 +567,8 @@ class JsonParseResult {
  *
  * @param {string} text The text to parse.
  * @return {JsonParseResult} The value if the text parsed or the error message if not.
+  *
+  * @private
  */
 function tryParseJson(text) {
   try {
@@ -519,6 +588,8 @@ function tryParseJson(text) {
  * @param {string} text The text to parse.
  * @param {*} defaultValue What to return if the text is not valid JSON.
  * @return {*} The parsed value or the default value.
+  *
+  * @private
  */
 function parseJsonOrDefault(text, defaultValue) {
   const result = tryParseJson(text);
@@ -539,6 +610,8 @@ function parseJsonOrDefault(text, defaultValue) {
  * @param {string} text The text to check.
  * @param {string} defaultText What to return if the text is not valid JSON.
  * @return {string} The text itself if it parses or the default text otherwise.
+  *
+  * @private
  */
 function getJsonTextOrDefault(text, defaultText) {
   if (tryParseJson(text).getIsValid()) {
@@ -552,6 +625,8 @@ function getJsonTextOrDefault(text, defaultText) {
  * Check that a value is a transport strategy.
  *
  * @param {*} strategy The value to check.
+  *
+  * @private
  */
 function requireStrategy(strategy) {
   const getIsValid = () => {
@@ -566,6 +641,8 @@ function requireStrategy(strategy) {
  * Check that a value is a transport strategy which can also return response headers.
  *
  * @param {*} strategy The value to check.
+  *
+  * @private
  */
 function requireResponseStrategy(strategy) {
   if (!isObject(strategy) || typeof strategy.sendWithResponse !== "function") {
@@ -573,10 +650,18 @@ function requireResponseStrategy(strategy) {
   }
 }
 
-/** Pattern of a valid HTTP header name (an RFC 9110 token). */
+/**
+ * Pattern of a valid HTTP header name (an RFC 9110 token).
+ *
+ * @private
+ */
 const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
-/** Pattern of the characters which may not appear in a header value (controls other than tab). */
+/**
+ * Pattern of the characters which may not appear in a header value (controls other than tab).
+ *
+ * @private
+ */
 const HEADER_VALUE_FORBIDDEN_PATTERN = /[\u0000-\u0008\u000A-\u001F\u007F]/;
 
 /**
@@ -592,6 +677,8 @@ const HEADER_VALUE_FORBIDDEN_PATTERN = /[\u0000-\u0008\u000A-\u001F\u007F]/;
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireHeaders(value, name) {
   /**
@@ -630,6 +717,8 @@ function requireHeaders(value, name) {
  *
  * @param {*} value The value to check.
  * @return {boolean} True if the value is an http: or https: URL.
+  *
+  * @private
  */
 function isHttpUrl(value) {
   let parsed = null;
@@ -653,6 +742,8 @@ function isHttpUrl(value) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireHttpUrl(value, name) {
   if (typeof value !== "string" || !isHttpUrl(value)) {
@@ -664,6 +755,8 @@ function requireHttpUrl(value, name) {
  * Check that a value is a model, meaning an object with a _sendConversation function.
  *
  * @param {*} model The value to check.
+  *
+  * @private
  */
 function requireModel(model) {
   const getIsValid = () => {
@@ -674,7 +767,11 @@ function requireModel(model) {
   }
 }
 
-/** Pattern for tool names allowed by the OpenAI function name rule. */
+/**
+ * Pattern for tool names allowed by the OpenAI function name rule.
+ *
+ * @private
+ */
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
@@ -682,6 +779,8 @@ const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireToolName(value, name) {
   if (typeof value !== "string" || !TOOL_NAME_PATTERN.test(value)) {
@@ -694,6 +793,8 @@ function requireToolName(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireToolParams(value, name) {
   /**
@@ -719,6 +820,8 @@ function requireToolParams(value, name) {
  *
  * @param {*} value The value to check.
  * @param {string} name Name of the parameter for the error message.
+  *
+  * @private
  */
 function requireTool(value, name) {
   /**
@@ -743,10 +846,14 @@ function requireTool(value, name) {
  * Timer hooks used for response and tool timeouts.
  *
  * @typedef {{set: function(Function, number): *, clear: function(*): void}} TimerHooks
+ *
+ * @private
  */
 
 /**
  * Wrapper around the global timer functions, replaceable in tests.
+  *
+  * @private
  */
 const DEFAULT_TIMER = Object.freeze({
   set: (callback, millis) => setTimeout(callback, millis),
@@ -757,6 +864,8 @@ const DEFAULT_TIMER = Object.freeze({
  * Make the error used when a request is cancelled.
  *
  * @return {Error} Error whose name is AbortError.
+  *
+  * @private
  */
 function makeAbortError() {
   const error = new Error("Request was cancelled.");
@@ -772,6 +881,8 @@ function makeAbortError() {
  *
  * @param {string} message What timed out.
  * @return {!Error} Error whose name is TimeoutError.
+  *
+  * @private
  */
 function makeTimeoutAbortError(message) {
   const error = new Error(message);
@@ -785,6 +896,8 @@ function makeTimeoutAbortError(message) {
  * @param {Promise<*>} promise The promise to wait for.
  * @param {AbortSignal} signal Signal whose abort rejects the result with an AbortError.
  * @return {Promise<*>} Settles with promise or rejects when the signal aborts.
+  *
+  * @private
  */
 function raceAbort(promise, signal) {
   return new Promise((resolve, reject) => {
