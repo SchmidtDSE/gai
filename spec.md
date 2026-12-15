@@ -331,3 +331,115 @@ Ported from the GLEN harness's cross-turn memory: `Model` keeps a conversation h
 **Trimming.** `setMaxHistoryMessages(n)` caps the stored conversation. Trimming drops whole oldest rounds (a `user` message and everything up to the next `user` message), so a `tool` message never ends up first and an assistant `tool_calls` message is never separated from its tool responses. If a single round alone exceeds the cap it is kept whole.
 
 **Landing page.** Both live demos (chat via `Model`, agent via `Agent`) get memory for free from the cached `GaiRunner` model; there is intentionally no way to clear history from the page. The builder options are documented in the README, quickstart and the landing page's "More info" details sections.
+
+### Component 13: System prompt
+Status: designed, not yet implemented.
+
+Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrower to fit Gai's shape: the system prompt lives on the `Model`, not the `Agent`, so plain `sendMessage` and every agent round share one implementation and one wire format.
+
+**API.** `ModelBuilder` gains `setSystemPrompt(prompt)` with `getSystemPrompt()` and `clearSystemPrompt()` on the builder, and the built `Model` gains `getSystemPrompt()`. `prompt` must be a non-empty string (`requireNonEmptyString`); anything else throws. `clearSystemPrompt()` unsets it back to the default, which is unset. The built `Model` stays frozen like every other setting; there is no per-call override and no Agent-level override in this component. No system prompt is sent by default, so existing behavior is unchanged.
+
+**Send path.** The prepend happens in `Model._sendConversation`, the single choke point both `sendMessage` and the `Agent` use, so the system message is added exactly once per request to `[{role: "system", content: prompt}, ...messages]`. The arrays the callers hold (and record from) never contain the system message, so the history machinery (`getHistory()`, the round trimmer, `setMaxHistoryMessages`, `recordHistory`) is untouched and the cap does not count the system message. History itself is unchanged: user, assistant and tool messages only.
+
+**What is stored.** Nothing new. The system prompt is not part of the history, is never returned by `getHistory()`, is not recorded by `recordHistory` (failed or otherwise) and is not dropped or altered by trimming. It is prepended fresh to every request, including every tool round of an agent turn and every resumed turn.
+
+**Position and format.** Always the first message, always role `system` (no `developer` role, no multi-message support; apps wanting sections can embed newlines). Because the prefix is byte-stable across calls, it composes naturally with `setPromptCache(true)` for providers that cache prompt prefixes; this component does not change anything about caching.
+
+**Agent interplay.** The `Agent` does not gain its own system prompt option: the agent's requests flow through the same `_sendConversation`, so the model's system prompt is present on every agent round (including checkpoint wrap-up rounds and resumed turns). A per-agent or per-call override is deliberately out of scope. If the configured prompt is changed between a checkpoint and `resume()`, the resumed turn sees the new prompt — the same semantics as any other builder setting change between turns.
+
+**Validation and errors.** `setSystemPrompt` throws on a non-string, an empty or whitespace-only string; `clearSystemPrompt()` takes no argument and is always valid. `getSystemPrompt()` returns the string or `null`.
+
+**Out of scope.** Per-call or per-turn overrides, multiple system messages, `developer` role, templating or variables in the prompt, token counting or length limits (providers will error on overflow, as they do today), and any UI for editing the prompt.
+
+**Docs and tests.** README model-builder table, `quickstart.md`, and the landing page's model details get the new options; spec example tests cover validation, the wire shape (present on the request, absent from `getHistory()`), both send paths (plain and agent tool rounds), `setMaxHistoryMessages` not counting the system message, and checkpoint resume.
+
+### Component 14: Tool result size cap
+Status: designed, not yet implemented.
+
+Ported from the GLEN harness (`TOOL_RESULT_CAP`, 16000 characters in `app/agent.js`), which truncates a tool result before it re-enters the conversation. Gai has nothing like it today, and Tool output size limits were explicitly deferred in Component 7.
+
+**Problem.** A tool result is copied verbatim into the `tool` message of the turn, into the `TurnResponse` payload in the turn log, and — since Component 12 — into the stored model history, where it is re-sent on every subsequent turn. A single oversized result (a large file dump, a loose search endpoint) can exhaust the context window or the history budget, and nothing in the library stops it.
+
+**API.** `AgentBuilder` gains `setMaxToolResultChars(n)` with `getMaxToolResultChars()` and `clearMaxToolResultChars()`; the built `Agent` gains `getMaxToolResultChars()`. `n` must be a positive integer (`requirePositiveInteger`). **Default is unset** (no cap): opt-in only, no behavior change for existing callers. One global knob per agent; no per-tool override in this component. The `Tool` layer is untouched — `Tool.run` and direct callers always see the full text.
+
+**Where it applies.** At the moment a tool result becomes the turn's `tool` message (in `_answerCalls`, after `Tool.run` resolves and after the call's entry is built): truncate the result text to `n` characters, then use the truncated text for the message, the `TurnResponse` payload in `getCompleteLog()`, and the history (Component 12 records what was sent, so history automatically holds the truncated form). One truncation, one text, everywhere. This is agent-level, so MCP-backed tools and `execute` results are all covered uniformly, including built-in error texts (call limit reached, denied, bad arguments, timeout) and any text an `onError` handler produces. Uniformity is deliberate: a cap that only applies to "successful" results is a cap that can be bypassed by error text.
+
+**Measurement and slicing.** Characters means Unicode code points, not UTF-16 code units: truncate with an iterator or spread (`[...text].slice(0, n)`) so a surrogate pair at the boundary is never split. The count is of what is kept, not of the input.
+
+**The marker.** Truncated results end with `\n... (truncated, K of N characters omitted)` where `K` is the number of characters omitted and `N` the original length. The marker is appended after the cap, so the text the model sees can exceed `n` by the marker's length. The marker is plain ASCII and states facts the model can act on (something is missing, how much), matching the spirit of GLEN's `... (truncated)` suffix.
+
+**Counting and the default.** There is no token-aware accounting (Gai has no tokenizer); chars are the unit and are reported as chars, per the API name. A value of `1` or `2` is legal (silly but valid); `0` and non-integers throw. `clearMaxToolResultChars()` restores the default of no cap.
+
+**History interaction.** Truncation happens before anything is stored, so a capped result is stored capped. There is no retroactive rewriting: entries recorded before the cap was enabled (or before the process started) are replayed as-is, and enabling/disabling mid-conversation yields mixed entries, which is valid. `setMaxHistoryMessages` counts messages, not characters, so it is unaffected. `resume()` replays the checkpoint conversation verbatim, whatever its contents.
+
+**What is intentionally not here.** No per-tool or per-agent-override nesting of caps, no truncation of tool *call arguments* (the model wrote those; runaway arguments are a different failure, already bounded by `setTurnMaxTools`), no separate cap for the turn log vs. the wire (one truncated text serves both), no streaming truncation, and no byte or token mode.
+
+**Docs and tests.** README agent-builder table, `quickstart.md`, and the landing page's agent details get the new options. Spec example tests cover: under-cap passthrough (exact text, no marker), exact-at-cap boundary, over-cap marker contents and omitted count, code-point safety with astral characters (e.g. emoji/CJK extension B) at the boundary, truncation applied to `onError` output and to built-in limit errors, the cap visible in `getCompleteLog()`, the cap recorded in `getHistory()`, unset-by-default behavior, `setMaxToolResultChars` validation, and resume-after-checkpoint with a truncated result.
+
+### Component 15: Agent loop guards
+Status: designed, not yet implemented.
+
+From the GLEN parity review: two pathologies gai currently does not guard against, one of which can run a tool call no human would have approved, and one of which lets a model spin on calls that cannot succeed.
+
+**Finish reason.** `parseResponse` keeps `choices[0].finish_reason` (a string, or null when the provider omits it — common outside OpenAI). `Prompt` gains `getFinishReason()` (`string | null`), the only new public surface this adds. Right after the model responds, and before any tool from that response is executed, the `Agent` checks it:
+
+- `finish_reason === "length"` and the response carries tool calls: **no tool runs.** The turn settles as a failed turn with an `Error` describing the output limit ("model response hit the output token limit while producing tool calls; no tool calls were run"). `onError` fires as usual; nothing is recorded to the history unless `setHistoryIncludeFailedTurns(true)`. Rationale: a call whose arguments are cut off mid-stream may be invisibly corrupt, and executing it is the one thing we must not do.
+- `finish_reason === "length"` and no tool calls: the turn resolves normally, and the assistant content is suffixed with a short marker such as `*(This answer was cut off at the model's output limit.)*` so a truncated answer is never presented as complete. The marker is part of the message gai logs and stores, matching how a human reader would want it preserved.
+- Any other `finish_reason` (`stop`, `tool_calls`, `content_filter`, …) or a missing one: unchanged behavior. In particular, a missing `finish_reason` never blocks anything.
+
+Deliberately out: `native_finish_reason` fallbacks (provider-specific), `content_filter` handling, and any opinion about *why* the model stopped other than `length`.
+
+**Stop on consecutive failed rounds.** `AgentBuilder` gains `setStopOnFailedTurns(count, autoCheckpoint)` and `disableStopOnFailedTurns()`. `count` must be a positive integer; `autoCheckpoint` is a required boolean. `getStopOnFailedTurns()` on the builder and the built `Agent` returns `{count, autoCheckpoint}` or `null` (the default).
+
+- A round is *failed* when it executed at least one tool call and **every** result in it is an error: built-in errors (bad JSON arguments, unknown tool, over the turn's tool limit, timeout) and tool `onError` output all count. A round with no tool calls (a final answer) or with at least one success resets the streak. Denial and cancellation end the turn before this logic applies and reset nothing.
+- When the streak of consecutive failed rounds reaches `count`, the turn stops in one of two ways selected by `autoCheckpoint`:
+  - `true`: the existing wrap-up machinery engages (one final no-tools round) and the turn resolves as a checkpoint — `isCheckpoint()` is true, `onCheckpoint` fires, and the turn is resumable via `agent.resume()`. Identical outcome to exhausting `setTurnMaxTools`.
+  - `false`: no further model calls; the turn rejects with an `Error` ("Agent stopped after N consecutive rounds of failing tool calls."), going through the normal failure path (`onError`, history only if `setHistoryIncludeFailedTurns(true)`).
+- If the `setTurnMaxTools` limit trips in the same round, that checkpoint outcome wins (existing behavior is unchanged).
+- The counter is per turn; it does not carry across `resume()` beyond what the resumed turn recomputes naturally from a clean slate.
+- The two budgets (`setTurnMaxTools`, `setStopOnFailedTurns`) are independent; whichever trips first ends the turn.
+
+**Failed-round nudge.** `AgentBuilder` gains `setMessageOnAllToolFails(message)` / `disableMessageOnAllToolFails()`; `message` must be a non-empty string. Off by default, and independent of the stop: either, both, or neither may be configured. When set, the **first** all-failed round of a streak appends `message` to the turn's working messages as a `user` message; the model sees it on every subsequent round of that turn. Once per streak, never more. The nudge is scaffolding, not conversation: it is excluded when the settled turn is recorded into history (it appears in no `getHistory()` output and consumes no `setMaxHistoryMessages` slot), but it *is* part of the in-flight conversation, so it is included in a checkpoint's resume context. Gai ships no default text — the application owns the wording (GLEN's "repeating the identical call will not help…" is a reasonable starting point); this keeps the library neutral and the message suited to the domain.
+
+**Why the nudge is transient.** The system prompt (Component 13) and the wrap-up message (Component 6/10) are both sent-but-never-stored, so "history = user/assistant/tool only, verbatim" holds. The nudge follows the same rule; the alternative (storing it) would put synthetic user-role text into every future turn for the rest of the conversation.
+
+**Out of scope.** "Looks like a tool call in plain text" recovery (models emitting `<tool_call>` markup instead of structured `tool_calls`) — rejected for this component; endpoints that cannot emit structured calls are out of contract, and `setTransportStrategy` remains the documented escape hatch for that and other wire-level interventions (with the caveat that request-side edits are invisible to the recorded history, while response-side edits are recorded, since the parse sees what the transport returned). No dual auto-approve/manual tool budgets (gai treats the human-in-the-loop as its own brake; a second budget is documented as unnecessary). No request- or response-transform hooks (a possible later component, but the transport escape hatch covers the need today). No change to `finish_reason: "tool_calls"` handling beyond what exists.
+
+**Docs and tests.** README agent table, `quickstart.md`, landing page agent section. Tests: `finish_reason` missing / `stop` / `tool_calls` / `length` × (with and without tool calls); the `length` + tool-call case runs nothing and records nothing by default; the `length` text case carries the marker into log and history; streak counting (reset on partial success, no-call round, cancel); stop with `autoCheckpoint: true` (checkpoint, `resume()` works) and `false` (rejection, error text, history gated by the failed-turn flag); precedence against `setTurnMaxTools`; nudge injected once per streak, absent from `getHistory()`, present in resume; both setters validated (positive integer / non-empty string) and absent by default.
+
+### Component 16: Builder-seeded history
+Status: designed, not yet implemented.
+
+For building a model that begins life with an existing conversation — for example, continuing a chat after a reasoning-effort toggle (Component 17), moving a conversation to another model or endpoint, or branching two explorations of the same thread. The builder is reusable and `build()` snapshots it, so this is one `build()` away from working today; it just has no way to express it.
+
+**API.** `ModelBuilder` gains `setHistory(messages)`, `getHistory()` and `clearHistory()`. `setHistory` deep-copies on the way in and the built Model deep-copies again on the way out (same pattern as recorded history). `getHistory()` returns a copy, `clearHistory()` resets to unseeded (build then behaves exactly as today). Unseeded is the default and builds byte-identically to today's behavior.
+
+**Validation.** Every entry must be a plain object with `role` one of `"user" | "assistant" | "tool"`; assistant messages must have `content` as a string or null and, when `tool_calls` is present, a non-empty array of calls with string `id`, string `function.name` and string `function.arguments`; every `tool` message must reference a `tool_call_id` issued earlier in the same seed (within an earlier assistant `tool_calls` block), referenced exactly once. An assistant `tool_calls` block whose calls are never answered may not dangle at the end of the seed. Any violation throws at `setHistory` time, consistent with the builder's fail-fast contract. Note that anything produced by `getHistory()` satisfies these rules by construction, so model-to-model seeding always succeeds.
+
+**Trim at build.** If the seed exceeds the builder's `setMaxHistoryMessages`, whole oldest rounds are dropped at build time, using the same rule as Component 12. Default (no cap) is unchanged.
+
+**Semantics on the built model.** The seed becomes the stored history with no other ceremony: `getHistory()` returns seed + later turns, `recordHistory` appends, trimming applies, `clearHistory()` empties normally. There is no marker distinguishing seeded from grown messages. The wire format sent on the first request after seeding is exactly `[...seed, {role: "user", ...}]`, so a seeded model is indistinguishable to the provider from one that produced the seed itself (modulo anything the seed didn't capture).
+
+**Scope.** ModelBuilder only — `AgentBuilder` stays untouched and needs no history of its own; seed the model the Agent wraps. No persistence helpers (history is plain JSON; apps that want it across reloads can `JSON.stringify(getHistory())` themselves), no merge/splice between conversations, no cross-model merge conflict handling.
+
+**Docs and tests.** README model-builder table, `quickstart.md` (short "continue a conversation in a new model" example), agent-history interplay note, tests: deep-copy isolation on set and on build, each validation rejection, valid `getHistory()` round trip through build, trim-at-build with the cap set, Agent works unmodified over a seeded model.
+
+### Component 17: Reasoning effort
+Status: designed, not yet implemented.
+
+Gai speaks two reasoning dialects today (`OpenRouter`, `vLLM`) behind `setReasoningType`, but only as an on/off boolean. Reasoning models across OpenAI-compatible endpoints additionally accept an effort ladder; this adds it as an opt-in setting, leaving today's requests byte-identical when unused.
+
+**API.** `ModelBuilder` gains `setReasoningEffort(level)` and `clearReasoningEffort()`; the built `Model` gains `getReasoningEffort()` returning the level or `null`. Valid levels, exactly these strings: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` — the ladder OpenAI and OpenRouter share. Anything else throws, as with `setReasoningType`. Default is unset (no effort sent; identical requests to today).
+
+**Wire mapping.**
+- `OpenRouter` strategy: `reasoning: {effort: level}`. Effort implies enabled per OpenRouter's semantics; a bare `enabled` boolean is not duplicated. `setReasoning(false)` combined with an effort throws at build time (contradiction), consistent with the fail-fast builder contract; `setReasoning(true)` + an effort is accepted and emits just the effort object.
+- `vLLM` strategy: `chat_template_kwargs: {enable_thinking: level !== "none", reasoning_effort: level}` plus a top-level `reasoning_effort: level`, mirroring today's belt-and-braces emission of `enable_thinking`. Caveat documented as-today: templates that don't read `reasoning_effort` ignore it, and servers whose Jinja rejects unknown kwargs will error — the same trade-off gai already documents for `enable_thinking`.
+- Reasoning-effort fields are simply absent for any other future dialect unless it opts in explicitly.
+
+**Interaction with Component 16.** A runtime toggle in a chat UI is: keep the configured builder, call `builder.setReasoningEffort(level)` per user flip, `builder.setHistory(current.getHistory())`, `build()`. Nothing in `sendMessage`/`agent.send` takes per-call reasoning overrides — the frozen-model design is kept and the seed is what carries the conversation across flips.
+
+**Defaults and compatibility.** Unset = absent from the request, today's behavior byte-for-byte. `setReasoning(false)` alone is unchanged. No reasoning level implies any change for non-reasoning models; provider-side enforcement varies and is surfaced as-is.
+
+**Out of scope.** Anthropic-style `budget_tokens` / token-specific budgets (an `effort`→budget table would be invented; providers differ), `reasoning.exclude`, summary controls, per-agent effort overrides, `developer`-role reasoning inputs, and a generic `setReasoningOptions({...})` escape hatch (revisit if real demand appears).
+
+**Docs and tests.** README model-builder table, `quickstart.md`, reasoning section extended with effort examples and provider caveats, tests: request-body shape per strategy for each level, `getReasoningEffort` round trip, validation (unknown level, `setReasoning(false)` + effort throws), default-unset leaves request byte-identical, seeded-builder toggle end-to-end smoke test using Component 16.
