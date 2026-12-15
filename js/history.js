@@ -11,15 +11,24 @@
 
 import {getJsonTextOrDefault} from "./validation.js";
 
+/** The automaton has settled on what to keep. */
+const STATE_DONE = 0;
+
+/** The sanitizer is still looking for the end of the coherent prefix. */
+const STATE_SANITIZING = 1;
+
+/** The trimmer is still looking for how much of the start to keep. */
+const STATE_TRIMMING = 2;
+
 /**
  * Automaton which drops the trailing messages of a conversation which leave a
  * tool call unanswered.
  *
- * Starts at the end of the conversation in the `sanitizing` state and walks
- * backwards one message per step. It switches to `done` upon reaching the
- * start of the list (nothing to drop), upon an assistant message with tool
- * calls (everything from it on is dropped, unless every call is answered), or
- * upon any other assistant or user message (nothing to drop).
+ * Starts at the end of the conversation in the STATE_SANITIZING state and
+ * walks backwards one message per step. It switches to STATE_DONE upon
+ * reaching the start of the list (nothing to drop), upon an assistant message
+ * with tool calls (everything from it on is dropped, unless every call is
+ * answered), or upon any other assistant or user message (nothing to drop).
  */
 class ConversationSanitizer {
   /**
@@ -29,7 +38,7 @@ class ConversationSanitizer {
     this._messages = messages;
     this._position = messages.length;
     this._cut = messages.length;
-    this._state = "sanitizing";
+    this._state = STATE_SANITIZING;
   }
 
   /**
@@ -38,7 +47,7 @@ class ConversationSanitizer {
    * @return {boolean} True when the automaton is done.
    */
   getIsDone() {
-    return this._state === "done";
+    return this._state === STATE_DONE;
   }
 
   /**
@@ -50,16 +59,16 @@ class ConversationSanitizer {
     }
     const index = this._position - 1;
     if (index < 0) {
-      this._state = "done";
+      this._state = STATE_DONE;
       return;
     }
     const message = this._messages[index];
     if (this._getIsToolCallAssistant(message, index)) {
-      this._state = "done";
+      this._state = STATE_DONE;
       return;
     }
     if (this._getIsAssistantOrUser(message)) {
-      this._state = "done";
+      this._state = STATE_DONE;
       return;
     }
     this._position = index;
@@ -129,11 +138,11 @@ class ConversationSanitizer {
  * Automaton which trims a conversation down to a maximum number of messages.
  *
  * Rounds start at user messages. Starts at the end of the conversation in the
- * `trimming` state and walks backwards one message per step, growing the kept
- * suffix round by round while the cap allows. It switches to `done` upon
- * reaching the start of the list or a round which no longer fits. The last
- * round is always kept, even when it alone exceeds the cap, and rounds with no
- * user message are always kept whole.
+ * STATE_TRIMMING state and walks backwards one message per step, growing the
+ * kept suffix round by round while the cap allows. It switches to STATE_DONE
+ * upon reaching the start of the list or a round which no longer fits. The
+ * last round is always kept, even when it alone exceeds the cap, and rounds
+ * with no user message are always kept whole.
  */
 class ConversationTrimmer {
   /**
@@ -146,9 +155,9 @@ class ConversationTrimmer {
     this._position = messages.length;
     this._cut = 0;
     this._seenRoundStart = false;
-    this._state = "trimming";
+    this._state = STATE_TRIMMING;
     if (maxMessages === null || messages.length <= maxMessages) {
-      this._state = "done";
+      this._state = STATE_DONE;
     }
   }
 
@@ -158,7 +167,7 @@ class ConversationTrimmer {
    * @return {boolean} True when the automaton is done.
    */
   getIsDone() {
-    return this._state === "done";
+    return this._state === STATE_DONE;
   }
 
   /**
@@ -170,13 +179,13 @@ class ConversationTrimmer {
     }
     const index = this._position - 1;
     if (index < 0) {
-      this._state = "done";
+      this._state = STATE_DONE;
       return;
     }
     if (this._messages[index].role === "user") {
       this._processRoundStart(index);
     }
-    if (this._state === "done") {
+    if (this._state === STATE_DONE) {
       return;
     }
     this._position = index;
@@ -211,7 +220,7 @@ class ConversationTrimmer {
       // The last round alone exceeds the cap; keep it whole.
       this._cut = index;
     }
-    this._state = "done";
+    this._state = STATE_DONE;
   }
 }
 

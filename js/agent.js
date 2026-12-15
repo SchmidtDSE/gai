@@ -1191,9 +1191,8 @@ class Agent {
     const self = this;
     const state = new TurnState();
     const turn = new Turn(chatIdCounter.getNextChatId(), message, state);
-    const seed = history !== null ?
-      history :
-      self._model.getHistory();
+    const historyGiven = history !== null;
+    const seed = historyGiven ? history : self._model.getHistory();
     const messages = [...seed, {role: "user", content: message}];
 
     Promise.resolve()
