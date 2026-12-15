@@ -352,3 +352,26 @@ Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrowe
 **Out of scope.** Per-call or per-turn overrides, multiple system messages, `developer` role, templating or variables in the prompt, token counting or length limits (providers will error on overflow, as they do today), and any UI for editing the prompt.
 
 **Docs and tests.** README model-builder table, `quickstart.md`, and the landing page's model details get the new options; spec example tests cover validation, the wire shape (present on the request, absent from `getHistory()`), both send paths (plain and agent tool rounds), `setMaxHistoryMessages` not counting the system message, and checkpoint resume.
+
+### Component 14: Tool result size cap
+Status: designed, not yet implemented.
+
+Ported from the GLEN harness (`TOOL_RESULT_CAP`, 16000 characters in `app/agent.js`), which truncates a tool result before it re-enters the conversation. Gai has nothing like it today, and Tool output size limits were explicitly deferred in Component 7.
+
+**Problem.** A tool result is copied verbatim into the `tool` message of the turn, into the `TurnResponse` payload in the turn log, and — since Component 12 — into the stored model history, where it is re-sent on every subsequent turn. A single oversized result (a large file dump, a loose search endpoint) can exhaust the context window or the history budget, and nothing in the library stops it.
+
+**API.** `AgentBuilder` gains `setMaxToolResultChars(n)` with `getMaxToolResultChars()` and `clearMaxToolResultChars()`; the built `Agent` gains `getMaxToolResultChars()`. `n` must be a positive integer (`requirePositiveInteger`). **Default is unset** (no cap): opt-in only, no behavior change for existing callers. One global knob per agent; no per-tool override in this component. The `Tool` layer is untouched — `Tool.run` and direct callers always see the full text.
+
+**Where it applies.** At the moment a tool result becomes the turn's `tool` message (in `_answerCalls`, after `Tool.run` resolves and after the call's entry is built): truncate the result text to `n` characters, then use the truncated text for the message, the `TurnResponse` payload in `getCompleteLog()`, and the history (Component 12 records what was sent, so history automatically holds the truncated form). One truncation, one text, everywhere. This is agent-level, so MCP-backed tools and `execute` results are all covered uniformly, including built-in error texts (call limit reached, denied, bad arguments, timeout) and any text an `onError` handler produces. Uniformity is deliberate: a cap that only applies to "successful" results is a cap that can be bypassed by error text.
+
+**Measurement and slicing.** Characters means Unicode code points, not UTF-16 code units: truncate with an iterator or spread (`[...text].slice(0, n)`) so a surrogate pair at the boundary is never split. The count is of what is kept, not of the input.
+
+**The marker.** Truncated results end with `\n... (truncated, K of N characters omitted)` where `K` is the number of characters omitted and `N` the original length. The marker is appended after the cap, so the text the model sees can exceed `n` by the marker's length. The marker is plain ASCII and states facts the model can act on (something is missing, how much), matching the spirit of GLEN's `... (truncated)` suffix.
+
+**Counting and the default.** There is no token-aware accounting (Gai has no tokenizer); chars are the unit and are reported as chars, per the API name. A value of `1` or `2` is legal (silly but valid); `0` and non-integers throw. `clearMaxToolResultChars()` restores the default of no cap.
+
+**History interaction.** Truncation happens before anything is stored, so a capped result is stored capped. There is no retroactive rewriting: entries recorded before the cap was enabled (or before the process started) are replayed as-is, and enabling/disabling mid-conversation yields mixed entries, which is valid. `setMaxHistoryMessages` counts messages, not characters, so it is unaffected. `resume()` replays the checkpoint conversation verbatim, whatever its contents.
+
+**What is intentionally not here.** No per-tool or per-agent-override nesting of caps, no truncation of tool *call arguments* (the model wrote those; runaway arguments are a different failure, already bounded by `setTurnMaxTools`), no separate cap for the turn log vs. the wire (one truncated text serves both), no streaming truncation, and no byte or token mode.
+
+**Docs and tests.** README agent-builder table, `quickstart.md`, and the landing page's agent details get the new options. Spec example tests cover: under-cap passthrough (exact text, no marker), exact-at-cap boundary, over-cap marker contents and omitted count, code-point safety with astral characters (e.g. emoji/CJK extension B) at the boundary, truncation applied to `onError` output and to built-in limit errors, the cap visible in `getCompleteLog()`, the cap recorded in `getHistory()`, unset-by-default behavior, `setMaxToolResultChars` validation, and resume-after-checkpoint with a truncated result.
