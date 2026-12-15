@@ -331,3 +331,24 @@ Ported from the GLEN harness's cross-turn memory: `Model` keeps a conversation h
 **Trimming.** `setMaxHistoryMessages(n)` caps the stored conversation. Trimming drops whole oldest rounds (a `user` message and everything up to the next `user` message), so a `tool` message never ends up first and an assistant `tool_calls` message is never separated from its tool responses. If a single round alone exceeds the cap it is kept whole.
 
 **Landing page.** Both live demos (chat via `Model`, agent via `Agent`) get memory for free from the cached `GaiRunner` model; there is intentionally no way to clear history from the page. The builder options are documented in the README, quickstart and the landing page's "More info" details sections.
+
+### Component 13: System prompt
+Status: designed, not yet implemented.
+
+Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrower to fit Gai's shape: the system prompt lives on the `Model`, not the `Agent`, so plain `sendMessage` and every agent round share one implementation and one wire format.
+
+**API.** `ModelBuilder` gains `setSystemPrompt(prompt)` with `getSystemPrompt()` and `clearSystemPrompt()` on the builder, and the built `Model` gains `getSystemPrompt()`. `prompt` must be a non-empty string (`requireNonEmptyString`); anything else throws. `clearSystemPrompt()` unsets it back to the default, which is unset. The built `Model` stays frozen like every other setting; there is no per-call override and no Agent-level override in this component. No system prompt is sent by default, so existing behavior is unchanged.
+
+**Send path.** The prepend happens in `Model._sendConversation`, the single choke point both `sendMessage` and the `Agent` use, so the system message is added exactly once per request to `[{role: "system", content: prompt}, ...messages]`. The arrays the callers hold (and record from) never contain the system message, so the history machinery (`getHistory()`, the round trimmer, `setMaxHistoryMessages`, `recordHistory`) is untouched and the cap does not count the system message. History itself is unchanged: user, assistant and tool messages only.
+
+**What is stored.** Nothing new. The system prompt is not part of the history, is never returned by `getHistory()`, is not recorded by `recordHistory` (failed or otherwise) and is not dropped or altered by trimming. It is prepended fresh to every request, including every tool round of an agent turn and every resumed turn.
+
+**Position and format.** Always the first message, always role `system` (no `developer` role, no multi-message support; apps wanting sections can embed newlines). Because the prefix is byte-stable across calls, it composes naturally with `setPromptCache(true)` for providers that cache prompt prefixes; this component does not change anything about caching.
+
+**Agent interplay.** The `Agent` does not gain its own system prompt option: the agent's requests flow through the same `_sendConversation`, so the model's system prompt is present on every agent round (including checkpoint wrap-up rounds and resumed turns). A per-agent or per-call override is deliberately out of scope. If the configured prompt is changed between a checkpoint and `resume()`, the resumed turn sees the new prompt — the same semantics as any other builder setting change between turns.
+
+**Validation and errors.** `setSystemPrompt` throws on a non-string, an empty or whitespace-only string; `clearSystemPrompt()` takes no argument and is always valid. `getSystemPrompt()` returns the string or `null`.
+
+**Out of scope.** Per-call or per-turn overrides, multiple system messages, `developer` role, templating or variables in the prompt, token counting or length limits (providers will error on overflow, as they do today), and any UI for editing the prompt.
+
+**Docs and tests.** README model-builder table, `quickstart.md`, and the landing page's model details get the new options; spec example tests cover validation, the wire shape (present on the request, absent from `getHistory()`), both send paths (plain and agent tool rounds), `setMaxHistoryMessages` not counting the system message, and checkpoint resume.
