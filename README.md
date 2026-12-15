@@ -92,8 +92,14 @@ Quite a few options are available for configuring how the model works, which can
 | `setReasoningType(name)` | `"OpenRouter"` | How the reasoning flag is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
 | `setSessionId(id)` / `useRandomSessionId()` | random | Positive integer session id sent with requests. |
 | `setTransportStrategy(strategy)` | `FetchTransportStrategy` | Custom transport, mainly for testing. |
+| `setHistoryEnabled(flag)` | `true` | Keep a conversation history across sends; `sendMessage` sends prior turns. |
+| `setHistoryIncludeReasoning(flag)` | `false` | Store reasoning text on assistant messages in the history. |
+| `setHistoryIncludeFailedTurns(flag)` | `false` | Record turns that fail or are cancelled in the history. |
+| `setMaxHistoryMessages(n)` / `clearMaxHistoryMessages()` | unlimited | Cap the history; whole oldest rounds are dropped first. |
 
 Callbacks can also be added for UI. Each takes a callback whose argument is the `Prompt`: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError` and `setOnRetry`.
+
+The model keeps a conversation history by default: each `sendMessage` sends the prior turns along and stores the reply, so a page can hold a multi-turn conversation without threading messages by hand. `getHistory()` returns a copy of the stored messages and `clearHistory()` empties them. Cancelled and failed turns are not recorded (a cancel at the tool-call limit counts as completed); reasoning is not stored unless `setHistoryIncludeReasoning(true)`. The agent shares the same history, so an agent's sends remember earlier turns too; `agent.getHistory()` and `agent.clearHistory()` delegate to the model.
 
 The built `Model` is immutable and has a getter for every setting above. `sendMessage(message)` returns a `Prompt` immediately and never sends tools or a tool choice; use the Agent layer for tool use. A `Prompt` has `cancel()`, `getCompleteResponse(): Promise<string>`, `getReasoning(): string | null`, `getError(): Error | null`, `getRetryCount(): number`, `isCancelled(): boolean`, `getChatId(): number`, `getUserMessage(): string` and `getToolCalls(): [ToolCall]` (empty unless the model requested tools through an Agent). Transient failures (timeouts, network errors, 5xx and 429) are retried once automatically.
 </details>

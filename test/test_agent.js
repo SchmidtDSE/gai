@@ -11,6 +11,7 @@ import {
   makeBody,
   makeEventAgent,
   makeFakeTimer,
+  makeHistorySurface,
   makeKalkerTool,
   makeMock,
   makeMockModel,
@@ -118,6 +119,7 @@ function buildAgentTests() {
     QUnit.test("synchronous model failure rejects the log", async function (assert) {
       const error = new Error("sync boom");
       const model = {
+        ...makeHistorySurface(),
         _sendConversation: () => {
           throw error;
         },
@@ -732,7 +734,7 @@ function buildAgentTests() {
         },
         cancel: () => {},
       };
-      const model = {_sendConversation: () => brokenPrompt};
+      const model = {...makeHistorySurface(), _sendConversation: () => brokenPrompt};
       const original = console.error;
       console.error = () => {};
       try {

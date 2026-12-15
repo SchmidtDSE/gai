@@ -130,7 +130,8 @@ function makeAbortError() {
  *     object or a raw string.
  * @return {Object} Model with sendMessage and _sendConversation, a calls array of the last
  *     user message of each call, a conversations array of {messages, tools, toolChoice, onRetry},
- *     a toolChoices array, cancelCount (prompts cancelled) and release().
+ *     a toolChoices array, cancelCount (prompts cancelled), release() and the history surface
+ *     of a Model (history kept empty and disabled).
  */
 function makeMockModel(replies) {
   const calls = [];
@@ -143,6 +144,7 @@ function makeMockModel(replies) {
     conversations: conversations,
     toolChoices: toolChoices,
     cancelCount: 0,
+    ...makeHistorySurface(),
     release: () => releases.splice(0).forEach((x) => x()),
     _sendConversation: (messages, tools, toolChoice, onRetry) => {
       conversations.push({
@@ -261,6 +263,22 @@ const kalker = {
     }
   },
 };
+
+/**
+ * The no-op history surface of a Model, for ad hoc fake models.
+ *
+ * @return {Object} History methods which report history as disabled and empty.
+ */
+function makeHistorySurface() {
+  return {
+    getHistory: () => [],
+    clearHistory: () => {},
+    getHistoryEnabled: () => false,
+    getHistoryIncludeReasoning: () => false,
+    getHistoryIncludeFailedTurns: () => false,
+    getMaxHistoryMessages: () => null,
+  };
+}
 
 /**
  * Build the Kalker tool exactly as in the spec's Tool section.
@@ -657,6 +675,7 @@ export {
   makeBody,
   makeEventAgent,
   makeEventRecorder,
+  makeHistorySurface,
   makeHttpError,
   makeInitializeReply,
   makeJsonResponse,
