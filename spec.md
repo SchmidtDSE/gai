@@ -406,3 +406,40 @@ Deliberately out: `native_finish_reason` fallbacks (provider-specific), `content
 **Out of scope.** "Looks like a tool call in plain text" recovery (models emitting `<tool_call>` markup instead of structured `tool_calls`) — rejected for this component; endpoints that cannot emit structured calls are out of contract, and `setTransportStrategy` remains the documented escape hatch for that and other wire-level interventions (with the caveat that request-side edits are invisible to the recorded history, while response-side edits are recorded, since the parse sees what the transport returned). No dual auto-approve/manual tool budgets (gai treats the human-in-the-loop as its own brake; a second budget is documented as unnecessary). No request- or response-transform hooks (a possible later component, but the transport escape hatch covers the need today). No change to `finish_reason: "tool_calls"` handling beyond what exists.
 
 **Docs and tests.** README agent table, `quickstart.md`, landing page agent section. Tests: `finish_reason` missing / `stop` / `tool_calls` / `length` × (with and without tool calls); the `length` + tool-call case runs nothing and records nothing by default; the `length` text case carries the marker into log and history; streak counting (reset on partial success, no-call round, cancel); stop with `autoCheckpoint: true` (checkpoint, `resume()` works) and `false` (rejection, error text, history gated by the failed-turn flag); precedence against `setTurnMaxTools`; nudge injected once per streak, absent from `getHistory()`, present in resume; both setters validated (positive integer / non-empty string) and absent by default.
+
+### Component 16: Builder-seeded history
+Status: designed, not yet implemented.
+
+For building a model that begins life with an existing conversation — for example, continuing a chat after a reasoning-effort toggle (Component 17), moving a conversation to another model or endpoint, or branching two explorations of the same thread. The builder is reusable and `build()` snapshots it, so this is one `build()` away from working today; it just has no way to express it.
+
+**API.** `ModelBuilder` gains `setHistory(messages)`, `getHistory()` and `clearHistory()`. `setHistory` deep-copies on the way in and the built Model deep-copies again on the way out (same pattern as recorded history). `getHistory()` returns a copy, `clearHistory()` resets to unseeded (build then behaves exactly as today). Unseeded is the default and builds byte-identically to today's behavior.
+
+**Validation.** Every entry must be a plain object with `role` one of `"user" | "assistant" | "tool"`; assistant messages must have `content` as a string or null and, when `tool_calls` is present, a non-empty array of calls with string `id`, string `function.name` and string `function.arguments`; every `tool` message must reference a `tool_call_id` issued earlier in the same seed (within an earlier assistant `tool_calls` block), referenced exactly once. An assistant `tool_calls` block whose calls are never answered may not dangle at the end of the seed. Any violation throws at `setHistory` time, consistent with the builder's fail-fast contract. Note that anything produced by `getHistory()` satisfies these rules by construction, so model-to-model seeding always succeeds.
+
+**Trim at build.** If the seed exceeds the builder's `setMaxHistoryMessages`, whole oldest rounds are dropped at build time, using the same rule as Component 12. Default (no cap) is unchanged.
+
+**Semantics on the built model.** The seed becomes the stored history with no other ceremony: `getHistory()` returns seed + later turns, `recordHistory` appends, trimming applies, `clearHistory()` empties normally. There is no marker distinguishing seeded from grown messages. The wire format sent on the first request after seeding is exactly `[...seed, {role: "user", ...}]`, so a seeded model is indistinguishable to the provider from one that produced the seed itself (modulo anything the seed didn't capture).
+
+**Scope.** ModelBuilder only — `AgentBuilder` stays untouched and needs no history of its own; seed the model the Agent wraps. No persistence helpers (history is plain JSON; apps that want it across reloads can `JSON.stringify(getHistory())` themselves), no merge/splice between conversations, no cross-model merge conflict handling.
+
+**Docs and tests.** README model-builder table, `quickstart.md` (short "continue a conversation in a new model" example), agent-history interplay note, tests: deep-copy isolation on set and on build, each validation rejection, valid `getHistory()` round trip through build, trim-at-build with the cap set, Agent works unmodified over a seeded model.
+
+### Component 17: Reasoning effort
+Status: designed, not yet implemented.
+
+Gai speaks two reasoning dialects today (`OpenRouter`, `vLLM`) behind `setReasoningType`, but only as an on/off boolean. Reasoning models across OpenAI-compatible endpoints additionally accept an effort ladder; this adds it as an opt-in setting, leaving today's requests byte-identical when unused.
+
+**API.** `ModelBuilder` gains `setReasoningEffort(level)` and `clearReasoningEffort()`; the built `Model` gains `getReasoningEffort()` returning the level or `null`. Valid levels, exactly these strings: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` — the ladder OpenAI and OpenRouter share. Anything else throws, as with `setReasoningType`. Default is unset (no effort sent; identical requests to today).
+
+**Wire mapping.**
+- `OpenRouter` strategy: `reasoning: {effort: level}`. Effort implies enabled per OpenRouter's semantics; a bare `enabled` boolean is not duplicated. `setReasoning(false)` combined with an effort throws at build time (contradiction), consistent with the fail-fast builder contract; `setReasoning(true)` + an effort is accepted and emits just the effort object.
+- `vLLM` strategy: `chat_template_kwargs: {enable_thinking: level !== "none", reasoning_effort: level}` plus a top-level `reasoning_effort: level`, mirroring today's belt-and-braces emission of `enable_thinking`. Caveat documented as-today: templates that don't read `reasoning_effort` ignore it, and servers whose Jinja rejects unknown kwargs will error — the same trade-off gai already documents for `enable_thinking`.
+- Reasoning-effort fields are simply absent for any other future dialect unless it opts in explicitly.
+
+**Interaction with Component 16.** A runtime toggle in a chat UI is: keep the configured builder, call `builder.setReasoningEffort(level)` per user flip, `builder.setHistory(current.getHistory())`, `build()`. Nothing in `sendMessage`/`agent.send` takes per-call reasoning overrides — the frozen-model design is kept and the seed is what carries the conversation across flips.
+
+**Defaults and compatibility.** Unset = absent from the request, today's behavior byte-for-byte. `setReasoning(false)` alone is unchanged. No reasoning level implies any change for non-reasoning models; provider-side enforcement varies and is surfaced as-is.
+
+**Out of scope.** Anthropic-style `budget_tokens` / token-specific budgets (an `effort`→budget table would be invented; providers differ), `reasoning.exclude`, summary controls, per-agent effort overrides, `developer`-role reasoning inputs, and a generic `setReasoningOptions({...})` escape hatch (revisit if real demand appears).
+
+**Docs and tests.** README model-builder table, `quickstart.md`, reasoning section extended with effort examples and provider caveats, tests: request-body shape per strategy for each level, `getReasoningEffort` round trip, validation (unknown level, `setReasoning(false)` + effort throws), default-unset leaves request byte-identical, seeded-builder toggle end-to-end smoke test using Component 16.
