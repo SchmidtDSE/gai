@@ -110,8 +110,15 @@ class ConversationSanitizer {
    * @return {boolean} True if the message is an assistant message with tool calls.
    */
   _getIsToolCallAssistant(message) {
-    return message.role === "assistant" &&
-        Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
+    if (message.role !== "assistant") {
+      return false;
+    } else if (!Array.isArray(message.tool_calls)) {
+      return false;
+    } else if (message.tool_calls.length === 0) {
+      return false;
+    } else {
+      return true;
+    }
   }
 
   /**
