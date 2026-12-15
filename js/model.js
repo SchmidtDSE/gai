@@ -15,7 +15,7 @@ import {
   makeTimeoutError,
   parseResponse,
 } from "./request.js";
-import {copyMessages, recordHistory, buildAssistantMessage} from "./history.js";
+import {historyManager} from "./history.js";
 import {
   DEFAULT_TIMER,
   TOOL_CHOICES,
@@ -571,7 +571,7 @@ class Model {
    */
   getHistory() {
     const self = this;
-    return copyMessages(self._history);
+    return historyManager.copyMessages(self._history);
   }
 
   /**
@@ -580,6 +580,20 @@ class Model {
   clearHistory() {
     const self = this;
     self._history.length = 0;
+  }
+
+  /**
+   * Replace the stored history. Package-internal, used by HistoryManager.
+   *
+   * @private
+   * @param {Array<Object>} messages The messages to store. Copied before storing.
+   */
+  _setHistory(messages) {
+    const self = this;
+    self._history.length = 0;
+    for (const message of historyManager.copyMessages(messages)) {
+      self._history.push(message);
+    }
   }
 
   /**
@@ -595,23 +609,37 @@ class Model {
   sendMessage(message) {
     const self = this;
     requireNonEmptyString(message, "Message");
-    const outbound = self._historyEnabled ?
-      [...copyMessages(self._history), {role: "user", content: message}] :
-      [{role: "user", content: message}];
+    const outbound = self._constructOutboundMessage(message);
     const prompt = self._sendConversation(outbound, [], null);
     prompt.getCompleteResponse().then(
       (content) => {
-        const assistant = buildAssistantMessage(
+        const assistant = historyManager.buildAssistantMessage(
           content,
           prompt.getToolCalls(),
           prompt.getReasoning(),
-          self._historyIncludeReasoning,
+          self.getHistoryIncludeReasoning(),
         );
-        recordHistory(self, outbound, assistant, false);
+        historyManager.recordHistory(self, outbound, assistant, false);
       },
-      () => recordHistory(self, outbound, null, true),
+      () => historyManager.recordHistory(self, outbound, null, true),
     );
     return prompt;
+  }
+
+  /**
+   * Build the outbound conversation for a user message.
+   *
+   * @private
+   * @param {string} message The user message.
+   * @return {Array<Object>} The messages to send, oldest first.
+   */
+  _constructOutboundMessage(message) {
+    const self = this;
+    if (self.getHistoryEnabled()) {
+      return [...historyManager.copyMessages(self._history), {role: "user", content: message}];
+    } else {
+      return [{role: "user", content: message}];
+    }
   }
 
   /**

@@ -9,7 +9,7 @@ import {chatIdCounter} from "./prompt.js";
 import {fireCallback} from "./request.js";
 import {ToolRequest, ToolRequestAndCall, ToolRequestState, ToolRequestStatus} from "./tool.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
-import {recordHistory, buildAssistantMessage} from "./history.js";
+import {historyManager} from "./history.js";
 import {
   AgentToolChoice,
   TOOL_CHOICES,
@@ -983,14 +983,11 @@ class Agent {
   /**
    * Get the conversation history kept by the underlying model, oldest first.
    *
-   * @return {Array<Object>} The stored messages, or an empty array if the model has no history.
+   * @return {Array<Object>} The stored messages.
    */
   getHistory() {
     const self = this;
-    if (typeof self._model.getHistory === "function") {
-      return self._model.getHistory();
-    }
-    return [];
+    return self._model.getHistory();
   }
 
   /**
@@ -998,9 +995,7 @@ class Agent {
    */
   clearHistory() {
     const self = this;
-    if (typeof self._model.clearHistory === "function") {
-      self._model.clearHistory();
-    }
+    self._model.clearHistory();
   }
 
   /**
@@ -1198,7 +1193,7 @@ class Agent {
     const turn = new Turn(chatIdCounter.getNextChatId(), message, state);
     const seed = history !== null ?
       history :
-      (typeof self._model.getHistory === "function" ? self._model.getHistory() : []);
+      self._model.getHistory();
     const messages = [...seed, {role: "user", content: message}];
 
     Promise.resolve()
@@ -1457,21 +1452,21 @@ class Agent {
     const self = this;
     const prompt = response.getPrompt();
     const hasToolCalls = prompt !== null && prompt.getToolCalls().length > 0;
-
-    let settled;
-    if (state.isCancelled()) {
-      settled = self._resolveStateCancelled(state, turn, messages, response);
-    } else if (response.getError() !== null) {
-      settled = self._resolveStateErrored(state, turn, response);
-    } else if (!hasToolCalls) {
-      settled = self._resolveStateNoToolCalls(state, turn, messages, response);
-    } else if (response.getPlan().isFinal()) {
-      settled = self._resolveStateExhaustedToolCalls(state, turn, response);
-    } else {
+    const isCancelled = state.isCancelled();
+    const hasError = response.getError() !== null;
+    if (!isCancelled && !hasError && hasToolCalls && !response.getPlan().isFinal()) {
       return self._resolveStateTurnContinues(state, turn, response);
     }
     self._recordHistory(messages, response, state);
-    return settled;
+    if (isCancelled) {
+      return self._resolveStateCancelled(state, turn, messages, response);
+    } else if (hasError) {
+      return self._resolveStateErrored(state, turn, response);
+    } else if (!hasToolCalls) {
+      return self._resolveStateNoToolCalls(state, turn, messages, response);
+    } else {
+      return self._resolveStateExhaustedToolCalls(state, turn, response);
+    }
   }
 
   /**
@@ -1488,21 +1483,80 @@ class Agent {
    */
   _recordHistory(messages, response, state) {
     const self = this;
-    const cancelledAtLimit = state.isCancelled() &&
-      self._isLimitReached(state) &&
-      self._isEveryCallAnswered(messages);
-    const failed = !cancelledAtLimit && (state.isCancelled() || response.getError() !== null);
-    const prompt = response.getPrompt();
-    const error = response.getError();
-    const assistant = error !== null || state.isCancelled() ?
-      null :
-      buildAssistantMessage(
+    const failed = self._getIsFailed(messages, response, state);
+    const assistant = self._getAssistantMessageMaybe(response, state);
+    historyManager.recordHistory(self._model, messages, assistant, failed);
+  }
+
+  /**
+   * Determine if the turn was cancelled at the turn max tools limit with every call answered.
+   *
+   * @private
+   * @param {Array<Object>} messages Conversation of the turn.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @param {TurnState} state State the turn settled in.
+   * @return {boolean} True if the turn was cancelled at the limit with every call answered.
+   */
+  _getIsCancelledAtLimit(messages, response, state) {
+    const self = this;
+    if (!state.isCancelled()) {
+      return false;
+    } else if (!self._isLimitReached(state)) {
+      return false;
+    } else if (!self._isEveryCallAnswered(messages)) {
+      return false;
+    } else {
+      return true;
+    }
+  }
+
+  /**
+   * Determine if the turn failed and its conversation should not be recorded by default.
+   *
+   * A cancel at the turn max tools limit with every tool call answered counts as completed, not
+   * as a failure; other cancels and errors are failures.
+   *
+   * @private
+   * @param {Array<Object>} messages Conversation of the turn.
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @param {TurnState} state State the turn settled in.
+   * @return {boolean} True if the turn failed or was cancelled, other than at the limit.
+   */
+  _getIsFailed(messages, response, state) {
+    const self = this;
+    if (self._getIsCancelledAtLimit(messages, response, state)) {
+      return false;
+    } else if (state.isCancelled()) {
+      return true;
+    } else if (response.getError() !== null) {
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  /**
+   * Build the assistant message for the end of the turn, if there is one to record.
+   *
+   * @private
+   * @param {AgentTurnResponse} response Outcome of the round.
+   * @param {TurnState} state State the turn settled in.
+   * @return {Object|null} The assistant message, or null when the turn failed, was
+   *     cancelled or produced nothing to record.
+   */
+  _getAssistantMessageMaybe(response, state) {
+    const self = this;
+    if (response.getError() !== null || state.isCancelled()) {
+      return null;
+    } else {
+      const prompt = response.getPrompt();
+      return historyManager.buildAssistantMessage(
         response.getContent(),
         prompt === null ? [] : prompt.getToolCalls(),
         prompt === null ? null : prompt.getReasoning(),
-        self._model._historyIncludeReasoning === true,
+        self._model.getHistoryIncludeReasoning(),
       );
-    recordHistory(self._model, messages, assistant, failed);
+    }
   }
 
   /**
@@ -1521,7 +1575,7 @@ class Agent {
    */
   _resolveStateCancelled(state, turn, messages, response) {
     const self = this;
-    if (self._isLimitReached(state) && self._isEveryCallAnswered(messages)) {
+    if (self._getIsCancelledAtLimit(messages, response, state)) {
       state.setConversation(messages);
     }
     state.reject(makeAbortError());
@@ -2243,7 +2297,7 @@ class AgentBuilder {
   /**
    * Set the model the agent sends to.
    *
-   * @param {Model} model A Model or any object with a _sendConversation function.
+   * @param {Model} model A Model.
    */
   setModel(model) {
     const self = this;
