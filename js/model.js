@@ -792,6 +792,7 @@ class Model {
       state.setError(null);
       state.setReasoning(parsed.getReasoning());
       state.setToolCalls(parsed.getToolCalls());
+      state.setFinishReason(parsed.getFinishReason());
       if (parsed.getReasoning() !== null) {
         self._fire(self._onReasoning, prompt);
       }

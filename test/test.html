@@ -17,6 +17,7 @@
         "test_history": "./test_history.js",
         "test_system_prompt": "./test_system_prompt.js",
         "test_tool_result_cap": "./test_tool_result_cap.js",
+        "test_loop_guards": "./test_loop_guards.js",
         "test_helpers": "./test_helpers.js",
         "test_model_options": "./test_model_options.js",
         "test_request": "./test_request.js",
@@ -46,6 +47,7 @@
     import {buildHistoryTests} from "test_history";
     import {buildSystemPromptTests} from "test_system_prompt";
     import {buildToolResultCapTests} from "test_tool_result_cap";
+    import {buildLoopGuardsTests} from "test_loop_guards";
     import {buildModelOptionsTests} from "test_model_options";
     import {buildRequestTests} from "test_request";
     import {buildPromptLifecycleTests} from "test_prompt_lifecycle";
@@ -68,6 +70,7 @@
     buildHistoryTests();
     buildSystemPromptTests();
     buildToolResultCapTests();
+    buildLoopGuardsTests();
     buildModelOptionsTests();
     buildRequestTests();
     buildPromptLifecycleTests();

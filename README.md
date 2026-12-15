@@ -102,7 +102,7 @@ Callbacks can also be added for UI. Each takes a callback whose argument is the 
 
 The model keeps a conversation history by default: each `sendMessage` sends the prior turns along and stores the reply, so a page can hold a multi-turn conversation without threading messages by hand. `getHistory()` returns a copy of the stored messages and `clearHistory()` empties them. Cancelled and failed turns are not recorded (a cancel at the tool-call limit counts as completed); reasoning is not stored unless `setHistoryIncludeReasoning(true)`. The agent shares the same history, so an agent's sends remember earlier turns too; `agent.getHistory()` and `agent.clearHistory()` delegate to the model.
 
-The built `Model` is immutable and has a getter for every setting above. `sendMessage(message)` returns a `Prompt` immediately and never sends tools or a tool choice; use the Agent layer for tool use. A `Prompt` has `cancel()`, `getCompleteResponse(): Promise<string>`, `getReasoning(): string | null`, `getError(): Error | null`, `getRetryCount(): number`, `isCancelled(): boolean`, `getChatId(): number`, `getUserMessage(): string` and `getToolCalls(): [ToolCall]` (empty unless the model requested tools through an Agent). Transient failures (timeouts, network errors, 5xx and 429) are retried once automatically.
+The built `Model` is immutable and has a getter for every setting above. `sendMessage(message)` returns a `Prompt` immediately and never sends tools or a tool choice; use the Agent layer for tool use. A `Prompt` has `cancel()`, `getCompleteResponse(): Promise<string>`, `getReasoning(): string | null`, `getError(): Error | null`, `getRetryCount(): number`, `isCancelled(): boolean`, `getChatId(): number`, `getUserMessage(): string`, `getFinishReason(): string | null` and `getToolCalls(): [ToolCall]` (empty unless the model requested tools through an Agent). Transient failures (timeouts, network errors, 5xx and 429) are retried once automatically.
 </details>
 
 ### Creating a tool
@@ -211,6 +211,8 @@ Like with the model, there are lots of options to customize how an agent works. 
 | `setToolChoice(choice)` | `"auto"` | `"auto"`, `"required"` (first round only) or `"none"`. Sent only when tools exist; never sent by the Model layer. |
 | `setAutoApprove(flag)` | `true` | `false` routes every call through `onToolProposal`. |
 | `setMaxToolResultChars(n)` / `clearMaxToolResultChars()` | unset | Cap a tool result to `n` Unicode characters; longer results are truncated with an omitted-characters marker. Applies to the tool message, the turn log and the stored history. |
+| `setStopOnFailedTurns(count, autoCheckpoint)` / `disableStopOnFailedTurns()` | unset | Stop the turn after `count` consecutive rounds in which every tool call failed; `autoCheckpoint: true` ends as a resumable checkpoint (like the tool-call limit), `false` rejects with an error. |
+| `setMessageOnAllToolFails(text)` / `disableMessageOnAllToolFails()` | unset | Inject a `user` nudge message once per failing streak, kept out of the stored history. |
 
 Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnToolProposal(turn, request)`, `setOnToolExecuting(turn, request)`, `setOnToolResults`, `setOnResponse`, `setOnError`, `setOnRetry`, and `setOnCheckpoint` (fires once, after `onResponse`, when the turn resolves at the tool-call limit).
 

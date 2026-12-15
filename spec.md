@@ -377,7 +377,7 @@ Ported from the GLEN harness (`TOOL_RESULT_CAP`, 16000 characters in `app/agent.
 **Docs and tests.** README agent-builder table, `quickstart.md`, and the landing page's agent details get the new options. Spec example tests cover: under-cap passthrough (exact text, no marker), exact-at-cap boundary, over-cap marker contents and omitted count, code-point safety with astral characters (e.g. emoji/CJK extension B) at the boundary, truncation applied to `onError` output and to built-in limit errors, the cap visible in `getCompleteLog()`, the cap recorded in `getHistory()`, unset-by-default behavior, `setMaxToolResultChars` validation, and resume-after-checkpoint with a truncated result.
 
 ### Component 15: Agent loop guards
-Status: designed, not yet implemented.
+Status: complete.
 
 From the GLEN parity review: two pathologies gai currently does not guard against, one of which can run a tool call no human would have approved, and one of which lets a model spin on calls that cannot succeed.
 

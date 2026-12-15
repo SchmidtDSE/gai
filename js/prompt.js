@@ -55,6 +55,7 @@ class PromptState {
     self._error = null;
     self._retryCount = 0;
     self._toolCalls = Object.freeze([]);
+    self._finishReason = null;
     self._cancelled = false;
     self._settled = false;
     self._controller = null;
@@ -215,6 +216,26 @@ class PromptState {
   }
 
   /**
+   * Set the finish reason reported by the provider.
+   *
+   * @param {string|null} finishReason The finish reason or null if absent.
+   */
+  setFinishReason(finishReason) {
+    const self = this;
+    self._finishReason = finishReason;
+  }
+
+  /**
+   * Get the finish reason reported by the provider.
+   *
+   * @return {string|null} The finish reason or null if absent.
+   */
+  getFinishReason() {
+    const self = this;
+    return self._finishReason;
+  }
+
+  /**
    * Record that a retry is starting.
    */
   incrementRetryCount() {
@@ -347,6 +368,16 @@ class Prompt {
   getToolCalls() {
     const self = this;
     return self._state.getToolCalls();
+  }
+
+  /**
+   * Get the finish reason reported by the provider.
+   *
+   * @return {string|null} The finish reason ("stop", "tool_calls", "length", ...) or null.
+   */
+  getFinishReason() {
+    const self = this;
+    return self._state.getFinishReason();
   }
 }
 

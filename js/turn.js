@@ -160,6 +160,21 @@ class TurnState {
      */
     self._toolCallCount = 0;
     /**
+     * Consecutive rounds in which every tool call failed.
+     *
+     * @private
+     * @type {number}
+     */
+    self._failedRounds = 0;
+    /**
+     * Messages injected by the harness (for example the failed-round nudge).
+     * Kept so they can be excluded from the recorded history.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._injectedMessages = [];
+    /**
      * Resolves the complete log.
      *
      * @private
@@ -322,6 +337,48 @@ class TurnState {
   addToolCalls(count) {
     const self = this;
     self._toolCallCount += count;
+  }
+
+  /**
+   * Get the number of consecutive rounds in which every tool call failed.
+   *
+   * @return {number} The current failure streak.
+   */
+  getFailedRounds() {
+    const self = this;
+    return self._failedRounds;
+  }
+
+  /**
+   * Record the outcome of a round and update the failure streak.
+   *
+   * @param {boolean} allFailed True if the round answered at least one call and every call failed.
+   * @return {number} The failure streak after the update.
+   */
+  recordRoundOutcome(allFailed) {
+    const self = this;
+    self._failedRounds = allFailed ? self._failedRounds + 1 : 0;
+    return self._failedRounds;
+  }
+
+  /**
+   * Register a message injected by the harness so it can be excluded from the history.
+   *
+   * @param {Object} message The injected message.
+   */
+  addInjectedMessage(message) {
+    const self = this;
+    self._injectedMessages.push(message);
+  }
+
+  /**
+   * Get the messages injected by the harness so far.
+   *
+   * @return {Array<Object>} The injected messages.
+   */
+  getInjectedMessages() {
+    const self = this;
+    return self._injectedMessages.slice();
   }
 
   /**

@@ -165,6 +165,7 @@ agentBuilder.setOnToolProposal((turn, request) => {
 
 A denied call stops the turn. To bound a turn, use `setTurnMaxTools(n)`; when the limit is reached the turn wraps up with a summary and `turn.isCheckpoint()` is true. A checkpointed turn can be continued later with `agent.resume(turn, "message")`.
 To bound tool results, use `setMaxToolResultChars(n)`: anything longer is truncated (code-point safe) with a `... (truncated, K of N characters omitted)` marker, and the truncated text is what the model, the log and the history see.
+If tool calls keep failing, `setStopOnFailedTurns(count, autoCheckpoint)` ends the turn after `count` consecutive all-failed rounds (as a checkpoint when `autoCheckpoint` is true, else with an error). `setMessageOnAllToolFails(text)` injects a one-time nudge per failing streak to steer the model away from a dead end; the nudge is never stored in the history. If the model hits its output limit mid-answer, a text answer is kept with a note appended, and a response cut off inside a tool call is rejected without running anything.
 
 
 ## MCP servers

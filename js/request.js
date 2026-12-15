@@ -184,8 +184,9 @@ class ParsedResponse {
    * @param {string} content Response text without think blocks.
    * @param {string|null} reasoning Reasoning text or null if there was none.
    * @param {Array<ToolCall>} toolCalls Tool calls requested by the model, possibly empty.
+   * @param {string|null} [finishReason] Provider finish reason, or null if absent.
    */
-  constructor(content, reasoning, toolCalls) {
+  constructor(content, reasoning, toolCalls, finishReason) {
     const self = this;
     /**
      * Response text without think blocks.
@@ -208,6 +209,13 @@ class ParsedResponse {
      * @type {Array<ToolCall>}
      */
     self._toolCalls = Object.freeze(toolCalls.slice());
+    /**
+     * Provider-reported finish reason, or null if absent.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._finishReason = finishReason === undefined ? null : finishReason;
     Object.freeze(self);
   }
 
@@ -239,6 +247,16 @@ class ParsedResponse {
   getToolCalls() {
     const self = this;
     return self._toolCalls;
+  }
+
+  /**
+   * Get the provider-reported finish reason.
+   *
+   * @return {string|null} The finish reason ("stop", "tool_calls", "length", ...) or null.
+   */
+  getFinishReason() {
+    const self = this;
+    return self._finishReason;
   }
 }
 
@@ -361,7 +379,9 @@ function parseResponse(body) {
   const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
 
-  return new ParsedResponse(extracted.content, reasoning, toolCalls);
+  const rawFinish = choices[0].finish_reason;
+  const finishReason = typeof rawFinish === "string" ? rawFinish : null;
+  return new ParsedResponse(extracted.content, reasoning, toolCalls, finishReason);
 }
 
 /**
