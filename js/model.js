@@ -274,7 +274,8 @@ class Model {
      * @private
      * @type {Array<Object>}
      */
-    self._history = [];
+    self._history = historyManager.trimHistory(
+      builder.getHistory(), self._maxHistoryMessages);
     /**
      * Callback for onThinkingStart, a no-op by default.
      *
@@ -1010,6 +1011,13 @@ class ModelBuilder {
      */
     self._maxHistoryMessages = null;
     /**
+     * Conversation the built model starts with, or null to start empty.
+     *
+     * @private
+     * @type {Array<Object>|null}
+     */
+    self._historySeed = null;
+    /**
      * Timer hooks used for response timeouts.
      *
      * @private
@@ -1554,6 +1562,47 @@ class ModelBuilder {
   clearMaxHistoryMessages() {
     const self = this;
     self._maxHistoryMessages = null;
+  }
+
+  /**
+   * Seed the conversation the built model starts with (default empty).
+   *
+   * The seed must be a list of messages in OpenAI wire format: each a plain object with a
+   * role of "user", "assistant" or "tool"; assistant messages may carry tool_calls, each of
+   * which must be answered by exactly one later tool message in the same seed. The seed is
+   * validated here and throws on any violation. If the seed exceeds the configured
+   * setMaxHistoryMessages cap, whole oldest rounds are dropped at build time.
+   *
+   * @param {Array<Object>} messages The conversation to start from. Copied.
+   */
+  setHistory(messages) {
+    const self = this;
+    historyManager.validateHistorySeed(messages);
+    let copy;
+    try {
+      copy = historyManager.copyMessages(messages);
+    } catch (error) {
+      throw new Error("History seed must be JSON-serializable.");
+    }
+    self._historySeed = copy;
+  }
+
+  /**
+   * Get the seeded conversation, or an empty array if none is set.
+   *
+   * @return {Array<Object>} A copy of the seed.
+   */
+  getHistory() {
+    const self = this;
+    return self._historySeed === null ? [] : historyManager.copyMessages(self._historySeed);
+  }
+
+  /**
+   * Remove the seeded conversation, if any.
+   */
+  clearHistory() {
+    const self = this;
+    self._historySeed = null;
   }
 
   /**

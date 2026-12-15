@@ -408,7 +408,7 @@ Deliberately out: `native_finish_reason` fallbacks (provider-specific), `content
 **Docs and tests.** README agent table, `quickstart.md`, landing page agent section. Tests: `finish_reason` missing / `stop` / `tool_calls` / `length` × (with and without tool calls); the `length` + tool-call case runs nothing and records nothing by default; the `length` text case carries the marker into log and history; streak counting (reset on partial success, no-call round, cancel); stop with `autoCheckpoint: true` (checkpoint, `resume()` works) and `false` (rejection, error text, history gated by the failed-turn flag); precedence against `setTurnMaxTools`; nudge injected once per streak, absent from `getHistory()`, present in resume; both setters validated (positive integer / non-empty string) and absent by default.
 
 ### Component 16: Builder-seeded history
-Status: designed, not yet implemented.
+Status: complete.
 
 For building a model that begins life with an existing conversation — for example, continuing a chat after a reasoning-effort toggle (Component 17), moving a conversation to another model or endpoint, or branching two explorations of the same thread. The builder is reusable and `build()` snapshots it, so this is one `build()` away from working today; it just has no way to express it.
 

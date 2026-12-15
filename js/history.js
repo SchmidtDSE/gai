@@ -9,7 +9,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {getJsonTextOrDefault} from "./validation.js";
+import {getJsonTextOrDefault, isPlainObject, tryParseJson} from "./validation.js";
 
 /** The automaton has settled on what to keep. */
 const STATE_DONE = 0;
@@ -337,6 +337,108 @@ class HistoryManager {
       return "{}";
     }
     return args;
+  }
+
+  /**
+   * Validate a conversation seed for a builder.
+   *
+   * Throws with a descriptive message on the first problem found. A seed must
+   * be a list of plain objects with a role of "user", "assistant" or "tool".
+   * Assistant messages may carry tool calls; every tool call must be answered
+   * by exactly one later tool message in the same seed.
+   *
+   * @param {Array<Object>} messages The messages to validate.
+   * @return {void}
+   */
+  validateHistorySeed(messages) {
+    if (!Array.isArray(messages)) {
+      throw new Error("History seed must be an array of messages.");
+    }
+    const pending = new Map();
+    const answered = new Set();
+    const roles = new Set(["user", "assistant", "tool"]);
+    messages.forEach((message, index) => {
+      const where = `History seed message ${index}`;
+      if (!isPlainObject(message)) {
+        throw new Error(`${where} must be an object.`);
+      }
+      if (typeof message.role !== "string" || !roles.has(message.role)) {
+        throw new Error(`${where} has an invalid role.`);
+      }
+      if (message.role === "user") {
+        if (typeof message.content !== "string" || message.content.trim() === "") {
+          throw new Error(`${where} (user) needs a non-empty string content.`);
+        }
+        return;
+      }
+      if (message.role === "assistant") {
+        const content = message.content;
+        if (content !== undefined && content !== null && typeof content !== "string") {
+          throw new Error(`${where} (assistant) content must be a string or null.`);
+        }
+        const calls = message.tool_calls;
+        if (calls !== undefined) {
+          this._validateToolCalls(calls, where, pending);
+        }
+        return;
+      }
+      // role === "tool"
+      if (typeof message.tool_call_id !== "string" || message.tool_call_id === "") {
+        throw new Error(`${where} (tool) needs a tool_call_id.`);
+      }
+      if (typeof message.content !== "string") {
+        throw new Error(`${where} (tool) content must be a string.`);
+      }
+      if (!pending.has(message.tool_call_id)) {
+        throw new Error(`${where} references unknown tool_call_id "${message.tool_call_id}".`);
+      }
+      if (answered.has(message.tool_call_id)) {
+        throw new Error(`${where} answers tool_call_id "${message.tool_call_id}" more than once.`);
+      }
+      answered.add(message.tool_call_id);
+    });
+    for (const id of pending.keys()) {
+      if (!answered.has(id)) {
+        throw new Error(`History seed has an unanswered tool call "${id}".`);
+      }
+    }
+  }
+
+  /**
+   * Validate the tool calls of an assistant message and register their ids as pending.
+   *
+   * @param {Array<Object>} calls The tool calls to validate.
+   * @param {string} where Human-readable location for error messages.
+   * @param {Map<string, number>} pending Map of pending tool call ids to their position.
+   * @return {void}
+   */
+  _validateToolCalls(calls, where, pending) {
+    if (!Array.isArray(calls) || calls.length === 0) {
+      throw new Error(`${where} (assistant) tool_calls must be a non-empty array.`);
+    }
+    calls.forEach((call, index) => {
+      const at = `${where} tool call ${index}`;
+      if (!isPlainObject(call)) {
+        throw new Error(`${at} must be an object.`);
+      }
+      if (typeof call.id !== "string" || call.id === "") {
+        throw new Error(`${at} needs a non-empty string id.`);
+      }
+      const fn = call.function;
+      if (!isPlainObject(fn)) {
+        throw new Error(`${at} needs a function object.`);
+      }
+      if (typeof fn.name !== "string" || fn.name === "") {
+        throw new Error(`${at} needs a function name.`);
+      }
+      if (typeof fn.arguments !== "string" || !tryParseJson(fn.arguments).getIsValid()) {
+        throw new Error(`${at} arguments must be a JSON string.`);
+      }
+      if (pending.has(call.id)) {
+        throw new Error(`${at} reuses tool_call_id "${call.id}".`);
+      }
+      pending.set(call.id, index);
+    });
   }
 
   /**

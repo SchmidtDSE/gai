@@ -97,6 +97,7 @@ Quite a few options are available for configuring how the model works, which can
 | `setHistoryIncludeReasoning(flag)` | `false` | Store reasoning text on assistant messages in the history. |
 | `setHistoryIncludeFailedTurns(flag)` | `false` | Record turns that fail or are cancelled in the history. |
 | `setMaxHistoryMessages(n)` / `clearMaxHistoryMessages()` | unlimited | Cap the history; whole oldest rounds are dropped first. |
+| `setHistory(messages)` / `getHistory()` / `clearHistory()` | unset | Seed the conversation the model starts with; validated (roles, tool-call pairing) and trimmed to the cap at build time. |
 
 Callbacks can also be added for UI. Each takes a callback whose argument is the `Prompt`: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError` and `setOnRetry`.
 
