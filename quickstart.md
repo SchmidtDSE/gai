@@ -63,6 +63,7 @@ Useful options (see the [API documentation](https://schmidtdse.github.io/gai/jsd
  - `setTemperature(t)`, default `0`.
  - `setMaxTokens(n)` / `clearMaxTokens()`, default `16000`.
  - `setReasoning(flag)`, default `true`. `setReasoningType("OpenRouter" | "vLLM")` picks how the flag is sent.
+ - `setSystemPrompt(text)`: a system prompt sent as the first message on every request. Not stored in the history. `clearSystemPrompt()` removes it.
  - `setResponseTimeout(seconds)`, default `300`.
  - Callbacks for UI: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError`, `setOnRetry`.
 

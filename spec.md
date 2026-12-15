@@ -333,7 +333,7 @@ Ported from the GLEN harness's cross-turn memory: `Model` keeps a conversation h
 **Landing page.** Both live demos (chat via `Model`, agent via `Agent`) get memory for free from the cached `GaiRunner` model; there is intentionally no way to clear history from the page. The builder options are documented in the README, quickstart and the landing page's "More info" details sections.
 
 ### Component 13: System prompt
-Status: designed, not yet implemented.
+Status: complete.
 
 Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrower to fit Gai's shape: the system prompt lives on the `Model`, not the `Agent`, so plain `sendMessage` and every agent round share one implementation and one wire format.
 

@@ -199,6 +199,13 @@ class Model {
      */
     self._promptCache = builder.getPromptCache();
     /**
+     * Optional system prompt prepended to every request.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._systemPrompt = builder.getSystemPrompt();
+    /**
      * Timeout in seconds or null if cleared.
      *
      * @private
@@ -412,6 +419,16 @@ class Model {
   getPromptCache() {
     const self = this;
     return self._promptCache;
+  }
+
+  /**
+   * Get the system prompt.
+   *
+   * @return {string|null} The system prompt, or null when unset.
+   */
+  getSystemPrompt() {
+    const self = this;
+    return self._systemPrompt;
   }
 
   /**
@@ -677,9 +694,15 @@ class Model {
 
     const userText = self._getLastUserText(messages);
 
+    // The system prompt is never part of the conversation the caller holds,
+    // so it is neither recorded nor counted against the history cap.
+    const outgoing = self._systemPrompt === null ?
+      messages :
+      [{role: "system", content: self._systemPrompt}, ...messages];
+
     const state = new PromptState();
     const prompt = new Prompt(chatIdCounter.getNextChatId(), userText, state);
-    const body = buildRequestBody(self, messages, tools, toolChoice);
+    const body = buildRequestBody(self, outgoing, tools, toolChoice);
 
     Promise.resolve()
       .then(() => self._run(state, prompt, body, safeOnRetry))
@@ -923,6 +946,13 @@ class ModelBuilder {
      */
     self._promptCache = false;
     /**
+     * Optional system prompt sent with every request.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._systemPrompt = null;
+    /**
      * Timeout in seconds or null if cleared.
      *
      * @private
@@ -1087,6 +1117,16 @@ class ModelBuilder {
   getPromptCache() {
     const self = this;
     return self._promptCache;
+  }
+
+  /**
+   * Get the current system prompt.
+   *
+   * @return {string|null} The system prompt, or null when unset.
+   */
+  getSystemPrompt() {
+    const self = this;
+    return self._systemPrompt;
   }
 
   /**
@@ -1363,6 +1403,29 @@ class ModelBuilder {
     const self = this;
     requireBoolean(promptCacheFlag, "Prompt cache flag");
     self._promptCache = promptCacheFlag;
+  }
+
+  /**
+   * Set a system prompt sent with every request (default unset).
+   *
+   * The prompt is sent as the first message with role "system" on every
+   * request, is not stored in the history and does not count toward the
+   * history cap.
+   *
+   * @param {string} prompt The system prompt text.
+   */
+  setSystemPrompt(prompt) {
+    const self = this;
+    requireNonEmptyString(prompt, "System prompt");
+    self._systemPrompt = prompt;
+  }
+
+  /**
+   * Remove the system prompt, if any.
+   */
+  clearSystemPrompt() {
+    const self = this;
+    self._systemPrompt = null;
   }
 
   /**

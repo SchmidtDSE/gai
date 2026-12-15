@@ -90,6 +90,7 @@ Quite a few options are available for configuring how the model works, which can
 | `setResponseTimeout(seconds)` / `clearResponseTimeout()` | `300` | Per-request timeout; a positive integer. |
 | `setClientHeaderHosts(hosts)` | `[]` | Host suffixes (e.g. `["nrp-nautilus.io"]`) that receive the `X-Client` attribution header. |
 | `setReasoningType(name)` | `"OpenRouter"` | How the reasoning flag is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
+| `setSystemPrompt(text)` / `clearSystemPrompt()` | unset | System prompt sent as the first message on every request; never stored in the history. |
 | `setSessionId(id)` / `useRandomSessionId()` | random | Positive integer session id sent with requests. |
 | `setTransportStrategy(strategy)` | `FetchTransportStrategy` | Custom transport, mainly for testing. |
 | `setHistoryEnabled(flag)` | `true` | Keep a conversation history across sends; `sendMessage` sends prior turns. |
