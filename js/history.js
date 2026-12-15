@@ -57,13 +57,13 @@ class ConversationSanitizer {
     if (this.getIsDone()) {
       return;
     }
-    const index = this._position - 1;
-    if (index < 0) {
+    const newPosition = this._position - 1;
+    if (newPosition < 0) {
       this._state = STATE_DONE;
       return;
     }
-    const message = this._messages[index];
-    if (this._getIsToolCallAssistant(message, index)) {
+    const message = this._messages[newPosition];
+    if (this._tryUpdateCut(message, newPosition)) {
       this._state = STATE_DONE;
       return;
     }
@@ -71,7 +71,7 @@ class ConversationSanitizer {
       this._state = STATE_DONE;
       return;
     }
-    this._position = index;
+    this._position = newPosition;
   }
 
   /**
@@ -84,19 +84,15 @@ class ConversationSanitizer {
   }
 
   /**
-   * Determine if the message is an assistant message asking for tool calls.
-   *
-   * When any of its tool calls is unanswered, the cut moves to this message so
-   * the incomplete round is dropped.
+   * Move the cut to the message when it is an assistant message with tool calls
+   * which were not all answered.
    *
    * @param {Object} message The message to inspect.
    * @param {number} index The index of the message in the conversation.
    * @return {boolean} True if the message is an assistant message with tool calls.
    */
-  _getIsToolCallAssistant(message, index) {
-    const isToolCallAssistant = message.role === "assistant" &&
-        Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
-    if (!isToolCallAssistant) {
+  _tryUpdateCut(message, index) {
+    if (!this._getIsToolCallAssistant(message)) {
       return false;
     }
     const answered = this._getAnsweredToolCallIds(index);
@@ -108,19 +104,27 @@ class ConversationSanitizer {
   }
 
   /**
+   * Determine if the message is an assistant message asking for tool calls.
+   *
+   * @param {Object} message The message to inspect.
+   * @return {boolean} True if the message is an assistant message with tool calls.
+   */
+  _getIsToolCallAssistant(message) {
+    return message.role === "assistant" &&
+        Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
+  }
+
+  /**
    * Get the ids of the tool calls which were answered after a position.
    *
    * @param {number} index The index of the message to look after.
    * @return {Set<string>} The ids of the answered tool calls.
    */
   _getAnsweredToolCallIds(index) {
-    const answered = new Set();
-    for (const message of this._messages.slice(index + 1)) {
-      if (message.role === "tool") {
-        answered.add(message.tool_call_id);
-      }
-    }
-    return answered;
+    const answered = this._messages.slice(index + 1)
+      .filter((message) => message.role === "tool")
+      .map((message) => message.tool_call_id);
+    return new Set(answered);
   }
 
   /**
@@ -177,18 +181,18 @@ class ConversationTrimmer {
     if (this.getIsDone()) {
       return;
     }
-    const index = this._position - 1;
-    if (index < 0) {
+    const nextPosition = this._position - 1;
+    if (nextPosition < 0) {
       this._state = STATE_DONE;
       return;
     }
-    if (this._messages[index].role === "user") {
-      this._processRoundStart(index);
+    if (this._messages[nextPosition].role === "user") {
+      this._processRoundStart(nextPosition);
     }
     if (this._state === STATE_DONE) {
       return;
     }
-    this._position = index;
+    this._position = nextPosition;
   }
 
   /**
