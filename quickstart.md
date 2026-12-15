@@ -164,6 +164,7 @@ agentBuilder.setOnToolProposal((turn, request) => {
 ```
 
 A denied call stops the turn. To bound a turn, use `setTurnMaxTools(n)`; when the limit is reached the turn wraps up with a summary and `turn.isCheckpoint()` is true. A checkpointed turn can be continued later with `agent.resume(turn, "message")`.
+To bound tool results, use `setMaxToolResultChars(n)`: anything longer is truncated (code-point safe) with a `... (truncated, K of N characters omitted)` marker, and the truncated text is what the model, the log and the history see.
 
 
 ## MCP servers

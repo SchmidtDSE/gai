@@ -354,7 +354,7 @@ Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrowe
 **Docs and tests.** README model-builder table, `quickstart.md`, and the landing page's model details get the new options; spec example tests cover validation, the wire shape (present on the request, absent from `getHistory()`), both send paths (plain and agent tool rounds), `setMaxHistoryMessages` not counting the system message, and checkpoint resume.
 
 ### Component 14: Tool result size cap
-Status: designed, not yet implemented.
+Status: complete.
 
 Ported from the GLEN harness (`TOOL_RESULT_CAP`, 16000 characters in `app/agent.js`), which truncates a tool result before it re-enters the conversation. Gai has nothing like it today, and Tool output size limits were explicitly deferred in Component 7.
 

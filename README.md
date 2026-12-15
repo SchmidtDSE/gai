@@ -210,6 +210,7 @@ Like with the model, there are lots of options to customize how an agent works. 
 | `setTurnMaxTools(n)` / `clearTurnMaxTools()` | unset | Positive integer cap on tool calls per turn. At the limit the turn wraps up with a summary and `Turn.isCheckpoint()` is true. |
 | `setToolChoice(choice)` | `"auto"` | `"auto"`, `"required"` (first round only) or `"none"`. Sent only when tools exist; never sent by the Model layer. |
 | `setAutoApprove(flag)` | `true` | `false` routes every call through `onToolProposal`. |
+| `setMaxToolResultChars(n)` / `clearMaxToolResultChars()` | unset | Cap a tool result to `n` Unicode characters; longer results are truncated with an omitted-characters marker. Applies to the tool message, the turn log and the stored history. |
 
 Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnToolProposal(turn, request)`, `setOnToolExecuting(turn, request)`, `setOnToolResults`, `setOnResponse`, `setOnError`, `setOnRetry`, and `setOnCheckpoint` (fires once, after `onResponse`, when the turn resolves at the tool-call limit).
 

@@ -937,6 +937,13 @@ class Agent {
      */
     self._turnMaxTools = builder.getTurnMaxTools();
     /**
+     * Maximum number of characters kept from a tool result, or null for no cap.
+     *
+     * @private
+     * @type {number|null}
+     */
+    self._maxToolResultChars = builder.getMaxToolResultChars();
+    /**
      * Tool choice, one of the AgentToolChoice values.
      *
      * @private
@@ -1006,6 +1013,16 @@ class Agent {
   getTurnMaxTools() {
     const self = this;
     return self._turnMaxTools;
+  }
+
+  /**
+   * Get the maximum number of characters kept from a tool result.
+   *
+   * @return {number|null} The maximum, or null if there is no cap.
+   */
+  getMaxToolResultChars() {
+    const self = this;
+    return self._maxToolResultChars;
   }
 
   /**
@@ -1972,9 +1989,35 @@ class Agent {
       id: prepared.getCall().getId(),
       name: prepared.getCall().getName(),
       arguments: prepared.getLoggedArguments(),
-      result: result,
+      result: self._truncateToolResult(result),
       error: isError,
     });
+  }
+
+  /**
+   * Truncate a tool result to the configured character cap, if any.
+   *
+   * Counts Unicode code points, so a surrogate pair is never split. When the text exceeds the
+   * cap, the first characters are kept and a marker noting how much was omitted is appended;
+   * the cap counts the kept characters, not the marker.
+   *
+   * @private
+   * @param {string} text The result text.
+   * @return {string} The (possibly truncated) result text.
+   */
+  _truncateToolResult(text) {
+    const self = this;
+    const max = self._maxToolResultChars;
+    if (max === null) {
+      return text;
+    }
+    const points = [...text];
+    if (points.length <= max) {
+      return text;
+    }
+    const omitted = points.length - max;
+    const marker = `\n... (truncated, ${omitted} of ${points.length} characters omitted)`;
+    return points.slice(0, max).join("") + marker;
   }
 
   /**
@@ -2050,6 +2093,13 @@ class AgentBuilder {
      * @type {number|null}
      */
     self._turnMaxTools = null;
+    /**
+     * Maximum number of characters kept from a tool result, or null for no cap.
+     *
+     * @private
+     * @type {number|null}
+     */
+    self._maxToolResultChars = null;
     /**
      * Tool choice, one of the AgentToolChoice values.
      *
@@ -2171,6 +2221,16 @@ class AgentBuilder {
   getTurnMaxTools() {
     const self = this;
     return self._turnMaxTools;
+  }
+
+  /**
+   * Get the current maxToolResultChars.
+   *
+   * @return {number|null} Most characters kept per tool result, or null for no cap.
+   */
+  getMaxToolResultChars() {
+    const self = this;
+    return self._maxToolResultChars;
   }
 
   /**
@@ -2338,6 +2398,30 @@ class AgentBuilder {
   clearTurnMaxTools() {
     const self = this;
     self._turnMaxTools = null;
+  }
+
+  /**
+   * Set the maximum number of characters kept from a tool result (default no cap).
+   *
+   * Counts Unicode code points; a surrogate pair is never split. Applies to every tool
+   * result, including error texts and built-in errors, and covers the tool message, the
+   * turn log and the stored history. A truncated result ends with a marker noting how
+   * many characters were omitted.
+   *
+   * @param {number} count Positive integer number of characters to keep.
+   */
+  setMaxToolResultChars(count) {
+    const self = this;
+    requirePositiveInteger(count, "Max tool result chars");
+    self._maxToolResultChars = count;
+  }
+
+  /**
+   * Remove the tool result cap, if any.
+   */
+  clearMaxToolResultChars() {
+    const self = this;
+    self._maxToolResultChars = null;
   }
 
   /**

@@ -307,6 +307,7 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
             <tr><td><code>addTool(tool)</code></td><td>none</td><td>Register a built <code>Tool</code>. Throws on duplicate names.</td></tr>
             <tr><td><code>getTools()</code></td><td><code>[]</code></td><td>The tools, in the order added.</td></tr>
             <tr><td><code>setTurnMaxTools(n)</code> / <code>clearTurnMaxTools()</code></td><td>unset</td><td>Positive integer cap on tool calls per turn. At the limit the turn wraps up with a summary and <code>Turn.isCheckpoint()</code> is true.</td></tr>
+            <tr><td><code>setMaxToolResultChars(n)</code> / <code>clearMaxToolResultChars()</code></td><td>unset</td><td>Cap a tool result to <code>n</code> Unicode characters; longer results are truncated with an omitted-characters marker (affects the tool message, the log and the stored history).</td></tr>
             <tr><td><code>setToolChoice(choice)</code></td><td><code>"auto"</code></td><td><code>"auto"</code>, <code>"required"</code> (first round only) or <code>"none"</code>. Sent only when tools exist. Never sent by the Model layer.</td></tr>
             <tr><td><code>setAutoApprove(flag)</code></td><td><code>true</code></td><td><code>false</code> routes every call through <code>onToolProposal</code>.</td></tr>
           </tbody>

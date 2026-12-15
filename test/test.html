@@ -16,6 +16,7 @@
         "test_model": "./test_model.js",
         "test_history": "./test_history.js",
         "test_system_prompt": "./test_system_prompt.js",
+        "test_tool_result_cap": "./test_tool_result_cap.js",
         "test_helpers": "./test_helpers.js",
         "test_model_options": "./test_model_options.js",
         "test_request": "./test_request.js",
@@ -44,6 +45,7 @@
     import {buildModelTests} from "test_model";
     import {buildHistoryTests} from "test_history";
     import {buildSystemPromptTests} from "test_system_prompt";
+    import {buildToolResultCapTests} from "test_tool_result_cap";
     import {buildModelOptionsTests} from "test_model_options";
     import {buildRequestTests} from "test_request";
     import {buildPromptLifecycleTests} from "test_prompt_lifecycle";
@@ -65,6 +67,7 @@
     buildModelTests();
     buildHistoryTests();
     buildSystemPromptTests();
+    buildToolResultCapTests();
     buildModelOptionsTests();
     buildRequestTests();
     buildPromptLifecycleTests();
