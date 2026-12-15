@@ -63,6 +63,7 @@ Useful options (see the [API documentation](https://schmidtdse.github.io/gai/jsd
  - `setTemperature(t)`, default `0`.
  - `setMaxTokens(n)` / `clearMaxTokens()`, default `16000`.
  - `setReasoning(flag)`, default `true`. `setReasoningType("OpenRouter" | "vLLM")` picks how the flag is sent.
+ - `setReasoningEffort(level)`: pass an effort level (`"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`) to reasoning-capable models. `clearReasoningEffort()` removes it. Cannot be combined with `setReasoning(false)`.
  - `setSystemPrompt(text)`: a system prompt sent as the first message on every request. Not stored in the history. `clearSystemPrompt()` removes it.
  - `setHistory(messages)`: seed the conversation the model starts with (validated; trimmed to the history cap at build time). Useful for continuing a conversation on a new model — e.g. after `builder.setReasoning(false)`. `getHistory()` / `clearHistory()` inspect and drop the seed.
  - `setResponseTimeout(seconds)`, default `300`.

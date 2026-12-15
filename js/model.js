@@ -6,7 +6,7 @@
 
 import {Prompt, PromptState, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
-import {DEFAULT_REASONING_TYPE, findReasoningStrategy} from "./reasoning.js";
+import {DEFAULT_REASONING_TYPE, findReasoningStrategy, REASONING_EFFORTS} from "./reasoning.js";
 import {
   buildRequestBody,
   buildRequestHeaders,
@@ -226,6 +226,13 @@ class Model {
      * @type {string}
      */
     self._reasoningType = builder.getReasoningType();
+    /**
+     * Reasoning effort level, or null when unset.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._reasoningEffort = builder.getReasoningEffort();
     /**
      * Session identifier.
      *
@@ -460,6 +467,16 @@ class Model {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
+  }
+
+  /**
+   * Get the reasoning effort.
+   *
+   * @return {string|null} The effort level or null when unset.
+   */
+  getReasoningEffort() {
+    const self = this;
+    return self._reasoningEffort;
   }
 
   /**
@@ -976,6 +993,13 @@ class ModelBuilder {
      */
     self._reasoningType = DEFAULT_REASONING_TYPE;
     /**
+     * Reasoning effort level, or null for unset (default).
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._reasoningEffort = null;
+    /**
      * Session identifier.
      *
      * @private
@@ -1166,6 +1190,16 @@ class ModelBuilder {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
+  }
+
+  /**
+   * Get the reasoning effort.
+   *
+   * @return {string|null} The effort level or null when unset.
+   */
+  getReasoningEffort() {
+    const self = this;
+    return self._reasoningEffort;
   }
 
   /**
@@ -1486,6 +1520,29 @@ class ModelBuilder {
   }
 
   /**
+   * Set the reasoning effort level (default unset).
+   *
+   * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
+   * through to the provider, which decides how to map it. Cannot be combined with
+   * setReasoning(false).
+   *
+   * @param {string} level The effort level.
+   */
+  setReasoningEffort(level) {
+    const self = this;
+    requireOneOf(level, "Reasoning effort", REASONING_EFFORTS);
+    self._reasoningEffort = level;
+  }
+
+  /**
+   * Remove the reasoning effort, if set.
+   */
+  clearReasoningEffort() {
+    const self = this;
+    self._reasoningEffort = null;
+  }
+
+  /**
    * Set the session id sent with each request (default random).
    *
    * @param {number} sessionId Positive integer.
@@ -1704,6 +1761,9 @@ class ModelBuilder {
    */
   build() {
     const self = this;
+    if (self._reasoning === false && self._reasoningEffort !== null) {
+      throw new Error("Reasoning effort cannot be set when setReasoning(false) is used.");
+    }
     return new Model(self);
   }
 }

@@ -425,7 +425,7 @@ For building a model that begins life with an existing conversation — for exam
 **Docs and tests.** README model-builder table, `quickstart.md` (short "continue a conversation in a new model" example), agent-history interplay note, tests: deep-copy isolation on set and on build, each validation rejection, valid `getHistory()` round trip through build, trim-at-build with the cap set, Agent works unmodified over a seeded model.
 
 ### Component 17: Reasoning effort
-Status: designed, not yet implemented.
+Status: complete.
 
 Gai speaks two reasoning dialects today (`OpenRouter`, `vLLM`) behind `setReasoningType`, but only as an on/off boolean. Reasoning models across OpenAI-compatible endpoints additionally accept an effort ladder; this adds it as an opt-in setting, leaving today's requests byte-identical when unused.
 

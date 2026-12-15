@@ -141,7 +141,7 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   }
 
   const strategy = findReasoningStrategy(model.getReasoningType());
-  body = strategy.apply(body, model.getReasoning());
+  body = strategy.apply(body, model.getReasoning(), model.getReasoningEffort());
 
   return JSON.stringify(body);
 }
