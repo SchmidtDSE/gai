@@ -309,7 +309,9 @@ function buildLoopGuardsTests() {
       assert.throws(() => builder.setStopOnFailedTurns(2, "yes"), /Auto checkpoint/);
       assert.strictEqual(builder.getStopOnFailedTurns(), null);
       builder.setStopOnFailedTurns(2, true);
-      assert.deepEqual(builder.getStopOnFailedTurns(), {count: 2, autoCheckpoint: true});
+      const stop = builder.getStopOnFailedTurns();
+      assert.strictEqual(stop.getCount(), 2);
+      assert.true(stop.getShouldAutoCheckpoint());
       builder.disableStopOnFailedTurns();
       assert.strictEqual(builder.getStopOnFailedTurns(), null);
     });
