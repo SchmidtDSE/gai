@@ -42,7 +42,11 @@ const DENIED_TEXT = "The user denied this tool call.";
  *
  * @private
  */
+const AGENT_STOP_LIMIT_ERROR_START = "Agent stopped after";
+const AGENT_STOP_LIMIT_ERROR_END = "tool calls without a final answer.";
 const LENGTH_LIMIT_NOTE = "\n\n*(This answer was cut off at the model's output limit.)*";
+const LENGTH_LIMIT_TOOLS_ERROR = "The model's response hit the output limit while producing " +
+  "tool calls; no tool calls were run.";
 
 /** Start of the wrap-up message for a turn stopped on consecutive failed rounds. */
 const TRUNCATED_MARKER_PREFIX = "\n... (truncated, ";
@@ -994,10 +998,7 @@ class RoundProcessor {
       const builder = new AgentTurnResponseBuilder();
       builder.setPlan(this._plan);
       builder.setPrompt(prompt);
-      builder.setError(new Error(
-        "The model's response hit the output limit while producing tool calls; " +
-        "no tool calls were run.",
-      ));
+      builder.setError(new Error(LENGTH_LIMIT_TOOLS_ERROR));
       this._response = builder.build();
       return STATE_DONE;
     } else {
@@ -1644,7 +1645,9 @@ class Agent {
     if (state.isCancelled()) {
       return responseBuilder.build();
     } else if (self._getShouldStopNow(state)) {
-      responseBuilder.setError(makeStopOnFailedTurnsError(self._stopOnFailedTurns.getCount()));
+      const numFailedTurns = self._stopOnFailedTurns.getCount();
+      const newError = makeStopOnFailedTurnsError(numFailedTurns);
+      responseBuilder.setError(newError);
       return responseBuilder.build();
     } else {
       try {
@@ -2090,8 +2093,11 @@ class Agent {
     if (self._getWasStopRequested(stop, state) && !self._getIsLimitReached(state)) {
       return makeStopOnFailedTurnsError(stop.getCount());
     } else {
-      const max = self._turnMaxTools;
-      return new Error(`Agent stopped after ${max} tool calls without a final answer.`);
+      return new Error([
+        AGENT_STOP_LIMIT_ERROR_START,
+        self._turnMaxTools,
+        AGENT_STOP_LIMIT_ERROR_END,
+      ].join(" "));
     }
   }
 
@@ -2371,16 +2377,42 @@ class Agent {
     if (state.isCancelled()) {
       return;
     }
-    const allFailed = entries.length > 0 && entries.every((x) => x.error);
+    const allFailed = self._getDidAllFail(entries);
     const streak = state.recordRoundOutcome(allFailed);
-    // recordRoundOutcome resets the streak to 0 on any non-failed round, so a streak of
-    // exactly 1 marks the first all-failed round of a streak: nudge once per streak.
-    const isStreakStart = streak === 1;
+    const isStreakStart = self._getStreakStart(streak);
     if (allFailed && isStreakStart && self._messageOnAllToolFails !== null) {
       const nudge = {role: "user", content: self._messageOnAllToolFails};
       messages.push(nudge);
       state.addInjectedMessage(nudge);
     }
+  }
+
+  /**
+   * Determine if a round failed completely.
+   *
+   * A round fails when it answered at least one call and every result is an error, including
+   * built-in errors and onError output.
+   *
+   * @private
+   * @param {Array<Object>} entries The answered calls' log entries.
+   * @return {boolean} True if every answered call failed.
+   */
+  _getDidAllFail(entries) {
+    return entries.length > 0 && entries.every((x) => x.error);
+  }
+
+  /**
+   * Determine if the round is the first all-failed round of a streak.
+   *
+   * recordRoundOutcome resets the streak to 0 on any non-failed round, so a streak of
+   * exactly 1 marks the first all-failed round of a streak. Used to nudge only once per streak.
+   *
+   * @private
+   * @param {number} streak The streak length just recorded.
+   * @return {boolean} True if this round opened a new streak.
+   */
+  _getStreakStart(streak) {
+    return streak === 1;
   }
 
   /**

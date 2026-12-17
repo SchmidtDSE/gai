@@ -1668,7 +1668,8 @@ class ModelBuilder {
    */
   getHistory() {
     const self = this;
-    return self._historySeed === null ? [] : historyManager.copyMessages(self._historySeed);
+    const noHistorySeed = self._historySeed === null;
+    return noHistorySeed ? [] : historyManager.copyMessages(self._historySeed);
   }
 
   /**
@@ -1778,7 +1779,9 @@ class ModelBuilder {
    */
   build() {
     const self = this;
-    if (self._reasoning === false && self._reasoningEffort !== null) {
+    const noReasoning = self._reasoning === false;
+    const reasoningEffortProvided = self._reasoningEffort !== null;
+    if (noReasoning && reasoningEffortProvided) {
       throw new Error("Reasoning effort cannot be set when setReasoning(false) is used.");
     }
     return new Model(self);
