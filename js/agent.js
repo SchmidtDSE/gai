@@ -45,10 +45,13 @@ const DENIED_TEXT = "The user denied this tool call.";
 const LENGTH_LIMIT_NOTE = "\n\n*(This answer was cut off at the model's output limit.)*";
 
 /** Start of the wrap-up message for a turn stopped on consecutive failed rounds. */
-const STOP_ON_FAIL_WRAP_UP_START = "You have had ";
+const TRUNCATED_MARKER_PREFIX = "\n... (truncated, ";
+const TRUNCATED_MARKER_SUFFIX = " characters omitted)";
+
+const STOP_ON_FAIL_WRAP_UP_START = "You have had";
 
 /** End of the wrap-up message for a turn stopped on consecutive failed rounds. */
-const STOP_ON_FAIL_WRAP_UP_END = " consecutive rounds of failing tool calls. " +
+const STOP_ON_FAIL_WRAP_UP_END = "consecutive rounds of failing tool calls. " +
   "Summarize what you tried, what failed, and what remains to be done.";
 
 /**
@@ -435,7 +438,7 @@ const STATE_DONE = 8;
 /**
  * Immutable policy for stopping a turn after consecutive all-failed rounds.
  */
-class StopOnFailedTurns {
+class StopOnFailedTurnsPolicy {
   /**
    * @param {number} count Consecutive failed rounds which stop the turn.
    * @param {boolean} autoCheckpoint True to end as a resumable checkpoint, false to reject.
@@ -876,6 +879,16 @@ class RoundProcessor {
     this._modelResponse = modelResponse;
     this._response = null;
     this._current = STATE_NEW_RESPONSE;
+    this._handlers = {
+      [STATE_NEW_RESPONSE]: () => this._processNewResponse(),
+      [STATE_MODEL_ERROR]: () => this._processModelError(),
+      [STATE_MODEL_CANCELLED]: () => this._processModelCancelled(),
+      [STATE_MODEL_PARSE_RESPONSE]: () => this._processParseResponse(),
+      [STATE_TRUNCATED]: () => this._processTruncated(),
+      [STATE_CONFORMANT_RESPONSE]: () => this._processConformantResponse(),
+      [STATE_TOOLS_PENDING]: () => this._processToolsPending(),
+      [STATE_RESPONSE_BUILD]: () => this._processResponseBuild(),
+    };
   }
 
   /**
@@ -896,26 +909,11 @@ class RoundProcessor {
    * @return {Promise<number>} The next state.
    */
   async _step() {
-    switch (this._current) {
-    case STATE_NEW_RESPONSE:
-      return this._processNewResponse();
-    case STATE_MODEL_ERROR:
-      return this._processModelError();
-    case STATE_MODEL_CANCELLED:
-      return this._processModelCancelled();
-    case STATE_MODEL_PARSE_RESPONSE:
-      return this._processParseResponse();
-    case STATE_TRUNCATED:
-      return this._processTruncated();
-    case STATE_CONFORMANT_RESPONSE:
-      return this._processConformantResponse();
-    case STATE_TOOLS_PENDING:
-      return this._processToolsPending();
-    case STATE_RESPONSE_BUILD:
-      return this._processResponseBuild();
-    default:
+    const handler = this._handlers[this._current];
+    if (handler === undefined) {
       throw new Error(`Unknown round processor state: ${this._current}.`);
     }
+    return handler();
   }
 
   /**
@@ -924,12 +922,12 @@ class RoundProcessor {
    * @return {number} The next state.
    */
   _processNewResponse() {
-    if (this._modelResponse.getError() === null && !this._state.isCancelled()) {
-      return STATE_MODEL_PARSE_RESPONSE;
-    } else if (this._state.isCancelled()) {
+    if (this._state.isCancelled()) {
       return STATE_MODEL_CANCELLED;
-    } else {
+    } else if (this._modelResponse.getError() !== null) {
       return STATE_MODEL_ERROR;
+    } else {
+      return STATE_MODEL_PARSE_RESPONSE;
     }
   }
 
@@ -1033,7 +1031,12 @@ class RoundProcessor {
       if (toolCalls.length > 0 && !this._plan.isFinal()) {
         const content = this._modelResponse.getContent();
         await this._agent._runToolCalls(
-          this._state, this._turn, this._messages, content, toolCalls);
+          this._state,
+          this._turn,
+          this._messages,
+          content,
+          toolCalls,
+        );
       }
     }
     return STATE_RESPONSE_BUILD;
@@ -1223,7 +1226,7 @@ class Agent {
      * Stop policy for consecutive rounds in which every tool call failed, or null.
      *
      * @private
-     * @type {StopOnFailedTurns|null}
+     * @type {StopOnFailedTurnsPolicy|null}
      */
     self._stopOnFailedTurns = builder.getStopOnFailedTurns();
     /**
@@ -1318,7 +1321,7 @@ class Agent {
   /**
    * Get the stop policy for consecutive failing rounds.
    *
-   * @return {StopOnFailedTurns|null} The policy or null if unset.
+   * @return {StopOnFailedTurnsPolicy|null} The policy or null if unset.
    */
   getStopOnFailedTurns() {
     const self = this;
@@ -1573,9 +1576,26 @@ class Agent {
    */
   _planRound(state, round) {
     const self = this;
-    const isFinal = self._getIsLimitReached(state) ||
-      self._getWasStopRequested(self._stopOnFailedTurns, state);
+    const isFinal = self._getIsFinal(state);
     return new RoundPlan(self._chooseToolChoice(isFinal, round), isFinal);
+  }
+
+  /**
+   * Determine whether this round is the wrap-up round.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @return {boolean} True for the wrap-up round.
+   */
+  _getIsFinal(state) {
+    const self = this;
+    if (self._getIsLimitReached(state)) {
+      return true;
+    } else if (self._getWasStopRequested(self._stopOnFailedTurns, state)) {
+      return true;
+    } else {
+      return false;
+    }
   }
 
   /**
@@ -1741,8 +1761,11 @@ class Agent {
     if (self._getIsLimitReached(state)) {
       return makeWrapUpMessage(state.getToolCallCount());
     } else {
-      return STOP_ON_FAIL_WRAP_UP_START + self._stopOnFailedTurns.getCount() +
-        STOP_ON_FAIL_WRAP_UP_END;
+      return [
+        STOP_ON_FAIL_WRAP_UP_START,
+        self._stopOnFailedTurns.getCount(),
+        STOP_ON_FAIL_WRAP_UP_END,
+      ].join(" ");
     }
   }
 
@@ -1750,7 +1773,7 @@ class Agent {
    * Determine if the stop policy's streak has been reached.
    *
    * @private
-   * @param {StopOnFailedTurns|null} stop The stop policy, if configured.
+   * @param {StopOnFailedTurnsPolicy|null} stop The stop policy, if configured.
    * @param {TurnState} state State of the turn.
    * @return {boolean} True if the stop policy is configured and its streak has been reached.
    */
@@ -1861,9 +1884,8 @@ class Agent {
   _recordHistory(messages, response, state) {
     const self = this;
     const injected = state.getInjectedMessages();
-    const recorded = injected.length === 0 ?
-      messages :
-      messages.filter((x) => !injected.includes(x));
+    const noInjected = injected.length === 0;
+    const recorded = noInjected ? messages : messages.filter((x) => !injected.includes(x));
     const failed = self._getIsFailed(messages, response, state);
     const assistant = self._getAssistantMessageMaybe(response, state);
     historyManager.recordHistory(self._model, recorded, assistant, failed);
@@ -2059,7 +2081,7 @@ class Agent {
    * Make the error for a turn that asked for more tools in its wrap-up round.
    *
    * @private
-   * @param {StopOnFailedTurns|null} stop The stop policy, if configured.
+   * @param {StopOnFailedTurnsPolicy|null} stop The stop policy, if configured.
    * @param {TurnState} state State of the turn.
    * @return {Error} The error describing why the turn stopped.
    */
@@ -2351,7 +2373,10 @@ class Agent {
     }
     const allFailed = entries.length > 0 && entries.every((x) => x.error);
     const streak = state.recordRoundOutcome(allFailed);
-    if (allFailed && streak === 1 && self._messageOnAllToolFails !== null) {
+    // recordRoundOutcome resets the streak to 0 on any non-failed round, so a streak of
+    // exactly 1 marks the first all-failed round of a streak: nudge once per streak.
+    const isStreakStart = streak === 1;
+    if (allFailed && isStreakStart && self._messageOnAllToolFails !== null) {
       const nudge = {role: "user", content: self._messageOnAllToolFails};
       messages.push(nudge);
       state.addInjectedMessage(nudge);
@@ -2426,7 +2451,13 @@ class Agent {
       return text;
     }
     const omitted = points.length - max;
-    const marker = `\n... (truncated, ${omitted} of ${points.length} characters omitted)`;
+    const marker = [
+      TRUNCATED_MARKER_PREFIX,
+      omitted,
+      " of ",
+      points.length,
+      TRUNCATED_MARKER_SUFFIX,
+    ].join("");
     return points.slice(0, max).join("") + marker;
   }
 
@@ -2514,7 +2545,7 @@ class AgentBuilder {
      * Stop policy for consecutive rounds in which every tool call failed, or null.
      *
      * @private
-     * @type {StopOnFailedTurns|null}
+     * @type {StopOnFailedTurnsPolicy|null}
      */
     self._stopOnFailedTurns = null;
     /**
@@ -2851,7 +2882,7 @@ class AgentBuilder {
   /**
    * Get the current stopOnFailedTurns.
    *
-   * @return {StopOnFailedTurns|null} The policy or null if unset.
+   * @return {StopOnFailedTurnsPolicy|null} The policy or null if unset.
    */
   getStopOnFailedTurns() {
     const self = this;
@@ -2876,7 +2907,7 @@ class AgentBuilder {
     const self = this;
     requirePositiveInteger(count, "Stop on failed turns");
     requireBoolean(autoCheckpoint, "Auto checkpoint");
-    self._stopOnFailedTurns = new StopOnFailedTurns(count, autoCheckpoint);
+    self._stopOnFailedTurns = new StopOnFailedTurnsPolicy(count, autoCheckpoint);
   }
 
   /**

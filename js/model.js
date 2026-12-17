@@ -282,7 +282,9 @@ class Model {
      * @type {Array<Object>}
      */
     self._history = historyManager.trimHistory(
-      builder.getHistory(), self._maxHistoryMessages);
+      builder.getHistory(),
+      self._maxHistoryMessages,
+    );
     /**
      * Callback for onThinkingStart, a no-op by default.
      *
@@ -712,11 +714,7 @@ class Model {
 
     const userText = self._getLastUserText(messages);
 
-    // The system prompt is never part of the conversation the caller holds,
-    // so it is neither recorded nor counted against the history cap.
-    const outgoing = self._systemPrompt === null ?
-      messages :
-      [{role: "system", content: self._systemPrompt}, ...messages];
+    const outgoing = self._makeOutgoing(messages);
 
     const state = new PromptState();
     const prompt = new Prompt(chatIdCounter.getNextChatId(), userText, state);
@@ -727,6 +725,25 @@ class Model {
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
+  }
+
+  /**
+   * Build the messages to send for a request.
+   *
+   * The system prompt is never part of the conversation the caller holds, so it is neither
+   * recorded in the history nor counted against the history cap.
+   *
+   * @private
+   * @param {Array<Object>} messages The conversation to extend.
+   * @return {Array<Object>} The messages to send.
+   */
+  _makeOutgoing(messages) {
+    const self = this;
+    if (self._systemPrompt === null) {
+      return messages;
+    } else {
+      return [{role: "system", content: self._systemPrompt}, ...messages];
+    }
   }
 
   /**
