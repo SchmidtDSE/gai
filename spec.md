@@ -333,7 +333,7 @@ Ported from the GLEN harness's cross-turn memory: `Model` keeps a conversation h
 **Landing page.** Both live demos (chat via `Model`, agent via `Agent`) get memory for free from the cached `GaiRunner` model; there is intentionally no way to clear history from the page. The builder options are documented in the README, quickstart and the landing page's "More info" details sections.
 
 ### Component 13: System prompt
-Status: designed, not yet implemented.
+Status: complete.
 
 Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrower to fit Gai's shape: the system prompt lives on the `Model`, not the `Agent`, so plain `sendMessage` and every agent round share one implementation and one wire format.
 
@@ -354,7 +354,7 @@ Ported from the GLEN harness (`agent.setSystemPrompt`), but deliberately narrowe
 **Docs and tests.** README model-builder table, `quickstart.md`, and the landing page's model details get the new options; spec example tests cover validation, the wire shape (present on the request, absent from `getHistory()`), both send paths (plain and agent tool rounds), `setMaxHistoryMessages` not counting the system message, and checkpoint resume.
 
 ### Component 14: Tool result size cap
-Status: designed, not yet implemented.
+Status: complete.
 
 Ported from the GLEN harness (`TOOL_RESULT_CAP`, 16000 characters in `app/agent.js`), which truncates a tool result before it re-enters the conversation. Gai has nothing like it today, and Tool output size limits were explicitly deferred in Component 7.
 
@@ -377,7 +377,7 @@ Ported from the GLEN harness (`TOOL_RESULT_CAP`, 16000 characters in `app/agent.
 **Docs and tests.** README agent-builder table, `quickstart.md`, and the landing page's agent details get the new options. Spec example tests cover: under-cap passthrough (exact text, no marker), exact-at-cap boundary, over-cap marker contents and omitted count, code-point safety with astral characters (e.g. emoji/CJK extension B) at the boundary, truncation applied to `onError` output and to built-in limit errors, the cap visible in `getCompleteLog()`, the cap recorded in `getHistory()`, unset-by-default behavior, `setMaxToolResultChars` validation, and resume-after-checkpoint with a truncated result.
 
 ### Component 15: Agent loop guards
-Status: designed, not yet implemented.
+Status: complete.
 
 From the GLEN parity review: two pathologies gai currently does not guard against, one of which can run a tool call no human would have approved, and one of which lets a model spin on calls that cannot succeed.
 
@@ -408,7 +408,7 @@ Deliberately out: `native_finish_reason` fallbacks (provider-specific), `content
 **Docs and tests.** README agent table, `quickstart.md`, landing page agent section. Tests: `finish_reason` missing / `stop` / `tool_calls` / `length` × (with and without tool calls); the `length` + tool-call case runs nothing and records nothing by default; the `length` text case carries the marker into log and history; streak counting (reset on partial success, no-call round, cancel); stop with `autoCheckpoint: true` (checkpoint, `resume()` works) and `false` (rejection, error text, history gated by the failed-turn flag); precedence against `setTurnMaxTools`; nudge injected once per streak, absent from `getHistory()`, present in resume; both setters validated (positive integer / non-empty string) and absent by default.
 
 ### Component 16: Builder-seeded history
-Status: designed, not yet implemented.
+Status: complete.
 
 For building a model that begins life with an existing conversation — for example, continuing a chat after a reasoning-effort toggle (Component 17), moving a conversation to another model or endpoint, or branching two explorations of the same thread. The builder is reusable and `build()` snapshots it, so this is one `build()` away from working today; it just has no way to express it.
 
@@ -425,7 +425,7 @@ For building a model that begins life with an existing conversation — for exam
 **Docs and tests.** README model-builder table, `quickstart.md` (short "continue a conversation in a new model" example), agent-history interplay note, tests: deep-copy isolation on set and on build, each validation rejection, valid `getHistory()` round trip through build, trim-at-build with the cap set, Agent works unmodified over a seeded model.
 
 ### Component 17: Reasoning effort
-Status: designed, not yet implemented.
+Status: complete.
 
 Gai speaks two reasoning dialects today (`OpenRouter`, `vLLM`) behind `setReasoningType`, but only as an on/off boolean. Reasoning models across OpenAI-compatible endpoints additionally accept an effort ladder; this adds it as an opt-in setting, leaving today's requests byte-identical when unused.
 

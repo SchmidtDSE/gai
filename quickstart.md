@@ -63,6 +63,9 @@ Useful options (see the [API documentation](https://schmidtdse.github.io/gai/jsd
  - `setTemperature(t)`, default `0`.
  - `setMaxTokens(n)` / `clearMaxTokens()`, default `16000`.
  - `setReasoning(flag)`, default `true`. `setReasoningType("OpenRouter" | "vLLM")` picks how the flag is sent.
+ - `setReasoningEffort(level)`: pass an effort level (`"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`) to reasoning-capable models. `clearReasoningEffort()` removes it. Cannot be combined with `setReasoning(false)`.
+ - `setSystemPrompt(text)`: a system prompt sent as the first message on every request. Not stored in the history. `clearSystemPrompt()` removes it.
+ - `setHistory(messages)`: seed the conversation the model starts with (validated; trimmed to the history cap at build time). Useful for continuing a conversation on a new model — e.g. after `builder.setReasoning(false)`. `getHistory()` / `clearHistory()` inspect and drop the seed.
  - `setResponseTimeout(seconds)`, default `300`.
  - Callbacks for UI: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError`, `setOnRetry`.
 
@@ -163,6 +166,8 @@ agentBuilder.setOnToolProposal((turn, request) => {
 ```
 
 A denied call stops the turn. To bound a turn, use `setTurnMaxTools(n)`; when the limit is reached the turn wraps up with a summary and `turn.isCheckpoint()` is true. A checkpointed turn can be continued later with `agent.resume(turn, "message")`.
+To bound tool results, use `setMaxToolResultChars(n)`: anything longer is truncated (code-point safe) with a `... (truncated, K of N characters omitted)` marker, and the truncated text is what the model, the log and the history see.
+If tool calls keep failing, `setStopOnFailedTurns(count, autoCheckpoint)` ends the turn after `count` consecutive all-failed rounds (as a checkpoint when `autoCheckpoint` is true, else with an error). `setMessageOnAllToolFails(text)` injects a one-time nudge per failing streak to steer the model away from a dead end; the nudge is never stored in the history. If the model hits its output limit mid-answer, a text answer is kept with a note appended, and a response cut off inside a tool call is rejected without running anything.
 
 
 ## MCP servers

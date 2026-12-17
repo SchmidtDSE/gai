@@ -6,7 +6,7 @@
 
 import {Prompt, PromptState, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
-import {DEFAULT_REASONING_TYPE, findReasoningStrategy} from "./reasoning.js";
+import {DEFAULT_REASONING_TYPE, findReasoningStrategy, REASONING_EFFORTS} from "./reasoning.js";
 import {
   buildRequestBody,
   buildRequestHeaders,
@@ -199,6 +199,13 @@ class Model {
      */
     self._promptCache = builder.getPromptCache();
     /**
+     * Optional system prompt prepended to every request.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._systemPrompt = builder.getSystemPrompt();
+    /**
      * Timeout in seconds or null if cleared.
      *
      * @private
@@ -219,6 +226,13 @@ class Model {
      * @type {string}
      */
     self._reasoningType = builder.getReasoningType();
+    /**
+     * Reasoning effort level, or null when unset.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._reasoningEffort = builder.getReasoningEffort();
     /**
      * Session identifier.
      *
@@ -267,7 +281,10 @@ class Model {
      * @private
      * @type {Array<Object>}
      */
-    self._history = [];
+    self._history = historyManager.trimHistory(
+      builder.getHistory(),
+      self._maxHistoryMessages,
+    );
     /**
      * Callback for onThinkingStart, a no-op by default.
      *
@@ -415,6 +432,16 @@ class Model {
   }
 
   /**
+   * Get the system prompt.
+   *
+   * @return {string|null} The system prompt, or null when unset.
+   */
+  getSystemPrompt() {
+    const self = this;
+    return self._systemPrompt;
+  }
+
+  /**
    * Get the responseTimeout.
    *
    * @return {number|null} Timeout in seconds or null if cleared.
@@ -442,6 +469,16 @@ class Model {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
+  }
+
+  /**
+   * Get the reasoning effort.
+   *
+   * @return {string|null} The effort level or null when unset.
+   */
+  getReasoningEffort() {
+    const self = this;
+    return self._reasoningEffort;
   }
 
   /**
@@ -677,15 +714,36 @@ class Model {
 
     const userText = self._getLastUserText(messages);
 
+    const outgoing = self._makeOutgoing(messages);
+
     const state = new PromptState();
     const prompt = new Prompt(chatIdCounter.getNextChatId(), userText, state);
-    const body = buildRequestBody(self, messages, tools, toolChoice);
+    const body = buildRequestBody(self, outgoing, tools, toolChoice);
 
     Promise.resolve()
       .then(() => self._run(state, prompt, body, safeOnRetry))
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
+  }
+
+  /**
+   * Build the messages to send for a request.
+   *
+   * The system prompt is never part of the conversation the caller holds, so it is neither
+   * recorded in the history nor counted against the history cap.
+   *
+   * @private
+   * @param {Array<Object>} messages The conversation to extend.
+   * @return {Array<Object>} The messages to send.
+   */
+  _makeOutgoing(messages) {
+    const self = this;
+    if (self._systemPrompt === null) {
+      return messages;
+    } else {
+      return [{role: "system", content: self._systemPrompt}, ...messages];
+    }
   }
 
   /**
@@ -769,6 +827,7 @@ class Model {
       state.setError(null);
       state.setReasoning(parsed.getReasoning());
       state.setToolCalls(parsed.getToolCalls());
+      state.setFinishReason(parsed.getFinishReason());
       if (parsed.getReasoning() !== null) {
         self._fire(self._onReasoning, prompt);
       }
@@ -923,6 +982,13 @@ class ModelBuilder {
      */
     self._promptCache = false;
     /**
+     * Optional system prompt sent with every request.
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._systemPrompt = null;
+    /**
      * Timeout in seconds or null if cleared.
      *
      * @private
@@ -943,6 +1009,13 @@ class ModelBuilder {
      * @type {string}
      */
     self._reasoningType = DEFAULT_REASONING_TYPE;
+    /**
+     * Reasoning effort level, or null for unset (default).
+     *
+     * @private
+     * @type {string|null}
+     */
+    self._reasoningEffort = null;
     /**
      * Session identifier.
      *
@@ -978,6 +1051,13 @@ class ModelBuilder {
      * @type {number|null}
      */
     self._maxHistoryMessages = null;
+    /**
+     * Conversation the built model starts with, or null to start empty.
+     *
+     * @private
+     * @type {Array<Object>|null}
+     */
+    self._historySeed = null;
     /**
      * Timer hooks used for response timeouts.
      *
@@ -1090,6 +1170,16 @@ class ModelBuilder {
   }
 
   /**
+   * Get the current system prompt.
+   *
+   * @return {string|null} The system prompt, or null when unset.
+   */
+  getSystemPrompt() {
+    const self = this;
+    return self._systemPrompt;
+  }
+
+  /**
    * Get the current responseTimeout.
    *
    * @return {number|null} Timeout in seconds or null if cleared.
@@ -1117,6 +1207,16 @@ class ModelBuilder {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
+  }
+
+  /**
+   * Get the reasoning effort.
+   *
+   * @return {string|null} The effort level or null when unset.
+   */
+  getReasoningEffort() {
+    const self = this;
+    return self._reasoningEffort;
   }
 
   /**
@@ -1366,6 +1466,29 @@ class ModelBuilder {
   }
 
   /**
+   * Set a system prompt sent with every request (default unset).
+   *
+   * The prompt is sent as the first message with role "system" on every
+   * request, is not stored in the history and does not count toward the
+   * history cap.
+   *
+   * @param {string} prompt The system prompt text.
+   */
+  setSystemPrompt(prompt) {
+    const self = this;
+    requireNonEmptyString(prompt, "System prompt");
+    self._systemPrompt = prompt;
+  }
+
+  /**
+   * Remove the system prompt, if any.
+   */
+  clearSystemPrompt() {
+    const self = this;
+    self._systemPrompt = null;
+  }
+
+  /**
    * Set the response timeout per attempt (default 300).
    *
    * @param {number} timeoutSeconds Positive integer number of seconds.
@@ -1411,6 +1534,29 @@ class ModelBuilder {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
     }
     self._reasoningType = strategy.getName();
+  }
+
+  /**
+   * Set the reasoning effort level (default unset).
+   *
+   * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
+   * through to the provider, which decides how to map it. Cannot be combined with
+   * setReasoning(false).
+   *
+   * @param {string} level The effort level.
+   */
+  setReasoningEffort(level) {
+    const self = this;
+    requireOneOf(level, "Reasoning effort", REASONING_EFFORTS);
+    self._reasoningEffort = level;
+  }
+
+  /**
+   * Remove the reasoning effort, if set.
+   */
+  clearReasoningEffort() {
+    const self = this;
+    self._reasoningEffort = null;
   }
 
   /**
@@ -1490,6 +1636,48 @@ class ModelBuilder {
   clearMaxHistoryMessages() {
     const self = this;
     self._maxHistoryMessages = null;
+  }
+
+  /**
+   * Seed the conversation the built model starts with (default empty).
+   *
+   * The seed must be a list of messages in OpenAI wire format: each a plain object with a
+   * role of "user", "assistant" or "tool"; assistant messages may carry tool_calls, each of
+   * which must be answered by exactly one later tool message in the same seed. The seed is
+   * validated here and throws on any violation. If the seed exceeds the configured
+   * setMaxHistoryMessages cap, whole oldest rounds are dropped at build time.
+   *
+   * @param {Array<Object>} messages The conversation to start from. Copied.
+   */
+  setHistory(messages) {
+    const self = this;
+    historyManager.validateHistorySeed(messages);
+    let copy;
+    try {
+      copy = historyManager.copyMessages(messages);
+    } catch (error) {
+      throw new Error("History seed must be JSON-serializable.");
+    }
+    self._historySeed = copy;
+  }
+
+  /**
+   * Get the seeded conversation, or an empty array if none is set.
+   *
+   * @return {Array<Object>} A copy of the seed.
+   */
+  getHistory() {
+    const self = this;
+    const noHistorySeed = self._historySeed === null;
+    return noHistorySeed ? [] : historyManager.copyMessages(self._historySeed);
+  }
+
+  /**
+   * Remove the seeded conversation, if any.
+   */
+  clearHistory() {
+    const self = this;
+    self._historySeed = null;
   }
 
   /**
@@ -1591,6 +1779,11 @@ class ModelBuilder {
    */
   build() {
     const self = this;
+    const noReasoning = self._reasoning === false;
+    const reasoningEffortProvided = self._reasoningEffort !== null;
+    if (noReasoning && reasoningEffortProvided) {
+      throw new Error("Reasoning effort cannot be set when setReasoning(false) is used.");
+    }
     return new Model(self);
   }
 }

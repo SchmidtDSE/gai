@@ -179,6 +179,7 @@ function makeMockModel(replies) {
         }
       };
       const getContent = () => reply.content === undefined ? "" : reply.content;
+      const getFinishReason = () => reply.finishReason === undefined ? "stop" : reply.finishReason;
 
       let cancelled = false;
       let retryCount = 0;
@@ -191,6 +192,7 @@ function makeMockModel(replies) {
         getToolCalls: getToolCalls,
         getError: () => failed ? reply : null,
         getRetryCount: () => retryCount,
+        getFinishReason: getFinishReason,
         isCancelled: () => cancelled,
         cancel: () => {
           cancelled = true;

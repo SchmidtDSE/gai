@@ -732,6 +732,7 @@ function buildAgentTests() {
           }
           return [];
         },
+        getFinishReason: () => "stop",
         cancel: () => {},
       };
       const model = {...makeHistorySurface(), _sendConversation: () => brokenPrompt};

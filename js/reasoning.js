@@ -28,9 +28,13 @@ class OpenRouterReasoningStrategy {
    *
    * @param {Object} body Request body which is not modified.
    * @param {boolean} enabled Whether reasoning is requested.
+   * @param {string|null} effort The effort level, or null when unset.
    * @return {Object} New request body.
    */
-  apply(body, enabled) {
+  apply(body, enabled, effort) {
+    if (effort !== null && effort !== undefined) {
+      return {...body, reasoning: {effort: effort}};
+    }
     return {...body, reasoning: {enabled: enabled}};
   }
 }
@@ -63,9 +67,17 @@ class VllmReasoningStrategy {
    *
    * @param {Object} body Request body which is not modified.
    * @param {boolean} enabled Whether reasoning is requested.
+   * @param {string|null} effort The effort level, or null when unset.
    * @return {Object} New request body.
    */
-  apply(body, enabled) {
+  apply(body, enabled, effort) {
+    if (effort !== null && effort !== undefined) {
+      return {
+        ...body,
+        chat_template_kwargs: {enable_thinking: effort !== "none", reasoning_effort: effort},
+        reasoning_effort: effort,
+      };
+    }
     return {
       ...body,
       chat_template_kwargs: {enable_thinking: enabled},
@@ -73,6 +85,15 @@ class VllmReasoningStrategy {
     };
   }
 }
+
+/**
+ * The reasoning effort levels shared by OpenAI and OpenRouter.
+ *
+ * @private
+ */
+const REASONING_EFFORTS = Object.freeze([
+  "none", "minimal", "low", "medium", "high", "xhigh", "max",
+]);
 
 /**
  * Default reasoning strategy name.
@@ -117,6 +138,7 @@ export {
   OpenRouterReasoningStrategy,
   VllmReasoningStrategy,
   REASONING_STRATEGIES,
+  REASONING_EFFORTS,
   DEFAULT_REASONING_TYPE,
   findReasoningStrategy,
 };
