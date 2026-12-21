@@ -72,6 +72,7 @@ class GaiRunner {
       builder.setEndpoint(session.endpoint);
       builder.setApiKey(session.apiKey);
       builder.setModelName(session.model);
+      // Inkling 2 accepts none/minimal/low/medium/high/xhigh/max (plus scalar 0.0-0.99); high is its default.
       builder.setReasoningLevel("medium");
       self._model = builder.build();
       self._modelSession = session;

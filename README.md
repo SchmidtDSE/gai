@@ -99,6 +99,8 @@ Quite a few options are available for configuring how the model works, which can
 | `setMaxHistoryMessages(n)` / `clearMaxHistoryMessages()` | unlimited | Cap the history; whole oldest rounds are dropped first. |
 | `setHistory(messages)` / `getHistory()` / `clearHistory()` | unset | Seed the conversation the model starts with; validated (roles, tool-call pairing) and trimmed to the cap at build time. |
 
+**Note:** By default gai sends no sampling or reasoning parameters at all — `temperature`, `top_p` and the reasoning field are omitted unless you set them. Why: hard-coding e.g. greedy decoding (temperature 0) overrides what model cards recommend and can trap thinking models in repetition loops, so the only portable default is to defer to the provider's (or the model's `generation_config.json` on vLLM). Set them explicitly to override.
+
 Callbacks can also be added for UI. Each takes a callback whose argument is the `Prompt`: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError` and `setOnRetry`.
 
 The model keeps a conversation history by default: each `sendMessage` sends the prior turns along and stores the reply, so a page can hold a multi-turn conversation without threading messages by hand. `getHistory()` returns a copy of the stored messages and `clearHistory()` empties them. Cancelled and failed turns are not recorded (a cancel at the tool-call limit counts as completed); reasoning is not stored unless `setHistoryIncludeReasoning(true)`. The agent shares the same history, so an agent's sends remember earlier turns too; `agent.getHistory()` and `agent.clearHistory()` delegate to the model.
