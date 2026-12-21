@@ -33,8 +33,8 @@ function buildModelOptionsTests() {
       assert.strictEqual(model.getTopP(), null);
       assert.strictEqual(model.getSeed(), null);
       assert.strictEqual(model.getMaxTokens(), 16000);
-      assert.strictEqual(model.getReasoning(), true);
-      assert.strictEqual(model.getReasoningOmitted(), true);
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
+      assert.strictEqual(model.getReasoningSettings().getValue(), null);
       assert.strictEqual(model.getPromptCache(), false);
       assert.strictEqual(model.getResponseTimeout(), 300);
       assert.deepEqual(model.getClientHeaderHosts(), []);
@@ -49,7 +49,7 @@ function buildModelOptionsTests() {
       builder.setTopP(0.25);
       builder.setSeed(-3);
       builder.setMaxTokens(10);
-      builder.setReasoning(false);
+      builder.setReasoningLevel("high");
       builder.setPromptCache(true);
       builder.setResponseTimeout(7);
       builder.setClientHeaderHosts(["a.io"]);
@@ -67,7 +67,8 @@ function buildModelOptionsTests() {
       assert.strictEqual(model.getTopP(), 0.25);
       assert.strictEqual(model.getSeed(), -3);
       assert.strictEqual(model.getMaxTokens(), 10);
-      assert.strictEqual(model.getReasoning(), false);
+      assert.strictEqual(model.getReasoningSettings().getValue(), "high");
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), false);
       assert.strictEqual(model.getPromptCache(), true);
       assert.strictEqual(model.getResponseTimeout(), 7);
       assert.deepEqual(model.getClientHeaderHosts(), ["a.io"]);
@@ -92,19 +93,29 @@ function buildModelOptionsTests() {
       assert.strictEqual(model.getTopP(), null);
     });
 
-    QUnit.test("reasoning omit round trip", function (assert) {
+    QUnit.test("reasoning level round trip", function (assert) {
       const builder = new ModelBuilder();
-      assert.strictEqual(builder.getReasoningOmitted(), true);
-      builder.setReasoning(true);
-      assert.strictEqual(builder.getReasoningOmitted(), false);
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), true);
+      builder.setReasoningLevel("high");
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), false);
+      assert.strictEqual(builder.getReasoningSettings().getValue(), "high");
       builder.omitReasoning();
-      assert.strictEqual(builder.getReasoningOmitted(), true);
-      builder.setReasoning(false);
-      assert.strictEqual(builder.getReasoningOmitted(), false);
-      assert.strictEqual(builder.getReasoning(), false);
-      builder.omitReasoning();
-      assert.strictEqual(builder.getReasoningOmitted(), true);
-      assert.strictEqual(builder.build().getReasoningOmitted(), true);
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), true);
+      assert.strictEqual(builder.getReasoningSettings().getValue(), null);
+      builder.setReasoningLevel("none");
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), false);
+      assert.strictEqual(builder.getReasoningSettings().getValue(), "none");
+      assert.strictEqual(builder.build().getReasoningSettings().getValue(), "none");
+    });
+
+    QUnit.test("reasoning level validation", function (assert) {
+      const builder = new ModelBuilder();
+      assertAllThrow(assert, (x) => builder.setReasoningLevel(x),
+        [...JUNK, "HIGH", "medium-ish", "", 3]);
+      ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
+        builder.setReasoningLevel(level);
+        assert.strictEqual(builder.getReasoningSettings().getValue(), level);
+      });
     });
 
     QUnit.test("temperature validation", function (assert) {
@@ -140,7 +151,6 @@ function buildModelOptionsTests() {
 
     QUnit.test("boolean flags validation", function (assert) {
       const builder = new ModelBuilder();
-      assertAllThrow(assert, (x) => builder.setReasoning(x), [...JUNK, 0, 1]);
       assertAllThrow(assert, (x) => builder.setPromptCache(x), [...JUNK, 0, 1]);
     });
 

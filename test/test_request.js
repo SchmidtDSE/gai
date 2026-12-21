@@ -110,18 +110,18 @@ function buildRequestTests() {
       assert.notOk("max_tokens" in cleared.body);
     });
 
-    QUnit.test("reasoning flag", async function (assert) {
-      const off = await sendAndCapture((b) => b.setReasoning(false));
-      assert.deepEqual(off.body.reasoning, {enabled: false});
-      const on = await sendAndCapture((b) => b.setReasoning(true));
-      assert.deepEqual(on.body.reasoning, {enabled: true});
+    QUnit.test("reasoning level", async function (assert) {
+      const on = await sendAndCapture((b) => b.setReasoningLevel("high"));
+      assert.deepEqual(on.body.reasoning, {effort: "high"});
+      const off = await sendAndCapture((b) => b.setReasoningLevel("none"));
+      assert.deepEqual(off.body.reasoning, {effort: "none"});
     });
 
     QUnit.test("reasoning is omitted by default and re-omittable", async function (assert) {
-      const on = await sendAndCapture((b) => b.setReasoning(true));
-      assert.deepEqual(on.body.reasoning, {enabled: true});
+      const on = await sendAndCapture((b) => b.setReasoningLevel("high"));
+      assert.deepEqual(on.body.reasoning, {effort: "high"});
       const omitted = await sendAndCapture((b) => {
-        b.setReasoning(true);
+        b.setReasoningLevel("high");
         b.omitReasoning();
       });
       assert.notOk("reasoning" in omitted.body);
@@ -133,11 +133,12 @@ function buildRequestTests() {
     QUnit.test("reasoning type vLLM", async function (assert) {
       const sent = await sendAndCapture((b) => {
         b.setReasoningType("vllm");
-        b.setReasoning(false);
+        b.setReasoningLevel("none");
       });
       assert.notOk("reasoning" in sent.body);
-      assert.deepEqual(sent.body.chat_template_kwargs, {enable_thinking: false});
-      assert.strictEqual(sent.body.enable_thinking, false);
+      assert.deepEqual(sent.body.chat_template_kwargs,
+        {enable_thinking: false, reasoning_effort: "none"});
+      assert.strictEqual(sent.body.reasoning_effort, "none");
     });
 
     QUnit.test("prompt cache message shapes", async function (assert) {
@@ -230,18 +231,18 @@ function buildRequestTests() {
   QUnit.module("Reasoning strategies", function () {
     QUnit.test("OpenRouter shape and no mutation", function (assert) {
       const input = {model: "m"};
-      const output = new OpenRouterReasoningStrategy().apply(input, true);
-      assert.deepEqual(output, {model: "m", reasoning: {enabled: true}});
+      const output = new OpenRouterReasoningStrategy().apply(input, "high");
+      assert.deepEqual(output, {model: "m", reasoning: {effort: "high"}});
       assert.deepEqual(input, {model: "m"});
     });
 
     QUnit.test("vLLM shape and no mutation", function (assert) {
       const input = {model: "m"};
-      const output = new VllmReasoningStrategy().apply(input, false);
+      const output = new VllmReasoningStrategy().apply(input, "none");
       assert.deepEqual(output, {
         model: "m",
-        chat_template_kwargs: {enable_thinking: false},
-        enable_thinking: false,
+        chat_template_kwargs: {enable_thinking: false, reasoning_effort: "none"},
+        reasoning_effort: "none",
       });
       assert.deepEqual(input, {model: "m"});
     });

@@ -85,14 +85,12 @@ Quite a few options are available for configuring how the model works, which can
 | `setTopP(p)` / `clearTopP()` | unset | Nucleus sampling parameter, between 0 and 1. Unset sends nothing; the provider default applies. |
 | `setSeed(seed)` / `clearSeed()` | unset | Seed for reproducible sampling. |
 | `setMaxTokens(n)` / `clearMaxTokens()` | `16000` | Maximum tokens to generate; a positive integer. |
-| `setReasoning(flag)` | unset | Whether to ask the model to reason. Unset sends no reasoning field; the provider default applies. Sending the flag clears the omission set by `omitReasoning()`. |
-| `omitReasoning()` | default | Omit the reasoning field entirely (the default). `setReasoning(...)` or `setReasoningEffort(...)` send it again. |
+| `setReasoningLevel(level)` / `omitReasoning()` | unset | Reasoning level to request: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"` (`"none"` disables reasoning). Unset sends no reasoning field; the provider default applies. `omitReasoning()` restores the default. |
 | `setPromptCache(flag)` | `false` | Ask the provider to cache the prompt prefix. |
 | `setResponseTimeout(seconds)` / `clearResponseTimeout()` | `300` | Per-request timeout; a positive integer. |
 | `setClientHeaderHosts(hosts)` | `[]` | Host suffixes (e.g. `["nrp-nautilus.io"]`) that receive the `X-Client` attribution header. |
-| `setReasoningType(name)` | `"OpenRouter"` | How the reasoning flag is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
+| `setReasoningType(name)` | `"OpenRouter"` | How the reasoning level is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
 | `setSystemPrompt(text)` / `clearSystemPrompt()` | unset | System prompt sent as the first message on every request; never stored in the history. |
-| `setReasoningEffort(level)` / `clearReasoningEffort()` | unset | Reasoning effort passed to the provider: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`. Cannot be combined with `setReasoning(false)` or `omitReasoning()`. |
 | `setSessionId(id)` / `useRandomSessionId()` | random | Positive integer session id sent with requests. |
 | `setTransportStrategy(strategy)` | `FetchTransportStrategy` | Custom transport, mainly for testing. |
 | `setHistoryEnabled(flag)` | `true` | Keep a conversation history across sends; `sendMessage` sends prior turns. |

@@ -72,7 +72,7 @@ class GaiRunner {
       builder.setEndpoint(session.endpoint);
       builder.setApiKey(session.apiKey);
       builder.setModelName(session.model);
-      builder.setReasoning(true);
+      builder.setReasoningLevel("medium");
       self._model = builder.build();
       self._modelSession = session;
     }

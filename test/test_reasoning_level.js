@@ -1,5 +1,5 @@
 /**
- * Tests for the reasoning effort setting.
+ * Tests for the reasoning level setting.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -37,31 +37,32 @@ function makeConfigured(configure, replies) {
 }
 
 /**
- * Register the reasoning effort tests with QUnit.
+ * Register the reasoning level tests with QUnit.
  */
-function buildReasoningEffortTests() {
-  QUnit.module("Reasoning effort", function () {
-    QUnit.test("defaults to unset and omits reasoning from the body", async function (assert) {
+function buildReasoningLevelTests() {
+  QUnit.module("Reasoning level", function () {
+    QUnit.test("defaults to omitted and omits reasoning from the body", async function (assert) {
       const {model, transport} = makeConfigured(() => {});
-      assert.strictEqual(model.getReasoningEffort(), null);
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
+      assert.strictEqual(model.getReasoningSettings().getValue(), null);
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.notOk("reasoning" in body);
     });
 
-    QUnit.test("the effort is sent instead of enabled for OpenRouter", async function (assert) {
+    QUnit.test("the level is sent as effort for OpenRouter", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
-        builder.setReasoningEffort("high");
+        builder.setReasoningLevel("high");
       });
-      assert.strictEqual(model.getReasoningEffort(), "high");
+      assert.strictEqual(model.getReasoningSettings().getValue(), "high");
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.deepEqual(body.reasoning, {effort: "high"});
     });
 
-    QUnit.test("effort 'none' disables reasoning for OpenRouter", async function (assert) {
+    QUnit.test("level 'none' disables reasoning for OpenRouter", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
-        builder.setReasoningEffort("none");
+        builder.setReasoningLevel("none");
       });
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
@@ -71,7 +72,7 @@ function buildReasoningEffortTests() {
     QUnit.test("the vLLM strategy sends reasoning_effort too", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
         builder.setReasoningType("vLLM");
-        builder.setReasoningEffort("low");
+        builder.setReasoningLevel("low");
       });
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
@@ -80,10 +81,10 @@ function buildReasoningEffortTests() {
       assert.strictEqual(body.reasoning_effort, "low");
     });
 
-    QUnit.test("the vLLM strategy maps effort none to disabled", async function (assert) {
+    QUnit.test("the vLLM strategy maps level none to disabled", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
         builder.setReasoningType("vLLM");
-        builder.setReasoningEffort("none");
+        builder.setReasoningLevel("none");
       });
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
@@ -92,90 +93,53 @@ function buildReasoningEffortTests() {
       assert.strictEqual(body.reasoning_effort, "none");
     });
 
-    QUnit.test("clearReasoningEffort keeps reasoning enabled", async function (assert) {
-      const {model, transport} = makeConfigured((builder) => {
-        builder.setReasoningEffort("max");
-        builder.clearReasoningEffort();
-      });
-      assert.strictEqual(model.getReasoningEffort(), null);
-      await model.sendMessage("Hi").getCompleteResponse();
-      const body = JSON.parse(transport.calls[0].message);
-      assert.deepEqual(body.reasoning, {enabled: true});
-    });
-
     QUnit.test("omitReasoning restores the default body", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
-        builder.setReasoningEffort("max");
-        builder.clearReasoningEffort();
+        builder.setReasoningLevel("max");
         builder.omitReasoning();
       });
-      assert.strictEqual(model.getReasoningOmitted(), true);
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.notOk("reasoning" in body);
     });
 
-    QUnit.test("invalid levels are rejected", function (assert) {
-      const builder = new ModelBuilder();
-      assert.throws(() => builder.setReasoningEffort("HIGH"), /Reasoning effort/);
-      assert.throws(() => builder.setReasoningEffort("medium-ish"), /Reasoning effort/);
-      assert.throws(() => builder.setReasoningEffort(""), /Reasoning effort/);
-      assert.throws(() => builder.setReasoningEffort(3), /Reasoning effort/);
-      assert.throws(() => builder.setReasoningEffort(null), /Reasoning effort/);
-    });
-
-    QUnit.test("every documented level is accepted", function (assert) {
-      const builder = new ModelBuilder();
-      ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
-        builder.setReasoningEffort(level);
-        assert.strictEqual(builder.getReasoningEffort(), level);
-      });
-    });
-
-    QUnit.test("setReasoning(false) plus an effort throws at build time", function (assert) {
-      const builder = new ModelBuilder();
-      builder.setReasoning(false);
-      builder.setReasoningEffort("high");
-      assert.throws(() => builder.build(), /Reasoning effort/);
-    });
-
-    QUnit.test("omitReasoning after an effort throws at build time", function (assert) {
-      const builder = new ModelBuilder();
-      builder.setReasoningEffort("high");
-      builder.omitReasoning();
-      assert.throws(() => builder.build(), /Reasoning effort/);
-    });
-
-    QUnit.test("setReasoningEffort undoes an earlier omitReasoning", async function (assert) {
+    QUnit.test("setReasoningLevel after omitReasoning sends again", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
         builder.omitReasoning();
-        builder.setReasoningEffort("high");
+        builder.setReasoningLevel("high");
       });
-      assert.strictEqual(model.getReasoningOmitted(), false);
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), false);
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.deepEqual(body.reasoning, {effort: "high"});
     });
 
-    QUnit.test("setReasoning(true) with an effort sends the effort", async function (assert) {
-      const configured = makeConfigured((builder) => {
-        builder.setReasoning(true);
-        builder.setReasoningEffort("xhigh");
+    QUnit.test("every documented level is accepted", function (assert) {
+      const builder = new ModelBuilder();
+      ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
+        builder.setReasoningLevel(level);
+        assert.strictEqual(builder.getReasoningSettings().getValue(), level);
       });
-      const {model, transport} = configured;
-      await model.sendMessage("Hi").getCompleteResponse();
-      const body = JSON.parse(transport.calls[0].message);
-      assert.deepEqual(body.reasoning, {effort: "xhigh"});
     });
 
-    QUnit.test("the effort reaches agent rounds", async function (assert) {
+    QUnit.test("invalid levels are rejected", function (assert) {
+      const builder = new ModelBuilder();
+      assert.throws(() => builder.setReasoningLevel("HIGH"), /Reasoning level/);
+      assert.throws(() => builder.setReasoningLevel("medium-ish"), /Reasoning level/);
+      assert.throws(() => builder.setReasoningLevel(""), /Reasoning level/);
+      assert.throws(() => builder.setReasoningLevel(3), /Reasoning level/);
+      assert.throws(() => builder.setReasoningLevel(null), /Reasoning level/);
+    });
+
+    QUnit.test("the level reaches agent rounds", async function (assert) {
       const transport = makeMock([
         async () => makeToolCallBody([{id: "call_1", name: "t", arguments: {}}]),
         async () => replyBody("done"),
       ]);
       const builder = new ModelBuilder();
       builder.setTransportStrategy(transport);
-      builder.setReasoningEffort("low");
+      builder.setReasoningLevel("low");
       const model = builder.build();
       const agentBuilder = new AgentBuilder();
       agentBuilder.setModel(model);
@@ -189,4 +153,4 @@ function buildReasoningEffortTests() {
   });
 }
 
-export {buildReasoningEffortTests};
+export {buildReasoningLevelTests};

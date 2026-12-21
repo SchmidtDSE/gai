@@ -147,9 +147,10 @@ function buildRequestBody(model, messages, tools, toolChoice) {
     body.max_tokens = model.getMaxTokens();
   }
 
-  if (!model.getReasoningOmitted()) {
+  const reasoningSettings = model.getReasoningSettings();
+  if (!reasoningSettings.getIsOmitted()) {
     const strategy = findReasoningStrategy(model.getReasoningType());
-    const withReasoning = strategy.apply(body, model.getReasoning(), model.getReasoningEffort());
+    const withReasoning = strategy.apply(body, reasoningSettings.getValue());
     return JSON.stringify(withReasoning);
   }
 

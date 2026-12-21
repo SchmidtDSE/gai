@@ -1,8 +1,93 @@
 /**
- * Strategies for expressing the reasoning flag in a chat completions request body.
+ * Reasoning strategies and settings for a chat completions request body.
  *
  * @license BSD, see LICENSE.md.
  */
+
+/**
+ * How (or whether) a request asks the model to reason.
+ *
+ * This is a docs-only interface implemented by ReasoningOmittedSetting and
+ * ReasoningIncludedSetting. Model and ModelBuilder expose it via getReasoningSettings().
+ *
+ * @typedef {Object} ReasoningSettings
+ * @property {function(): boolean} getIsOmitted
+ *     True when no reasoning field is sent at all, in which case the provider's own default
+ *     applies.
+ * @property {function(): (string|null)} getValue
+ *     The reasoning level to send (one of REASONING_EFFORTS), or null when omitted.
+ */
+
+/**
+ * Reasoning setting which omits the reasoning field from the request (the default).
+ *
+ * @example
+ * new ReasoningOmittedSetting().getIsOmitted();  // true
+ * new ReasoningOmittedSetting().getValue();  // null
+ */
+class ReasoningOmittedSetting {
+  /**
+   * Get whether the reasoning field is omitted.
+   *
+   * @return {boolean} Always true.
+   */
+  getIsOmitted() {
+    return true;
+  }
+
+  /**
+   * Get the reasoning level.
+   *
+   * @return {null} Always null.
+   */
+  getValue() {
+    return null;
+  }
+}
+
+/**
+ * Reasoning setting which sends a reasoning level.
+ *
+ * @example
+ * new ReasoningIncludedSetting("high").getValue();  // "high"
+ */
+class ReasoningIncludedSetting {
+  /**
+   * Create a setting which sends a level.
+   *
+   * @param {string} level One of REASONING_EFFORTS.
+   */
+  constructor(level) {
+    const self = this;
+    /**
+     * The reasoning level to send.
+     *
+     * @private
+     * @type {string}
+     */
+    self._level = level;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get whether the reasoning field is omitted.
+   *
+   * @return {boolean} Always false.
+   */
+  getIsOmitted() {
+    return false;
+  }
+
+  /**
+   * Get the reasoning level.
+   *
+   * @return {string} The level passed to the constructor.
+   */
+  getValue() {
+    const self = this;
+    return self._level;
+  }
+}
 
 /**
  * Reasoning request format used by OpenRouter.
@@ -20,22 +105,18 @@ class OpenRouterReasoningStrategy {
   }
 
   /**
-   * Express the reasoning flag as OpenRouter's reasoning object.
+   * Express the reasoning level as OpenRouter's reasoning object.
    *
    * @example
-   * // Returns {model: "m", reasoning: {enabled: true}}
-   * new OpenRouterReasoningStrategy().apply({model: "m"}, true);
+   * // Returns {model: "m", reasoning: {effort: "high"}}
+   * new OpenRouterReasoningStrategy().apply({model: "m"}, "high");
    *
    * @param {Object} body Request body which is not modified.
-   * @param {boolean} enabled Whether reasoning is requested.
-   * @param {string|null} effort The effort level, or null when unset.
+   * @param {string} level The reasoning level (one of REASONING_EFFORTS).
    * @return {Object} New request body.
    */
-  apply(body, enabled, effort) {
-    if (effort !== null && effort !== undefined) {
-      return {...body, reasoning: {effort: effort}};
-    }
-    return {...body, reasoning: {enabled: enabled}};
+  apply(body, level) {
+    return {...body, reasoning: {effort: level}};
   }
 }
 
@@ -59,29 +140,22 @@ class VllmReasoningStrategy {
   }
 
   /**
-   * Express the reasoning flag as chat template arguments.
+   * Express the reasoning level as chat template arguments.
    *
    * @example
-   * // Returns {model: "m", chat_template_kwargs: {enable_thinking: false}, enable_thinking: false}
-   * new VllmReasoningStrategy().apply({model: "m"}, false);
+   * // Returns {model: "m", chat_template_kwargs: {enable_thinking: false, ...},
+   * //   reasoning_effort: "none"}
+   * new VllmReasoningStrategy().apply({model: "m"}, "none");
    *
    * @param {Object} body Request body which is not modified.
-   * @param {boolean} enabled Whether reasoning is requested.
-   * @param {string|null} effort The effort level, or null when unset.
+   * @param {string} level The reasoning level (one of REASONING_EFFORTS).
    * @return {Object} New request body.
    */
-  apply(body, enabled, effort) {
-    if (effort !== null && effort !== undefined) {
-      return {
-        ...body,
-        chat_template_kwargs: {enable_thinking: effort !== "none", reasoning_effort: effort},
-        reasoning_effort: effort,
-      };
-    }
+  apply(body, level) {
     return {
       ...body,
-      chat_template_kwargs: {enable_thinking: enabled},
-      enable_thinking: enabled,
+      chat_template_kwargs: {enable_thinking: level !== "none", reasoning_effort: level},
+      reasoning_effort: level,
     };
   }
 }
@@ -94,6 +168,13 @@ class VllmReasoningStrategy {
 const REASONING_EFFORTS = Object.freeze([
   "none", "minimal", "low", "medium", "high", "xhigh", "max",
 ]);
+
+/**
+ * Shared instance of the omitted reasoning setting.
+ *
+ * @private
+ */
+const REASONING_OMITTED = Object.freeze(new ReasoningOmittedSetting());
 
 /**
  * Default reasoning strategy name.
@@ -137,8 +218,11 @@ function findReasoningStrategy(name) {
 export {
   OpenRouterReasoningStrategy,
   VllmReasoningStrategy,
+  ReasoningOmittedSetting,
+  ReasoningIncludedSetting,
   REASONING_STRATEGIES,
   REASONING_EFFORTS,
+  REASONING_OMITTED,
   DEFAULT_REASONING_TYPE,
   findReasoningStrategy,
 };

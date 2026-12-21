@@ -6,7 +6,13 @@
 
 import {Prompt, PromptState, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
-import {DEFAULT_REASONING_TYPE, findReasoningStrategy, REASONING_EFFORTS} from "./reasoning.js";
+import {
+  DEFAULT_REASONING_TYPE,
+  findReasoningStrategy,
+  REASONING_EFFORTS,
+  REASONING_OMITTED,
+  ReasoningIncludedSetting,
+} from "./reasoning.js";
 import {
   buildRequestBody,
   buildRequestHeaders,
@@ -185,19 +191,12 @@ class Model {
      */
     self._maxTokens = builder.getMaxTokens();
     /**
-     * Whether reasoning is requested.
+     * How (or whether) the request asks the model to reason.
      *
      * @private
-     * @type {boolean}
+     * @type {ReasoningSettings}
      */
-    self._reasoning = builder.getReasoning();
-    /**
-     * Whether the reasoning field is omitted from requests entirely.
-     *
-     * @private
-     * @type {boolean}
-     */
-    self._omitReasoning = builder.getReasoningOmitted();
+    self._reasoningSettings = builder.getReasoningSettings();
     /**
      * Whether prompt caching is requested.
      *
@@ -233,13 +232,6 @@ class Model {
      * @type {string}
      */
     self._reasoningType = builder.getReasoningType();
-    /**
-     * Reasoning effort level, or null when unset.
-     *
-     * @private
-     * @type {string|null}
-     */
-    self._reasoningEffort = builder.getReasoningEffort();
     /**
      * Session identifier.
      *
@@ -419,23 +411,13 @@ class Model {
   }
 
   /**
-   * Get the reasoning.
+   * Get the reasoning settings.
    *
-   * @return {boolean} Whether reasoning is requested when it is sent.
+   * @return {ReasoningSettings} The reasoning setting to send.
    */
-  getReasoning() {
+  getReasoningSettings() {
     const self = this;
-    return self._reasoning;
-  }
-
-  /**
-   * Get whether the reasoning field is omitted from requests.
-   *
-   * @return {boolean} True when no reasoning field is sent.
-   */
-  getReasoningOmitted() {
-    const self = this;
-    return self._omitReasoning;
+    return self._reasoningSettings;
   }
 
   /**
@@ -486,16 +468,6 @@ class Model {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
-  }
-
-  /**
-   * Get the reasoning effort.
-   *
-   * @return {string|null} The effort level or null when unset.
-   */
-  getReasoningEffort() {
-    const self = this;
-    return self._reasoningEffort;
   }
 
   /**
@@ -985,19 +957,12 @@ class ModelBuilder {
      */
     self._maxTokens = 16000;
     /**
-     * Whether reasoning is requested.
+     * How (or whether) the request asks the model to reason. Defaults to omitted.
      *
      * @private
-     * @type {boolean}
+     * @type {ReasoningSettings}
      */
-    self._reasoning = true;
-    /**
-     * Whether the reasoning field is omitted from requests. Default true.
-     *
-     * @private
-     * @type {boolean}
-     */
-    self._omitReasoning = true;
+    self._reasoningSettings = REASONING_OMITTED;
     /**
      * Whether prompt caching is requested.
      *
@@ -1033,13 +998,6 @@ class ModelBuilder {
      * @type {string}
      */
     self._reasoningType = DEFAULT_REASONING_TYPE;
-    /**
-     * Reasoning effort level, or null for unset (default).
-     *
-     * @private
-     * @type {string|null}
-     */
-    self._reasoningEffort = null;
     /**
      * Session identifier.
      *
@@ -1174,23 +1132,13 @@ class ModelBuilder {
   }
 
   /**
-   * Get the current reasoning.
+   * Get the current reasoning settings.
    *
-   * @return {boolean} Whether reasoning is requested when it is sent.
+   * @return {ReasoningSettings} The reasoning setting to send.
    */
-  getReasoning() {
+  getReasoningSettings() {
     const self = this;
-    return self._reasoning;
-  }
-
-  /**
-   * Get whether the reasoning field is omitted from requests.
-   *
-   * @return {boolean} True when no reasoning field is sent.
-   */
-  getReasoningOmitted() {
-    const self = this;
-    return self._omitReasoning;
+    return self._reasoningSettings;
   }
 
   /**
@@ -1241,16 +1189,6 @@ class ModelBuilder {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
-  }
-
-  /**
-   * Get the reasoning effort.
-   *
-   * @return {string|null} The effort level or null when unset.
-   */
-  getReasoningEffort() {
-    const self = this;
-    return self._reasoningEffort;
   }
 
   /**
@@ -1494,29 +1432,28 @@ class ModelBuilder {
   }
 
   /**
-   * Set whether reasoning is requested (default unset, so no reasoning field is sent).
+   * Set the reasoning level to send (default unset, so no reasoning field is sent).
    *
-   * Sending the flag clears the omission set by omitReasoning(); use omitReasoning()
-   * to go back to sending nothing.
+   * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
+   * through to the provider, which decides how to map it. "none" asks for reasoning to be
+   * disabled. Setting a level sends the reasoning field again after omitReasoning().
    *
-   * @param {boolean} reasoningFlag True to request reasoning.
+   * @param {string} level The reasoning level.
    */
-  setReasoning(reasoningFlag) {
+  setReasoningLevel(level) {
     const self = this;
-    requireBoolean(reasoningFlag, "Reasoning flag");
-    self._reasoning = reasoningFlag;
-    self._omitReasoning = false;
+    requireOneOf(level, "Reasoning level", REASONING_EFFORTS);
+    self._reasoningSettings = new ReasoningIncludedSetting(level);
   }
 
   /**
    * Omit the reasoning field from requests (the default).
    *
-   * The provider's own default applies. Calling setReasoning() or setReasoningEffort()
-   * sends the reasoning field again.
+   * The provider's own default applies. Calling setReasoningLevel() sends the field again.
    */
   omitReasoning() {
     const self = this;
-    self._omitReasoning = true;
+    self._reasoningSettings = REASONING_OMITTED;
   }
 
   /**
@@ -1587,7 +1524,7 @@ class ModelBuilder {
   }
 
   /**
-   * Set how the reasoning flag is expressed in requests (default "OpenRouter").
+   * Set how the reasoning level is expressed in requests (default "OpenRouter").
    *
    * @param {string} strategyName "OpenRouter" or "vLLM" in any case.
    */
@@ -1599,31 +1536,6 @@ class ModelBuilder {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
     }
     self._reasoningType = strategy.getName();
-  }
-
-  /**
-   * Set the reasoning effort level (default unset).
-   *
-   * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
-   * through to the provider, which decides how to map it. Setting an effort sends the
-   * reasoning field again if omitReasoning() was called. Cannot be combined with
-   * setReasoning(false) or with omitReasoning().
-   *
-   * @param {string} level The effort level.
-   */
-  setReasoningEffort(level) {
-    const self = this;
-    requireOneOf(level, "Reasoning effort", REASONING_EFFORTS);
-    self._reasoningEffort = level;
-    self._omitReasoning = false;
-  }
-
-  /**
-   * Remove the reasoning effort, if set.
-   */
-  clearReasoningEffort() {
-    const self = this;
-    self._reasoningEffort = null;
   }
 
   /**
@@ -1846,11 +1758,6 @@ class ModelBuilder {
    */
   build() {
     const self = this;
-    const noReasoning = self._reasoning === false || self._omitReasoning;
-    const reasoningEffortProvided = self._reasoningEffort !== null;
-    if (noReasoning && reasoningEffortProvided) {
-      throw new Error("Reasoning effort cannot be set when reasoning is disabled or omitted.");
-    }
     return new Model(self);
   }
 }
