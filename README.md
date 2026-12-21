@@ -69,7 +69,7 @@ const response = await model.sendMessage("Howdy!").getCompleteResponse();
 console.log(response);
 ```
 
-Quite a few options are available for configuring how the model works, which can be carried over to tool use later as well.
+Quite a few options are available for configuring how the model works, which can be carried over to tool use later as well. By default gai sends no sampling or reasoning parameters at all — `temperature`, `top_p` and the reasoning field are omitted from the request unless you set them, so the provider's own defaults (for example the model's `generation_config.json` on vLLM) apply.
 
 <details>
 <summary>More info about model and model builder</summary>
@@ -81,17 +81,16 @@ Quite a few options are available for configuring how the model works, which can
 | `setEndpoint(url)` | `https://openrouter.ai/api/v1` | Base URL of an OpenAI API compatible endpoint. `/chat/completions` is appended. |
 | `setApiKey(key)` | `""` | API key sent as a bearer token. A blank key omits the `Authorization` header. |
 | `setModelName(name)` | `thinkingmachines/inkling-2-small` | Model to request. |
-| `setTemperature(t)` | `0` | Sampling temperature, between 0 and 2. |
-| `setTopP(p)` | `1` | Nucleus sampling parameter, between 0 and 1. |
+| `setTemperature(t)` / `clearTemperature()` | unset | Sampling temperature, between 0 and 2. Unset sends nothing; the provider default applies. |
+| `setTopP(p)` / `clearTopP()` | unset | Nucleus sampling parameter, between 0 and 1. Unset sends nothing; the provider default applies. |
 | `setSeed(seed)` / `clearSeed()` | unset | Seed for reproducible sampling. |
 | `setMaxTokens(n)` / `clearMaxTokens()` | `16000` | Maximum tokens to generate; a positive integer. |
-| `setReasoning(flag)` | `true` | Whether to ask the model to reason. |
+| `setReasoningLevel(level)` / `omitReasoning()` | unset | Reasoning level to request: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"` (`"none"` disables reasoning). Unset sends no reasoning field; the provider default applies. `omitReasoning()` restores the default. |
 | `setPromptCache(flag)` | `false` | Ask the provider to cache the prompt prefix. |
 | `setResponseTimeout(seconds)` / `clearResponseTimeout()` | `300` | Per-request timeout; a positive integer. |
 | `setClientHeaderHosts(hosts)` | `[]` | Host suffixes (e.g. `["nrp-nautilus.io"]`) that receive the `X-Client` attribution header. |
-| `setReasoningType(name)` | `"OpenRouter"` | How the reasoning flag is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
+| `setReasoningType(name)` | `"OpenRouter"` | How the reasoning level is expressed: `"OpenRouter"` or `"vLLM"` (case-insensitive). |
 | `setSystemPrompt(text)` / `clearSystemPrompt()` | unset | System prompt sent as the first message on every request; never stored in the history. |
-| `setReasoningEffort(level)` / `clearReasoningEffort()` | unset | Reasoning effort passed to the provider: `"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`. Cannot be combined with `setReasoning(false)`. |
 | `setSessionId(id)` / `useRandomSessionId()` | random | Positive integer session id sent with requests. |
 | `setTransportStrategy(strategy)` | `FetchTransportStrategy` | Custom transport, mainly for testing. |
 | `setHistoryEnabled(flag)` | `true` | Keep a conversation history across sends; `sendMessage` sends prior turns. |
@@ -99,6 +98,8 @@ Quite a few options are available for configuring how the model works, which can
 | `setHistoryIncludeFailedTurns(flag)` | `false` | Record turns that fail or are cancelled in the history. |
 | `setMaxHistoryMessages(n)` / `clearMaxHistoryMessages()` | unlimited | Cap the history; whole oldest rounds are dropped first. |
 | `setHistory(messages)` / `getHistory()` / `clearHistory()` | unset | Seed the conversation the model starts with; validated (roles, tool-call pairing) and trimmed to the cap at build time. |
+
+**Note:** By default gai sends no sampling or reasoning parameters at all — `temperature`, `top_p` and the reasoning field are omitted unless you set them. Why: hard-coding e.g. greedy decoding (temperature 0) overrides what model cards recommend and can trap thinking models in repetition loops, so the only portable default is to defer to the provider's (or the model's `generation_config.json` on vLLM). Set them explicitly to override.
 
 Callbacks can also be added for UI. Each takes a callback whose argument is the `Prompt`: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError` and `setOnRetry`.
 

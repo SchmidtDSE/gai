@@ -6,7 +6,13 @@
 
 import {Prompt, PromptState, chatIdCounter} from "./prompt.js";
 import {FetchTransportStrategy} from "./transport.js";
-import {DEFAULT_REASONING_TYPE, findReasoningStrategy, REASONING_EFFORTS} from "./reasoning.js";
+import {
+  DEFAULT_REASONING_TYPE,
+  findReasoningStrategy,
+  REASONING_EFFORTS,
+  REASONING_OMITTED,
+  ReasoningIncludedSetting,
+} from "./reasoning.js";
 import {
   buildRequestBody,
   buildRequestHeaders,
@@ -157,17 +163,17 @@ class Model {
      */
     self._transportStrategy = builder.getTransportStrategy();
     /**
-     * Sampling temperature.
+     * Sampling temperature, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
     self._temperature = builder.getTemperature();
     /**
-     * Nucleus sampling probability.
+     * Nucleus sampling probability, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
     self._topP = builder.getTopP();
     /**
@@ -185,12 +191,12 @@ class Model {
      */
     self._maxTokens = builder.getMaxTokens();
     /**
-     * Whether reasoning is requested.
+     * How (or whether) the request asks the model to reason.
      *
      * @private
-     * @type {boolean}
+     * @type {ReasoningSettings}
      */
-    self._reasoning = builder.getReasoning();
+    self._reasoningSettings = builder.getReasoningSettings();
     /**
      * Whether prompt caching is requested.
      *
@@ -226,13 +232,6 @@ class Model {
      * @type {string}
      */
     self._reasoningType = builder.getReasoningType();
-    /**
-     * Reasoning effort level, or null when unset.
-     *
-     * @private
-     * @type {string|null}
-     */
-    self._reasoningEffort = builder.getReasoningEffort();
     /**
      * Session identifier.
      *
@@ -374,7 +373,7 @@ class Model {
   /**
    * Get the temperature.
    *
-   * @return {number} Sampling temperature.
+   * @return {number|null} Sampling temperature, or null when unset.
    */
   getTemperature() {
     const self = this;
@@ -384,7 +383,7 @@ class Model {
   /**
    * Get the topP.
    *
-   * @return {number} Nucleus sampling probability.
+   * @return {number|null} Nucleus sampling probability, or null when unset.
    */
   getTopP() {
     const self = this;
@@ -412,13 +411,13 @@ class Model {
   }
 
   /**
-   * Get the reasoning.
+   * Get the reasoning settings.
    *
-   * @return {boolean} Whether reasoning is requested.
+   * @return {ReasoningSettings} The reasoning setting to send.
    */
-  getReasoning() {
+  getReasoningSettings() {
     const self = this;
-    return self._reasoning;
+    return self._reasoningSettings;
   }
 
   /**
@@ -469,16 +468,6 @@ class Model {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
-  }
-
-  /**
-   * Get the reasoning effort.
-   *
-   * @return {string|null} The effort level or null when unset.
-   */
-  getReasoningEffort() {
-    const self = this;
-    return self._reasoningEffort;
   }
 
   /**
@@ -940,19 +929,19 @@ class ModelBuilder {
      */
     self._transportStrategy = new FetchTransportStrategy();
     /**
-     * Sampling temperature.
+     * Sampling temperature, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
-    self._temperature = 0;
+    self._temperature = null;
     /**
-     * Nucleus sampling probability.
+     * Nucleus sampling probability, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
-    self._topP = 1;
+    self._topP = null;
     /**
      * Seed or null if unset.
      *
@@ -968,12 +957,12 @@ class ModelBuilder {
      */
     self._maxTokens = 16000;
     /**
-     * Whether reasoning is requested.
+     * How (or whether) the request asks the model to reason. Defaults to omitted.
      *
      * @private
-     * @type {boolean}
+     * @type {ReasoningSettings}
      */
-    self._reasoning = true;
+    self._reasoningSettings = REASONING_OMITTED;
     /**
      * Whether prompt caching is requested.
      *
@@ -1009,13 +998,6 @@ class ModelBuilder {
      * @type {string}
      */
     self._reasoningType = DEFAULT_REASONING_TYPE;
-    /**
-     * Reasoning effort level, or null for unset (default).
-     *
-     * @private
-     * @type {string|null}
-     */
-    self._reasoningEffort = null;
     /**
      * Session identifier.
      *
@@ -1112,7 +1094,7 @@ class ModelBuilder {
   /**
    * Get the current temperature.
    *
-   * @return {number} Sampling temperature.
+   * @return {number|null} Sampling temperature, or null when unset.
    */
   getTemperature() {
     const self = this;
@@ -1122,7 +1104,7 @@ class ModelBuilder {
   /**
    * Get the current topP.
    *
-   * @return {number} Nucleus sampling probability.
+   * @return {number|null} Nucleus sampling probability, or null when unset.
    */
   getTopP() {
     const self = this;
@@ -1150,13 +1132,13 @@ class ModelBuilder {
   }
 
   /**
-   * Get the current reasoning.
+   * Get the current reasoning settings.
    *
-   * @return {boolean} Whether reasoning is requested.
+   * @return {ReasoningSettings} The reasoning setting to send.
    */
-  getReasoning() {
+  getReasoningSettings() {
     const self = this;
-    return self._reasoning;
+    return self._reasoningSettings;
   }
 
   /**
@@ -1207,16 +1189,6 @@ class ModelBuilder {
   getReasoningType() {
     const self = this;
     return self._reasoningType;
-  }
-
-  /**
-   * Get the reasoning effort.
-   *
-   * @return {string|null} The effort level or null when unset.
-   */
-  getReasoningEffort() {
-    const self = this;
-    return self._reasoningEffort;
   }
 
   /**
@@ -1384,7 +1356,7 @@ class ModelBuilder {
   }
 
   /**
-   * Set the sampling temperature (default 0).
+   * Set the sampling temperature (default unset, so the provider default applies).
    *
    * @param {number} temperature Finite number from 0 to 2.
    */
@@ -1395,7 +1367,15 @@ class ModelBuilder {
   }
 
   /**
-   * Set nucleus sampling probability (default 1).
+   * Remove the temperature so none is sent.
+   */
+  clearTemperature() {
+    const self = this;
+    self._temperature = null;
+  }
+
+  /**
+   * Set nucleus sampling probability (default unset, so the provider default applies).
    *
    * @param {number} p Finite number greater than 0 and at most 1.
    */
@@ -1403,6 +1383,14 @@ class ModelBuilder {
     const self = this;
     requireFiniteInRange(p, "Top P", 0, 1, true);
     self._topP = p;
+  }
+
+  /**
+   * Remove the top P so none is sent.
+   */
+  clearTopP() {
+    const self = this;
+    self._topP = null;
   }
 
   /**
@@ -1444,14 +1432,28 @@ class ModelBuilder {
   }
 
   /**
-   * Set whether reasoning is requested (default true).
+   * Set the reasoning level to send (default unset, so no reasoning field is sent).
    *
-   * @param {boolean} reasoningFlag True to request reasoning.
+   * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
+   * through to the provider, which decides how to map it. "none" asks for reasoning to be
+   * disabled. Setting a level sends the reasoning field again after omitReasoning().
+   *
+   * @param {string} level The reasoning level.
    */
-  setReasoning(reasoningFlag) {
+  setReasoningLevel(level) {
     const self = this;
-    requireBoolean(reasoningFlag, "Reasoning flag");
-    self._reasoning = reasoningFlag;
+    requireOneOf(level, "Reasoning level", REASONING_EFFORTS);
+    self._reasoningSettings = new ReasoningIncludedSetting(level);
+  }
+
+  /**
+   * Omit the reasoning field from requests (the default).
+   *
+   * The provider's own default applies. Calling setReasoningLevel() sends the field again.
+   */
+  omitReasoning() {
+    const self = this;
+    self._reasoningSettings = REASONING_OMITTED;
   }
 
   /**
@@ -1522,7 +1524,7 @@ class ModelBuilder {
   }
 
   /**
-   * Set how the reasoning flag is expressed in requests (default "OpenRouter").
+   * Set how the reasoning level is expressed in requests (default "OpenRouter").
    *
    * @param {string} strategyName "OpenRouter" or "vLLM" in any case.
    */
@@ -1534,29 +1536,6 @@ class ModelBuilder {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
     }
     self._reasoningType = strategy.getName();
-  }
-
-  /**
-   * Set the reasoning effort level (default unset).
-   *
-   * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
-   * through to the provider, which decides how to map it. Cannot be combined with
-   * setReasoning(false).
-   *
-   * @param {string} level The effort level.
-   */
-  setReasoningEffort(level) {
-    const self = this;
-    requireOneOf(level, "Reasoning effort", REASONING_EFFORTS);
-    self._reasoningEffort = level;
-  }
-
-  /**
-   * Remove the reasoning effort, if set.
-   */
-  clearReasoningEffort() {
-    const self = this;
-    self._reasoningEffort = null;
   }
 
   /**
@@ -1779,11 +1758,6 @@ class ModelBuilder {
    */
   build() {
     const self = this;
-    const noReasoning = self._reasoning === false;
-    const reasoningEffortProvided = self._reasoningEffort !== null;
-    if (noReasoning && reasoningEffortProvided) {
-      throw new Error("Reasoning effort cannot be set when setReasoning(false) is used.");
-    }
     return new Model(self);
   }
 }

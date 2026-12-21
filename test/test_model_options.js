@@ -29,11 +29,12 @@ function buildModelOptionsTests() {
   QUnit.module("Model options", function () {
     QUnit.test("defaults", function (assert) {
       const model = new ModelBuilder().build();
-      assert.strictEqual(model.getTemperature(), 0);
-      assert.strictEqual(model.getTopP(), 1);
+      assert.strictEqual(model.getTemperature(), null);
+      assert.strictEqual(model.getTopP(), null);
       assert.strictEqual(model.getSeed(), null);
       assert.strictEqual(model.getMaxTokens(), 16000);
-      assert.strictEqual(model.getReasoning(), true);
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
+      assert.strictEqual(model.getReasoningSettings().getValue(), null);
       assert.strictEqual(model.getPromptCache(), false);
       assert.strictEqual(model.getResponseTimeout(), 300);
       assert.deepEqual(model.getClientHeaderHosts(), []);
@@ -48,7 +49,7 @@ function buildModelOptionsTests() {
       builder.setTopP(0.25);
       builder.setSeed(-3);
       builder.setMaxTokens(10);
-      builder.setReasoning(false);
+      builder.setReasoningLevel("high");
       builder.setPromptCache(true);
       builder.setResponseTimeout(7);
       builder.setClientHeaderHosts(["a.io"]);
@@ -66,7 +67,8 @@ function buildModelOptionsTests() {
       assert.strictEqual(model.getTopP(), 0.25);
       assert.strictEqual(model.getSeed(), -3);
       assert.strictEqual(model.getMaxTokens(), 10);
-      assert.strictEqual(model.getReasoning(), false);
+      assert.strictEqual(model.getReasoningSettings().getValue(), "high");
+      assert.strictEqual(model.getReasoningSettings().getIsOmitted(), false);
       assert.strictEqual(model.getPromptCache(), true);
       assert.strictEqual(model.getResponseTimeout(), 7);
       assert.deepEqual(model.getClientHeaderHosts(), ["a.io"]);
@@ -78,6 +80,42 @@ function buildModelOptionsTests() {
       assert.strictEqual(model.getOnResponse(), callback);
       assert.strictEqual(model.getOnError(), callback);
       assert.strictEqual(model.getOnRetry(), callback);
+    });
+
+    QUnit.test("temperature and top p are clearable", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTemperature(0.7);
+      builder.setTopP(0.5);
+      builder.clearTemperature();
+      builder.clearTopP();
+      const model = builder.build();
+      assert.strictEqual(model.getTemperature(), null);
+      assert.strictEqual(model.getTopP(), null);
+    });
+
+    QUnit.test("reasoning level round trip", function (assert) {
+      const builder = new ModelBuilder();
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), true);
+      builder.setReasoningLevel("high");
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), false);
+      assert.strictEqual(builder.getReasoningSettings().getValue(), "high");
+      builder.omitReasoning();
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), true);
+      assert.strictEqual(builder.getReasoningSettings().getValue(), null);
+      builder.setReasoningLevel("none");
+      assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), false);
+      assert.strictEqual(builder.getReasoningSettings().getValue(), "none");
+      assert.strictEqual(builder.build().getReasoningSettings().getValue(), "none");
+    });
+
+    QUnit.test("reasoning level validation", function (assert) {
+      const builder = new ModelBuilder();
+      assertAllThrow(assert, (x) => builder.setReasoningLevel(x),
+        [...JUNK, "HIGH", "medium-ish", "", 3]);
+      ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
+        builder.setReasoningLevel(level);
+        assert.strictEqual(builder.getReasoningSettings().getValue(), level);
+      });
     });
 
     QUnit.test("temperature validation", function (assert) {
@@ -113,7 +151,6 @@ function buildModelOptionsTests() {
 
     QUnit.test("boolean flags validation", function (assert) {
       const builder = new ModelBuilder();
-      assertAllThrow(assert, (x) => builder.setReasoning(x), [...JUNK, 0, 1]);
       assertAllThrow(assert, (x) => builder.setPromptCache(x), [...JUNK, 0, 1]);
     });
 

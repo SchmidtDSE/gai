@@ -60,12 +60,11 @@ The endpoint defaults to `https://openrouter.ai/api/v1` and the model to `thinki
 
 Useful options (see the [API documentation](https://schmidtdse.github.io/gai/jsdoc/) for the full list):
 
- - `setTemperature(t)`, default `0`.
+ - `setTemperature(t)` / `clearTemperature()`, default unset (the provider's default applies). Same for `setTopP(p)` / `clearTopP()`.
  - `setMaxTokens(n)` / `clearMaxTokens()`, default `16000`.
- - `setReasoning(flag)`, default `true`. `setReasoningType("OpenRouter" | "vLLM")` picks how the flag is sent.
- - `setReasoningEffort(level)`: pass an effort level (`"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`) to reasoning-capable models. `clearReasoningEffort()` removes it. Cannot be combined with `setReasoning(false)`.
+ - `setReasoningLevel(level)`: ask for reasoning at a level (`"none"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`; `"none"` disables reasoning). Default unset: no reasoning field is sent. `setReasoningType("OpenRouter" | "vLLM")` picks how the level is sent; `omitReasoning()` returns to sending nothing (the default).
  - `setSystemPrompt(text)`: a system prompt sent as the first message on every request. Not stored in the history. `clearSystemPrompt()` removes it.
- - `setHistory(messages)`: seed the conversation the model starts with (validated; trimmed to the history cap at build time). Useful for continuing a conversation on a new model — e.g. after `builder.setReasoning(false)`. `getHistory()` / `clearHistory()` inspect and drop the seed.
+ - `setHistory(messages)`: seed the conversation the model starts with (validated; trimmed to the history cap at build time). Useful for continuing a conversation on a new model — e.g. after changing the reasoning level. `getHistory()` / `clearHistory()` inspect and drop the seed.
  - `setResponseTimeout(seconds)`, default `300`.
  - Callbacks for UI: `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnResponse`, `setOnError`, `setOnRetry`.
 
