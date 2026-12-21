@@ -157,17 +157,17 @@ class Model {
      */
     self._transportStrategy = builder.getTransportStrategy();
     /**
-     * Sampling temperature.
+     * Sampling temperature, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
     self._temperature = builder.getTemperature();
     /**
-     * Nucleus sampling probability.
+     * Nucleus sampling probability, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
     self._topP = builder.getTopP();
     /**
@@ -191,6 +191,13 @@ class Model {
      * @type {boolean}
      */
     self._reasoning = builder.getReasoning();
+    /**
+     * Whether the reasoning field is omitted from requests entirely.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._omitReasoning = builder.getReasoningOmitted();
     /**
      * Whether prompt caching is requested.
      *
@@ -374,7 +381,7 @@ class Model {
   /**
    * Get the temperature.
    *
-   * @return {number} Sampling temperature.
+   * @return {number|null} Sampling temperature, or null when unset.
    */
   getTemperature() {
     const self = this;
@@ -384,7 +391,7 @@ class Model {
   /**
    * Get the topP.
    *
-   * @return {number} Nucleus sampling probability.
+   * @return {number|null} Nucleus sampling probability, or null when unset.
    */
   getTopP() {
     const self = this;
@@ -414,11 +421,21 @@ class Model {
   /**
    * Get the reasoning.
    *
-   * @return {boolean} Whether reasoning is requested.
+   * @return {boolean} Whether reasoning is requested when it is sent.
    */
   getReasoning() {
     const self = this;
     return self._reasoning;
+  }
+
+  /**
+   * Get whether the reasoning field is omitted from requests.
+   *
+   * @return {boolean} True when no reasoning field is sent.
+   */
+  getReasoningOmitted() {
+    const self = this;
+    return self._omitReasoning;
   }
 
   /**
@@ -940,19 +957,19 @@ class ModelBuilder {
      */
     self._transportStrategy = new FetchTransportStrategy();
     /**
-     * Sampling temperature.
+     * Sampling temperature, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
-    self._temperature = 0;
+    self._temperature = null;
     /**
-     * Nucleus sampling probability.
+     * Nucleus sampling probability, or null when unset.
      *
      * @private
-     * @type {number}
+     * @type {number|null}
      */
-    self._topP = 1;
+    self._topP = null;
     /**
      * Seed or null if unset.
      *
@@ -974,6 +991,13 @@ class ModelBuilder {
      * @type {boolean}
      */
     self._reasoning = true;
+    /**
+     * Whether the reasoning field is omitted from requests. Default true.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._omitReasoning = true;
     /**
      * Whether prompt caching is requested.
      *
@@ -1112,7 +1136,7 @@ class ModelBuilder {
   /**
    * Get the current temperature.
    *
-   * @return {number} Sampling temperature.
+   * @return {number|null} Sampling temperature, or null when unset.
    */
   getTemperature() {
     const self = this;
@@ -1122,7 +1146,7 @@ class ModelBuilder {
   /**
    * Get the current topP.
    *
-   * @return {number} Nucleus sampling probability.
+   * @return {number|null} Nucleus sampling probability, or null when unset.
    */
   getTopP() {
     const self = this;
@@ -1152,11 +1176,21 @@ class ModelBuilder {
   /**
    * Get the current reasoning.
    *
-   * @return {boolean} Whether reasoning is requested.
+   * @return {boolean} Whether reasoning is requested when it is sent.
    */
   getReasoning() {
     const self = this;
     return self._reasoning;
+  }
+
+  /**
+   * Get whether the reasoning field is omitted from requests.
+   *
+   * @return {boolean} True when no reasoning field is sent.
+   */
+  getReasoningOmitted() {
+    const self = this;
+    return self._omitReasoning;
   }
 
   /**
@@ -1384,7 +1418,7 @@ class ModelBuilder {
   }
 
   /**
-   * Set the sampling temperature (default 0).
+   * Set the sampling temperature (default unset, so the provider default applies).
    *
    * @param {number} temperature Finite number from 0 to 2.
    */
@@ -1395,7 +1429,15 @@ class ModelBuilder {
   }
 
   /**
-   * Set nucleus sampling probability (default 1).
+   * Remove the temperature so none is sent.
+   */
+  clearTemperature() {
+    const self = this;
+    self._temperature = null;
+  }
+
+  /**
+   * Set nucleus sampling probability (default unset, so the provider default applies).
    *
    * @param {number} p Finite number greater than 0 and at most 1.
    */
@@ -1403,6 +1445,14 @@ class ModelBuilder {
     const self = this;
     requireFiniteInRange(p, "Top P", 0, 1, true);
     self._topP = p;
+  }
+
+  /**
+   * Remove the top P so none is sent.
+   */
+  clearTopP() {
+    const self = this;
+    self._topP = null;
   }
 
   /**
@@ -1444,7 +1494,10 @@ class ModelBuilder {
   }
 
   /**
-   * Set whether reasoning is requested (default true).
+   * Set whether reasoning is requested (default unset, so no reasoning field is sent).
+   *
+   * Sending the flag clears the omission set by omitReasoning(); use omitReasoning()
+   * to go back to sending nothing.
    *
    * @param {boolean} reasoningFlag True to request reasoning.
    */
@@ -1452,6 +1505,18 @@ class ModelBuilder {
     const self = this;
     requireBoolean(reasoningFlag, "Reasoning flag");
     self._reasoning = reasoningFlag;
+    self._omitReasoning = false;
+  }
+
+  /**
+   * Omit the reasoning field from requests (the default).
+   *
+   * The provider's own default applies. Calling setReasoning() or setReasoningEffort()
+   * sends the reasoning field again.
+   */
+  omitReasoning() {
+    const self = this;
+    self._omitReasoning = true;
   }
 
   /**
@@ -1540,8 +1605,9 @@ class ModelBuilder {
    * Set the reasoning effort level (default unset).
    *
    * One of "none", "minimal", "low", "medium", "high", "xhigh", "max". The value is passed
-   * through to the provider, which decides how to map it. Cannot be combined with
-   * setReasoning(false).
+   * through to the provider, which decides how to map it. Setting an effort sends the
+   * reasoning field again if omitReasoning() was called. Cannot be combined with
+   * setReasoning(false) or with omitReasoning().
    *
    * @param {string} level The effort level.
    */
@@ -1549,6 +1615,7 @@ class ModelBuilder {
     const self = this;
     requireOneOf(level, "Reasoning effort", REASONING_EFFORTS);
     self._reasoningEffort = level;
+    self._omitReasoning = false;
   }
 
   /**
@@ -1779,10 +1846,10 @@ class ModelBuilder {
    */
   build() {
     const self = this;
-    const noReasoning = self._reasoning === false;
+    const noReasoning = self._reasoning === false || self._omitReasoning;
     const reasoningEffortProvided = self._reasoningEffort !== null;
     if (noReasoning && reasoningEffortProvided) {
-      throw new Error("Reasoning effort cannot be set when setReasoning(false) is used.");
+      throw new Error("Reasoning effort cannot be set when reasoning is disabled or omitted.");
     }
     return new Model(self);
   }

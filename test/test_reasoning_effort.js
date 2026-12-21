@@ -41,12 +41,12 @@ function makeConfigured(configure, replies) {
  */
 function buildReasoningEffortTests() {
   QUnit.module("Reasoning effort", function () {
-    QUnit.test("defaults to unset and leaves the body unchanged", async function (assert) {
+    QUnit.test("defaults to unset and omits reasoning from the body", async function (assert) {
       const {model, transport} = makeConfigured(() => {});
       assert.strictEqual(model.getReasoningEffort(), null);
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
-      assert.deepEqual(body.reasoning, {enabled: true});
+      assert.notOk("reasoning" in body);
     });
 
     QUnit.test("the effort is sent instead of enabled for OpenRouter", async function (assert) {
@@ -92,7 +92,7 @@ function buildReasoningEffortTests() {
       assert.strictEqual(body.reasoning_effort, "none");
     });
 
-    QUnit.test("clearReasoningEffort restores the default body", async function (assert) {
+    QUnit.test("clearReasoningEffort keeps reasoning enabled", async function (assert) {
       const {model, transport} = makeConfigured((builder) => {
         builder.setReasoningEffort("max");
         builder.clearReasoningEffort();
@@ -101,6 +101,18 @@ function buildReasoningEffortTests() {
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.deepEqual(body.reasoning, {enabled: true});
+    });
+
+    QUnit.test("omitReasoning restores the default body", async function (assert) {
+      const {model, transport} = makeConfigured((builder) => {
+        builder.setReasoningEffort("max");
+        builder.clearReasoningEffort();
+        builder.omitReasoning();
+      });
+      assert.strictEqual(model.getReasoningOmitted(), true);
+      await model.sendMessage("Hi").getCompleteResponse();
+      const body = JSON.parse(transport.calls[0].message);
+      assert.notOk("reasoning" in body);
     });
 
     QUnit.test("invalid levels are rejected", function (assert) {
@@ -125,6 +137,24 @@ function buildReasoningEffortTests() {
       builder.setReasoning(false);
       builder.setReasoningEffort("high");
       assert.throws(() => builder.build(), /Reasoning effort/);
+    });
+
+    QUnit.test("omitReasoning after an effort throws at build time", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setReasoningEffort("high");
+      builder.omitReasoning();
+      assert.throws(() => builder.build(), /Reasoning effort/);
+    });
+
+    QUnit.test("setReasoningEffort undoes an earlier omitReasoning", async function (assert) {
+      const {model, transport} = makeConfigured((builder) => {
+        builder.omitReasoning();
+        builder.setReasoningEffort("high");
+      });
+      assert.strictEqual(model.getReasoningOmitted(), false);
+      await model.sendMessage("Hi").getCompleteResponse();
+      const body = JSON.parse(transport.calls[0].message);
+      assert.deepEqual(body.reasoning, {effort: "high"});
     });
 
     QUnit.test("setReasoning(true) with an effort sends the effort", async function (assert) {

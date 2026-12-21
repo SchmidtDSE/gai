@@ -29,11 +29,12 @@ function buildModelOptionsTests() {
   QUnit.module("Model options", function () {
     QUnit.test("defaults", function (assert) {
       const model = new ModelBuilder().build();
-      assert.strictEqual(model.getTemperature(), 0);
-      assert.strictEqual(model.getTopP(), 1);
+      assert.strictEqual(model.getTemperature(), null);
+      assert.strictEqual(model.getTopP(), null);
       assert.strictEqual(model.getSeed(), null);
       assert.strictEqual(model.getMaxTokens(), 16000);
       assert.strictEqual(model.getReasoning(), true);
+      assert.strictEqual(model.getReasoningOmitted(), true);
       assert.strictEqual(model.getPromptCache(), false);
       assert.strictEqual(model.getResponseTimeout(), 300);
       assert.deepEqual(model.getClientHeaderHosts(), []);
@@ -78,6 +79,32 @@ function buildModelOptionsTests() {
       assert.strictEqual(model.getOnResponse(), callback);
       assert.strictEqual(model.getOnError(), callback);
       assert.strictEqual(model.getOnRetry(), callback);
+    });
+
+    QUnit.test("temperature and top p are clearable", function (assert) {
+      const builder = new ModelBuilder();
+      builder.setTemperature(0.7);
+      builder.setTopP(0.5);
+      builder.clearTemperature();
+      builder.clearTopP();
+      const model = builder.build();
+      assert.strictEqual(model.getTemperature(), null);
+      assert.strictEqual(model.getTopP(), null);
+    });
+
+    QUnit.test("reasoning omit round trip", function (assert) {
+      const builder = new ModelBuilder();
+      assert.strictEqual(builder.getReasoningOmitted(), true);
+      builder.setReasoning(true);
+      assert.strictEqual(builder.getReasoningOmitted(), false);
+      builder.omitReasoning();
+      assert.strictEqual(builder.getReasoningOmitted(), true);
+      builder.setReasoning(false);
+      assert.strictEqual(builder.getReasoningOmitted(), false);
+      assert.strictEqual(builder.getReasoning(), false);
+      builder.omitReasoning();
+      assert.strictEqual(builder.getReasoningOmitted(), true);
+      assert.strictEqual(builder.build().getReasoningOmitted(), true);
     });
 
     QUnit.test("temperature validation", function (assert) {

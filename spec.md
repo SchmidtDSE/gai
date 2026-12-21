@@ -35,11 +35,11 @@ const responsePromise = model.sendMessage("What is 5 + 5?");
 
 If not specified, OpenRouter is used with Inkling-2-Small. Additionally, the following are options:
 
-- `setTemperature(temperature)` (default 0)
-- `setTopP(p)` (default 1)
+- `setTemperature(temperature)` (default unset; was 0 before Component 18)
+- `setTopP(p)` (default unset; was 1 before Component 18)
 - `setSeed(seed)` (default no seed) which can be removed with `clearSeed()`
 - `setMaxTokens(maxTokens)` (default 16000) but is a positive integer or exception thrown. The maximum can be removed with `clearMaxTokens()`
-- `setReasoning(reasoningFlag)` (default true) where the flag must be boolean.
+- `setReasoning(reasoningFlag)` (default unset; no reasoning field is sent, before Component 18 it defaulted to true) where the flag must be boolean. `omitReasoning()` restores the default.
 - `setPromptCache(promptCacheFlag)` (default false) where flag must be boolean.
 - `setResponseTimeout(timeoutSeconds)` (default 300) where this must be a positive integer which can be removed with `clearResponseTimeout()`.
 - `setClientHeaderHosts(hosts)` (default is empty array) where hosts is a list of strings like `["nrp-nautilus.io"]` which are host suffixes that receive the X-Client attribution header.
@@ -443,3 +443,18 @@ Gai speaks two reasoning dialects today (`OpenRouter`, `vLLM`) behind `setReason
 **Out of scope.** Anthropic-style `budget_tokens` / token-specific budgets (an `effort`→budget table would be invented; providers differ), `reasoning.exclude`, summary controls, per-agent effort overrides, `developer`-role reasoning inputs, and a generic `setReasoningOptions({...})` escape hatch (revisit if real demand appears).
 
 **Docs and tests.** README model-builder table, `quickstart.md`, reasoning section extended with effort examples and provider caveats, tests: request-body shape per strategy for each level, `getReasoningEffort` round trip, validation (unknown level, `setReasoning(false)` + effort throws), default-unset leaves request byte-identical, seeded-builder toggle end-to-end smoke test using Component 16.
+
+### Component 18: Unset sampling and reasoning defaults
+Status: complete.
+
+Per issue #20, every request used to carry `temperature` (default 0), `top_p` (default 1) and a reasoning field (`reasoning: {enabled: true}` for OpenRouter, or `chat_template_kwargs.enable_thinking` for vLLM). On OpenAI-compatible servers such as vLLM, an omitted parameter falls back to the model's own recommended settings (`generation_config.json`), and greedy decoding is known to send thinking models into repetition loops, so the forced defaults worked against the models gai is typically pointed at.
+
+**API.** `ModelBuilder` gains `clearTemperature()` and `clearTopP()` (mirroring `clearSeed()` / `clearMaxTokens()`; getters return `number|null`), and `omitReasoning()` plus `getReasoningOmitted()` on both the builder and the built `Model`. `setReasoning(flag)` and `setReasoningEffort(level)` clear the omission (both express a desire to send reasoning); `omitReasoning()` sets it. `getReasoning()` keeps its boolean contract.
+
+**Defaults.** `temperature`, `top_p` and the reasoning field are all unset by default: a bare builder sends none of them, and the provider's own default applies. This is a deliberate behavior change (gai has no users to break); it implements the "unset by default" option discussed in #20 rather than the opt-in-clears alternative.
+
+**Wire behavior.** `buildRequestBody` omits `temperature` / `top_p` when null and skips the reasoning strategy entirely when the omission flag is set, for every dialect, current and future. `setReasoningEffort` combined with `setReasoning(false)` or with `omitReasoning()` throws at build time, extending the existing fail-fast contract. `clearReasoningEffort()` only removes the effort; reasoning stays enabled if it was (effort implies reasoning).
+
+**Not adopted.** A dedicated reasoning dialect (e.g. `setReasoningType("None")`) was considered and rejected: a boolean omission flag is unambiguous, needs no new dialect, and avoids a magic string. Separate `_omitReasoning` boolean rather than a tri-state `_reasoning`, so `getReasoning()` stays boolean and falsy checks never conflate "disabled" with "omitted".
+
+**Docs and tests.** README, quickstart, landing page table and demo (demos opt into `setReasoning(true)`), tests for clear/omit round trips, build-time contradiction, and default body shape.

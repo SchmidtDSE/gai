@@ -118,14 +118,21 @@ function buildRequestBody(model, messages, tools, toolChoice) {
     return buildRequestMessage(message, model.getPromptCache() && index === firstUserIndex);
   };
 
-  let body = {
+  const body = {
     model: model.getModelName(),
     messages: messages.map(getMessage),
-    temperature: model.getTemperature(),
-    top_p: model.getTopP(),
     session_id: String(model.getSessionId()),
     user: String(model.getSessionId()),
   };
+
+  const temperature = model.getTemperature();
+  if (temperature !== null) {
+    body.temperature = temperature;
+  }
+  const topP = model.getTopP();
+  if (topP !== null) {
+    body.top_p = topP;
+  }
 
   if (tools.length > 0) {
     body.tools = tools;
@@ -140,8 +147,11 @@ function buildRequestBody(model, messages, tools, toolChoice) {
     body.max_tokens = model.getMaxTokens();
   }
 
-  const strategy = findReasoningStrategy(model.getReasoningType());
-  body = strategy.apply(body, model.getReasoning(), model.getReasoningEffort());
+  if (!model.getReasoningOmitted()) {
+    const strategy = findReasoningStrategy(model.getReasoningType());
+    const withReasoning = strategy.apply(body, model.getReasoning(), model.getReasoningEffort());
+    return JSON.stringify(withReasoning);
+  }
 
   return JSON.stringify(body);
 }

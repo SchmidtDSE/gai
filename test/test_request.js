@@ -47,16 +47,14 @@ function buildRequestTests() {
         "max_tokens",
         "messages",
         "model",
-        "reasoning",
         "session_id",
-        "temperature",
-        "top_p",
         "user",
       ]);
-      assert.strictEqual(sent.body.temperature, 0);
-      assert.strictEqual(sent.body.top_p, 1);
+      assert.notOk("temperature" in sent.body);
+      assert.notOk("top_p" in sent.body);
+      assert.notOk("reasoning" in sent.body);
+      assert.notOk("chat_template_kwargs" in sent.body);
       assert.strictEqual(sent.body.max_tokens, 16000);
-      assert.deepEqual(sent.body.reasoning, {enabled: true});
       assert.deepEqual(sent.body.messages, [{role: "user", content: "hello"}]);
       assert.notOk("tools" in sent.body);
       assert.notOk("tool_choice" in sent.body);
@@ -74,6 +72,23 @@ function buildRequestTests() {
       });
       assert.strictEqual(sent.body.temperature, 0.7);
       assert.strictEqual(sent.body.top_p, 0.5);
+    });
+
+    QUnit.test("temperature and top p are clearable", async function (assert) {
+      const cleared = await sendAndCapture((b) => {
+        b.setTemperature(0.7);
+        b.setTopP(0.5);
+        b.clearTemperature();
+        b.clearTopP();
+      });
+      assert.notOk("temperature" in cleared.body);
+      assert.notOk("top_p" in cleared.body);
+      const reset = await sendAndCapture((b) => {
+        b.setTemperature(0.7);
+        b.clearTemperature();
+        b.setTemperature(1.2);
+      });
+      assert.strictEqual(reset.body.temperature, 1.2);
     });
 
     QUnit.test("seed only when set and clearable", async function (assert) {
@@ -98,6 +113,21 @@ function buildRequestTests() {
     QUnit.test("reasoning flag", async function (assert) {
       const off = await sendAndCapture((b) => b.setReasoning(false));
       assert.deepEqual(off.body.reasoning, {enabled: false});
+      const on = await sendAndCapture((b) => b.setReasoning(true));
+      assert.deepEqual(on.body.reasoning, {enabled: true});
+    });
+
+    QUnit.test("reasoning is omitted by default and re-omittable", async function (assert) {
+      const on = await sendAndCapture((b) => b.setReasoning(true));
+      assert.deepEqual(on.body.reasoning, {enabled: true});
+      const omitted = await sendAndCapture((b) => {
+        b.setReasoning(true);
+        b.omitReasoning();
+      });
+      assert.notOk("reasoning" in omitted.body);
+      const vllmDefault = await sendAndCapture((b) => b.setReasoningType("vLLM"));
+      assert.notOk("chat_template_kwargs" in vllmDefault.body);
+      assert.notOk("enable_thinking" in vllmDefault.body);
     });
 
     QUnit.test("reasoning type vLLM", async function (assert) {
