@@ -598,7 +598,7 @@ class Turn {
    * turn resolved at the limit, the assistant summary. The wrap-up request is not included.
    *
    * @example
-   * const saved = turn.getConversation();
+   * const saved = turn.getConversation().get();  // or .isPresent() to test resumability
    *
    * @return {Optional<Array<Object>>} A new deep copy of OpenAI style messages each call,
    *     or empty if the turn is not resumable.

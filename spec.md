@@ -57,7 +57,7 @@ Callbacks can also optionally be added for UI:
 
 In the built `Model` object there are getters for values provided to the `ModelBuilder` but are made immutable in addition to `Prompt sendMessage(string message)`. Exception thrown on invalid parameter. Note that `sendMessage` never sends tools or a tool choice and the model never runs tools. For that, the agent layer is required (tool choice is an Agent option). The agent layer talks to the model through a package-internal `_sendConversation(messages, tools, toolChoice)` (which `sendMessage` delegates to) and reads any tool calls the model requested from `Prompt.getToolCalls()`.
 
-The `Prompt` object has `cancel()`, `getChatId(): int`, `getUserMessage(): str`, `getCompleteResponse(): Promise<str>`, `getReasoning(): str|null`, `getError(): Error|null`, `getRetryCount(): int`, `isCancelled(): bool`, and `getToolCalls(): [ToolCall]` (empty unless the model requested tools, which only happens through an Agent). A `ToolCall` has `getId(): str`, `getName(): str` and `getArguments(): str` (raw JSON text from the model).
+The `Prompt` object has `cancel()`, `getChatId(): int`, `getUserMessage(): str`, `getCompleteResponse(): Promise<str>`, `getReasoning(): Optional<str>` (Component 19), `getError(): Optional<Error>` (Component 19), `getRetryCount(): int`, `isCancelled(): bool`, and `getToolCalls(): [ToolCall]` (empty unless the model requested tools, which only happens through an Agent). A `ToolCall` has `getId(): str`, `getName(): str` and `getArguments(): str` (raw JSON text from the model).
 
 To support testing, we should also add a `setTransportStrategy(strategy)` where `strategy` is an object with a single method `Promise<string> send(url, message, method, headers, signal)` where the first three parameters are strings, `headers` is an optional object, and `signal` is an optional `AbortSignal` used for cancel and timeout. We should make a `FetchTransportStrategy` that provides a default implementation.
 
@@ -98,7 +98,7 @@ Callbacks can also optionally be added for UI:
 
 The resulting `Agent` model has getters for these values made immutable in addition to `Turn send(string message)`.
 
-The `Turn` object has `cancel()`, `isCancelled(): bool`, `isCheckpoint(): bool` (true when the turn ended at the turn max tools limit), `isResumable(): bool`, `getConversation(): [object]|null`, `getChatId(): int`, `getUserMessage(): str`, `getResponses(): [TurnResponse]`, `getError(): Error|null`, `getRetryCount(): int` and `getCompleteLog(): Promise<[TurnResponse]>`. Cancel (and a denied tool call) rejects the complete log with an `AbortError` and keeps the responses so far.
+The `Turn` object has `cancel()`, `isCancelled(): bool`, `isCheckpoint(): bool` (true when the turn ended at the turn max tools limit), `isResumable(): bool`, `getConversation(): Optional<[object]>` (Component 19), `getChatId(): int`, `getUserMessage(): str`, `getResponses(): [TurnResponse]`, `getError(): Optional<Error>` (Component 19), `getRetryCount(): int` and `getCompleteLog(): Promise<[TurnResponse]>`. Cancel (and a denied tool call) rejects the complete log with an `AbortError` and keeps the responses so far.
 
 The `TurnResponse` object has `getType(): str` (either "reasoning", "chat", "toolCall") and `getPayload(): str`. For "toolCall" the payload is a JSON string `{"id", "name", "arguments", "result", "error"}` written once the call has finished, where `result` is the string returned to the model and `error` is true if the call failed, was unknown or had malformed arguments.
 
@@ -381,7 +381,7 @@ Status: complete.
 
 From the GLEN parity review: two pathologies gai currently does not guard against, one of which can run a tool call no human would have approved, and one of which lets a model spin on calls that cannot succeed.
 
-**Finish reason.** `parseResponse` keeps `choices[0].finish_reason` (a string, or null when the provider omits it — common outside OpenAI). `Prompt` gains `getFinishReason()` (`string | null`), the only new public surface this adds. Right after the model responds, and before any tool from that response is executed, the `Agent` checks it:
+**Finish reason.** `parseResponse` keeps `choices[0].finish_reason` (a string, or null when the provider omits it — common outside OpenAI). `Prompt` gains `getFinishReason()` (`string | null`; superseded by Component 19: `Optional<string>`), the only new public surface this adds. Right after the model responds, and before any tool from that response is executed, the `Agent` checks it:
 
 - `finish_reason === "length"` and the response carries tool calls: **no tool runs.** The turn settles as a failed turn with an `Error` describing the output limit ("model response hit the output token limit while producing tool calls; no tool calls were run"). `onError` fires as usual; nothing is recorded to the history unless `setHistoryIncludeFailedTurns(true)`. Rationale: a call whose arguments are cut off mid-stream may be invisibly corrupt, and executing it is the one thing we must not do.
 - `finish_reason === "length"` and no tool calls: the turn resolves normally, and the assistant content is suffixed with a short marker such as `*(This answer was cut off at the model's output limit.)*` so a truncated answer is never presented as complete. The marker is part of the message gai logs and stores, matching how a human reader would want it preserved.
@@ -458,3 +458,18 @@ Per issue #20, every request used to carry `temperature` (default 0), `top_p` (d
 **Not adopted.** A dedicated reasoning dialect (e.g. `setReasoningType("None")`) was considered and rejected: it needs no new dialect and avoids a magic string. An earlier iteration of this component used two variables (`_reasoning` boolean plus `_omitReasoning` boolean) with separate `setReasoning` / `setReasoningEffort`; review consolidated them into the single `ReasoningSettings` value so there is one source of truth and one getter. A tri-state `boolean|null` was rejected because falsy checks conflate "disabled" with "omitted" (the `Optional` work in #22 generalizes this to every unsettable value in the API).
 
 **Docs and tests.** README, quickstart, landing page table and demo (demos opt into `setReasoningLevel("medium")`), tests for clear/omit round trips, level validation, per-dialect wire shape, and the default body.
+
+### Component 19: Optional instead of nullable values
+Status: complete.
+
+Per review on #21, every unsettable value in the public and internal API used to be reported as `null` (or `T|null`), which made "unset" indistinguishable from a present-but-falsy value in some places and forced callers onto `!== null` checks.
+
+**API.** New `js/optional.js` exports `Optional` with `isPresent(): boolean` and `get(): T` (throws `Error("Optional is empty.")` when empty) and two factories: `makeEmpty()` (returns a shared frozen empty) and `makeOptionalOf(value)` (throws on null or undefined). `Optional`, `makeEmpty` and `makeOptionalOf` are exported from the package entry point.
+
+Every unsettable value now uses `Optional` in place of null: `Model`/`ModelBuilder` settings and their getters (temperature, top_p, seed, max_tokens, system prompt, response timeout, history cap and seed), `Agent`/`AgentBuilder` (model, turn max tools, tool result cap, stop-on-failed-turns policy, all-tool-fails nudge, tool choice), `ReasoningSettings.getValue()`, `Prompt` (`getReasoning()`/`getError()`/`getFinishReason()`), `Turn` (`getError()`/`getConversation()`), parsed responses, tool builder and property-schema getters, MCP clients (endpoint, session id, protocol version, timeout, connect promise), `TransportResponse.getHeader()` and `McpError.getCode()`. Built `Tool`/`ToolProperty` accessors that are required-after-build stay raw (e.g. `Tool.getName()` returns a string).
+
+**Conventions.** Parameters stay nullable; raw JSON and wire formats keep their nulls. `unwrapOptional` in `js/validation.js` (and the `*OrDefault` helpers built on it) accepts raw values or Optionals, recognized by shape rather than `instanceof` so values made by the single-file bundle interoperate with source-side Optionals across the build boundary. `DEVELOPING.md` documents the preference and the `makeEmpty`/`makeOptionalOf` factories.
+
+**Interaction with earlier components.** The boolean-vs-tri-state reasoning dilemma Component 18 faced is what `Optional` generalizes; Component 18's `ReasoningSettings.getValue()` now returns `Optional<string>`. Components that documented `Prompt.getReasoning()`/`getError()`, `Turn.getConversation()`/`getError()` as `|null` (e.g. Component 4, Component 13) describe the pre-Optional surface and are superseded here. Set/clear and all behavior are unchanged; the only visible delta is the read path.
+
+**Docs and tests.** README and landing page introduce `Optional` and use it in the `Prompt` signatures; spec's living sections updated; `DEVELOPING.md` prefers `Optional` to nullable values; tests assert `isPresent()`/`get()`.
