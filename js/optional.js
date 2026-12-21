@@ -67,6 +67,48 @@ class Optional {
     }
     return self._value;
   }
+
+  /**
+   * Get the wrapped value, or a default when the optional is empty.
+   *
+   * @example
+   * makeEmpty().getOrDefault("fallback");  // "fallback"
+   * makeOptionalOf("x").getOrDefault("fallback");  // "x"
+   *
+   * @param {*} defaultValue What to return when no value is present.
+   * @return {*} The value, or defaultValue.
+   */
+  getOrDefault(defaultValue) {
+    const self = this;
+    if (self._empty) {
+      return defaultValue;
+    }
+    return self._value;
+  }
+
+  /**
+   * Get the wrapped value, or compute one with a callback when the optional is empty.
+   *
+   * The callback is only called when the optional is empty.
+   *
+   * @example
+   * makeEmpty().getOrDo(() => "fallback");  // "fallback"
+   * makeOptionalOf("x").getOrDo(() => "fallback");  // "x"
+   *
+   * @param {function(): *} callback Computes the fallback.
+   * @return {*} The value, or the result of callback.
+   * @throws {Error} If callback is not a function.
+   */
+  getOrDo(callback) {
+    const self = this;
+    if (typeof callback !== "function") {
+      throw new Error("getOrDo requires a function.");
+    }
+    if (self._empty) {
+      return callback();
+    }
+    return self._value;
+  }
 }
 
 /**
