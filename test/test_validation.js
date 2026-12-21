@@ -133,7 +133,7 @@ function buildValidationTests() {
       const result = tryParseJson("{\"a\": [1, 2]}");
       assert.ok(result.getIsValid());
       assert.deepEqual(result.getValue(), {a: [1, 2]});
-      assert.strictEqual(result.getErrorMessage(), null);
+      assert.strictEqual(result.getErrorMessage().isPresent(), false);
       assert.ok(Object.isFrozen(result));
     });
 
@@ -145,7 +145,8 @@ function buildValidationTests() {
       const invalid = tryParseJson("{oops");
       assert.notOk(invalid.getIsValid());
       assert.strictEqual(invalid.getValue(), null);
-      assert.strictEqual(typeof invalid.getErrorMessage(), "string");
+      assert.ok(invalid.getErrorMessage().isPresent());
+      assert.strictEqual(typeof invalid.getErrorMessage().get(), "string");
       assert.notOk(tryParseJson(undefined).getIsValid());
     });
 

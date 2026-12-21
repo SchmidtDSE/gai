@@ -103,7 +103,7 @@ function buildAgentCallbackTests() {
         ["thinkingStart", "retry", "thinkingEnd", "response"],
       );
       assert.strictEqual(turn.getRetryCount(), 1);
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().isPresent(), false);
     });
 
     QUnit.test("retries add up over rounds", async function (assert) {
@@ -124,7 +124,7 @@ function buildAgentCallbackTests() {
       assert.strictEqual(await getRejection(turn.getCompleteLog()), error);
       await tick();
       assert.deepEqual(events, ["thinkingStart", "thinkingEnd", "error"]);
-      assert.strictEqual(turn.getError(), error);
+      assert.strictEqual(turn.getError().get(), error);
       assert.notOk(turn.isCancelled());
     });
 
@@ -147,7 +147,7 @@ function buildAgentCallbackTests() {
       assert.strictEqual(error.name, "AbortError");
       await tick();
       assert.deepEqual(events, ["thinkingStart", "thinkingEnd"]);
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().isPresent(), false);
     });
 
     QUnit.test("cancel while awaiting approval", async function (assert) {

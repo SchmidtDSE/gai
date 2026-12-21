@@ -5,6 +5,7 @@
  */
 
 import {Agent, AgentBuilder, ToolBuilder, TurnResponseType} from "gai";
+import {Optional, makeEmpty, makeOptionalOf} from "../js/optional.js";
 import {AgentTurnResponseBuilder, RoundPlan, TurnSettler} from "../js/agent.js";
 import {
   makeAsk,
@@ -442,14 +443,14 @@ function buildAgentTests() {
       );
 
       assert.strictEqual(settler.getRounds(), 0);
-      assert.strictEqual(settler.getLatestResponse(), null);
+      assert.strictEqual(settler.getLatestResponse().isPresent(), false);
       assert.notOk(settler.getSettled());
       await settler.settle();
 
       assert.strictEqual(executed, 3);
       assert.strictEqual(settler.getRounds(), 3);
       assert.ok(settler.getSettled());
-      assert.strictEqual(settler.getLatestResponse(), outcome);
+      assert.strictEqual(settler.getLatestResponse().get(), outcome);
       assert.deepEqual(seen.map((x) => x[0]), [1, 2, 3]);
     });
   });
@@ -582,7 +583,7 @@ function buildAgentTests() {
       const error = await getRejection(turn.getCompleteLog());
 
       assert.strictEqual(error.message, "Agent stopped after 2 tool calls without a final answer.");
-      assert.strictEqual(turn.getError(), error);
+      assert.strictEqual(turn.getError().get(), error);
       assert.deepEqual(
         turn.getResponses().map((x) => x.getType()),
         ["toolCall", "toolCall", "chat"],
@@ -724,7 +725,7 @@ function buildAgentTests() {
       let reads = 0;
       const brokenPrompt = {
         getCompleteResponse: async () => "text",
-        getReasoning: () => null,
+        getReasoning: () => makeEmpty(),
         getToolCalls: () => {
           reads += 1;
           if (reads > 1) {
@@ -732,7 +733,7 @@ function buildAgentTests() {
           }
           return [];
         },
-        getFinishReason: () => "stop",
+        getFinishReason: () => makeOptionalOf("stop"),
         cancel: () => {},
       };
       const model = {...makeHistorySurface(), _sendConversation: () => brokenPrompt};
@@ -789,7 +790,7 @@ function buildAgentTests() {
       );
       assert.strictEqual(log[log.length - 1].getPayload(), "recovered");
       assert.notOk(turn.isCancelled());
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().isPresent(), false);
     });
   });
 }

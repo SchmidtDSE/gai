@@ -261,7 +261,7 @@ function buildRequestTests() {
       assert.throws(() => builder.setReasoningType("anthropic"));
       assert.throws(() => builder.setReasoningType(""));
       assert.throws(() => builder.setReasoningType(5));
-      assert.strictEqual(findReasoningStrategy(null), null);
+      assert.strictEqual(findReasoningStrategy(null).isPresent(), false);
     });
   });
 
@@ -277,13 +277,13 @@ function buildRequestTests() {
 
     QUnit.test("reasoning_content field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "", reasoning_content: "rc"}));
-      assert.strictEqual(parsed.getReasoning(), "rc");
+      assert.strictEqual(parsed.getReasoning().get(), "rc");
     });
 
     QUnit.test("reasoning_details", function (assert) {
       const details = [{text: "one"}, {type: "encrypted"}, {text: "two"}];
       const parsed = parseResponse(makeBody("hi", {reasoning_details: details}));
-      assert.strictEqual(parsed.getReasoning(), "one\n\ntwo");
+      assert.strictEqual(parsed.getReasoning().get(), "one\n\ntwo");
     });
 
     QUnit.test("think blocks are stripped", function (assert) {

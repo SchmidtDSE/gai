@@ -4,6 +4,33 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+
+/**
+ * Unwrap an optional: Optionals contribute their value or undefined, anything else passes
+ * through. Lets the *OrDefault helpers accept either form.
+ *
+ * Optionals are recognized by their shape rather than with instanceof so that values made by
+ * a different copy of this module (for example the single-file bundle) unwrap the same way.
+ *
+ * @example
+ * unwrapOptional(makeOptionalOf(5));  // 5
+ * unwrapOptional(makeEmpty());  // undefined
+ * unwrapOptional(5);  // 5
+ *
+ * @param {*} value The value to unwrap.
+ * @return {*} The wrapped value, undefined for an empty optional, or the value itself.
+  *
+  * @private
+ */
+function unwrapOptional(value) {
+  if (value !== null && typeof value === "object" &&
+      typeof value.isPresent === "function" && typeof value.get === "function") {
+    return value.isPresent() ? value.get() : undefined;
+  }
+  return value;
+}
+
 /**
  * Check that a value is a non-empty string.
  *
@@ -47,10 +74,11 @@ function requireString(value, name) {
   * @private
  */
 function getIfNoneOrDefault(value, defaultValue) {
-  if (value === null || value === undefined) {
+  const unwrapped = unwrapOptional(value);
+  if (unwrapped === null || unwrapped === undefined) {
     return defaultValue;
   } else {
-    return value;
+    return unwrapped;
   }
 }
 
@@ -72,12 +100,13 @@ function getIfNoneOrDefault(value, defaultValue) {
  */
 function getStringOrDefault(target, defaultValue, emptyAllowed) {
   const safeEmptyAllowed = emptyAllowed === undefined ? true : emptyAllowed;
-  if (typeof target !== "string") {
+  const unwrapped = unwrapOptional(target);
+  if (typeof unwrapped !== "string") {
     return defaultValue;
-  } else if (!safeEmptyAllowed && target.trim() === "") {
+  } else if (!safeEmptyAllowed && unwrapped.trim() === "") {
     return defaultValue;
   } else {
-    return target;
+    return unwrapped;
   }
 }
 
@@ -517,12 +546,13 @@ class JsonParseResult {
      */
     self._value = value;
     /**
-     * Why parsing failed or null.
+     * Why parsing failed.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._errorMessage = errorMessage;
+    self._errorMessage = errorMessage === null || errorMessage === undefined ?
+      makeEmpty() : makeOptionalOf(errorMessage);
     Object.freeze(self);
   }
 
@@ -549,7 +579,7 @@ class JsonParseResult {
   /**
    * Get why parsing failed.
    *
-   * @return {string|null} The parser message or null if the text was valid JSON.
+   * @return {Optional<string>} The parser message, or empty if the text was valid JSON.
    */
   getErrorMessage() {
     const self = this;
@@ -912,6 +942,7 @@ function raceAbort(promise, signal) {
 
 export {
   AgentToolChoice,
+  unwrapOptional,
   DEFAULT_TIMER,
   JsonParseResult,
   TOOL_CHOICES,

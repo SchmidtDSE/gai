@@ -18,7 +18,9 @@ import {
   isObject,
   isPlainObject,
   requireNonEmptyString,
+  unwrapOptional,
 } from "./validation.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 
 /**
  * The protocol revision this client asks for.
@@ -62,16 +64,16 @@ class McpSession {
      * The Mcp-Session-Id of the server or null.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._sessionId = null;
+    self._sessionId = makeEmpty();
     /**
      * The negotiated protocol version or null.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._protocolVersion = null;
+    self._protocolVersion = makeEmpty();
     /**
      * True once the handshake is complete.
      *
@@ -83,15 +85,15 @@ class McpSession {
      * The handshake in progress or null.
      *
      * @private
-     * @type {Promise<void>|null}
+     * @type {Optional<Promise<void>>}
      */
-    self._connectPromise = null;
+    self._connectPromise = makeEmpty();
   }
 
   /**
    * Get the session id.
    *
-   * @return {string|null} The id or null if the server did not give one.
+   * @return {Optional<string>} The id or null if the server did not give one.
    */
   getSessionId() {
     const self = this;
@@ -101,7 +103,7 @@ class McpSession {
   /**
    * Get the protocol version.
    *
-   * @return {string|null} The negotiated version or null if not connected.
+   * @return {Optional<string>} The negotiated version or null if not connected.
    */
   getProtocolVersion() {
     const self = this;
@@ -121,7 +123,7 @@ class McpSession {
   /**
    * Get the handshake in progress.
    *
-   * @return {Promise<void>|null} The attempt or null if there is none.
+   * @return {Optional<Promise<void>>} The attempt or null if there is none.
    */
   getConnectPromise() {
     const self = this;
@@ -135,7 +137,9 @@ class McpSession {
    */
   setSessionId(sessionId) {
     const self = this;
-    self._sessionId = sessionId;
+    const unwrappedSessionId = unwrapOptional(sessionId);
+    self._sessionId = unwrappedSessionId === undefined || unwrappedSessionId === null ?
+      makeEmpty() : makeOptionalOf(unwrappedSessionId);
   }
 
   /**
@@ -145,7 +149,10 @@ class McpSession {
    */
   setProtocolVersion(protocolVersion) {
     const self = this;
-    self._protocolVersion = protocolVersion;
+    const unwrappedProtocolVersion = unwrapOptional(protocolVersion);
+    self._protocolVersion =
+      unwrappedProtocolVersion === undefined || unwrappedProtocolVersion === null ?
+        makeEmpty() : makeOptionalOf(unwrappedProtocolVersion);
   }
 
   /**
@@ -165,7 +172,10 @@ class McpSession {
    */
   setConnectPromise(connectPromise) {
     const self = this;
-    self._connectPromise = connectPromise;
+    const unwrappedConnectPromise = unwrapOptional(connectPromise);
+    self._connectPromise =
+      unwrappedConnectPromise === undefined || unwrappedConnectPromise === null ?
+        makeEmpty() : makeOptionalOf(unwrappedConnectPromise);
   }
 
   /**
@@ -173,8 +183,8 @@ class McpSession {
    */
   reset() {
     const self = this;
-    self._sessionId = null;
-    self._protocolVersion = null;
+    self._sessionId = makeEmpty();
+    self._protocolVersion = makeEmpty();
     self._connected = false;
   }
 }
@@ -253,7 +263,7 @@ class McpSessionClient {
   /**
    * Get the request timeout.
    *
-   * @return {number|null} Seconds a request may take or null for no limit.
+   * @return {Optional<number>} Seconds a request may take or null for no limit.
    */
   getRequestTimeout() {
     const self = this;
@@ -283,7 +293,7 @@ class McpSessionClient {
   /**
    * Get the session id the server gave.
    *
-   * @return {string|null} The id or null if not connected or the server is stateless.
+   * @return {Optional<string>} The id or null if not connected or the server is stateless.
    */
   getSessionId() {
     const self = this;
@@ -293,7 +303,7 @@ class McpSessionClient {
   /**
    * Get the negotiated protocol version.
    *
-   * @return {string|null} The version or null if not connected.
+   * @return {Optional<string>} The version or null if not connected.
    */
   getProtocolVersion() {
     const self = this;
@@ -321,11 +331,11 @@ class McpSessionClient {
     }
 
     let attempt = self._session.getConnectPromise();
-    if (attempt === null) {
-      attempt = self._connectOnce(signal);
+    if (!attempt.isPresent()) {
+      attempt = makeOptionalOf(self._connectOnce(signal));
       self._session.setConnectPromise(attempt);
     }
-    await attempt;
+    await attempt.get();
   }
 
   /**
@@ -426,7 +436,7 @@ class McpSessionClient {
    */
   async disconnect() {
     const self = this;
-    if (self._session.getSessionId() !== null) {
+    if (self._session.getSessionId().isPresent()) {
       try {
         await self._exchange.post("DELETE", "", "disconnect", undefined, self._makeHeaders(), null);
       } catch (e) {
@@ -541,7 +551,9 @@ class McpSessionClient {
       return await self._send(method, params, signal, isCancellable);
     } catch (e) {
       if (self._getIsSessionGone(e, method, sessionId)) {
-        if (self._session.getSessionId() === sessionId) {
+        const current = self._session.getSessionId();
+        if (sessionId.isPresent() && current.isPresent() &&
+            current.get() === sessionId.get()) {
           self._session.reset();
         }
         await self.connect(signal);
@@ -558,12 +570,12 @@ class McpSessionClient {
    * @private
    * @param {*} error What the request failed with.
    * @param {string} method The JSON-RPC method of the request.
-   * @param {string|null} sessionId The session id the request carried.
+   * @param {Optional<string>} sessionId The session id the request carried.
    * @return {boolean} True for a 404 on a request other than initialize which carried a session.
    */
   _getIsSessionGone(error, method, sessionId) {
     const self = this;
-    const hasSession = sessionId !== null && method !== "initialize";
+    const hasSession = sessionId.isPresent() && method !== "initialize";
     if (hasSession && isObject(error) && error.status === 404) {
       return true;
     } else {
@@ -612,11 +624,11 @@ class McpSessionClient {
   _makeHeaders() {
     const self = this;
     const headers = {};
-    if (self._session.getSessionId() !== null) {
-      headers["Mcp-Session-Id"] = self._session.getSessionId();
+    if (self._session.getSessionId().isPresent()) {
+      headers["Mcp-Session-Id"] = self._session.getSessionId().get();
     }
-    if (self._session.getProtocolVersion() !== null) {
-      headers["MCP-Protocol-Version"] = self._session.getProtocolVersion();
+    if (self._session.getProtocolVersion().isPresent()) {
+      headers["MCP-Protocol-Version"] = self._session.getProtocolVersion().get();
     }
     return headers;
   }

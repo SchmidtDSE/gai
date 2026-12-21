@@ -12,6 +12,7 @@ import {
   ToolObjectParamsBuilder,
   TransportResponse,
 } from "gai";
+import {Optional, makeEmpty, makeOptionalOf} from "../js/optional.js";
 
 /**
  * Create a canned OpenAI style response body.
@@ -162,9 +163,9 @@ function makeMockModel(replies) {
       const failed = reply instanceof Error;
       const getReasoning = () => {
         if (failed || !reply.reasoning) {
-          return null;
+          return makeEmpty();
         } else {
-          return reply.reasoning;
+          return makeOptionalOf(reply.reasoning);
         }
       };
       const getToolCalls = () => {
@@ -179,7 +180,8 @@ function makeMockModel(replies) {
         }
       };
       const getContent = () => reply.content === undefined ? "" : reply.content;
-      const getFinishReason = () => reply.finishReason === undefined ? "stop" : reply.finishReason;
+      const getFinishReason = () =>
+        makeOptionalOf(reply.finishReason === undefined ? "stop" : reply.finishReason);
 
       let cancelled = false;
       let retryCount = 0;
@@ -190,7 +192,7 @@ function makeMockModel(replies) {
         getCompleteResponse: () => promise,
         getReasoning: getReasoning,
         getToolCalls: getToolCalls,
-        getError: () => failed ? reply : null,
+        getError: () => failed ? makeOptionalOf(reply) : makeEmpty(),
         getRetryCount: () => retryCount,
         getFinishReason: getFinishReason,
         isCancelled: () => cancelled,

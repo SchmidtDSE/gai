@@ -6,6 +6,7 @@
  */
 
 import {ToolAbortSignal, ToolBuilder, toAbortSignalView} from "./tool.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 import {
   deepFreezeJsonCopy,
   getArrayOrDefault,
@@ -213,7 +214,7 @@ class JsonRpcResponseParser {
     ).toLowerCase();
     const body = self._response.getBody();
 
-    let message = null;
+    let message;
     if (contentType.includes("application/json")) {
       message = self._readJson(body);
     } else if (contentType.includes("text/event-stream")) {
@@ -222,10 +223,10 @@ class JsonRpcResponseParser {
       throw new Error(`MCP response had an unsupported content type: ${contentType}`);
     }
 
-    if (message === null) {
+    if (!message.isPresent()) {
       throw new Error(`MCP response held no response to request ${self._id}.`);
     } else {
-      return message;
+      return message.get();
     }
   }
 
@@ -237,12 +238,12 @@ class JsonRpcResponseParser {
    *
    * @private
    * @param {string} body The body.
-   * @return {Object|null} The message or null if the body is not a response to the request.
+   * @return {Optional<Object>} The message or null if the body is not a response to the request.
    */
   _readJson(body) {
     const self = this;
     const parsed = self._parseText(body, "response");
-    return self._getIsResponseTo(parsed) ? parsed : null;
+    return self._getIsResponseTo(parsed) ? makeOptionalOf(parsed) : makeEmpty();
   }
 
   /**
@@ -253,7 +254,7 @@ class JsonRpcResponseParser {
    *
    * @private
    * @param {string} body The body.
-   * @return {Object|null} The last event which is a response to the request or null if none is.
+   * @return {Optional<Object>} The last event which is a response to the request, or empty.
    */
   _readEventStream(body) {
     const self = this;
@@ -261,7 +262,7 @@ class JsonRpcResponseParser {
       .getEventData()
       .map((x) => self._parseText(x, "event"))
       .filter((x) => self._getIsResponseTo(x));
-    return matches.length > 0 ? matches[matches.length - 1] : null;
+    return matches.length > 0 ? makeOptionalOf(matches[matches.length - 1]) : makeEmpty();
   }
 
   /**
@@ -279,7 +280,7 @@ class JsonRpcResponseParser {
   _parseText(text, description) {
     const parsed = tryParseJson(text);
     if (!parsed.getIsValid()) {
-      throw new Error(`MCP ${description} was not valid JSON: ${parsed.getErrorMessage()}`);
+      throw new Error(`MCP ${description} was not valid JSON: ${parsed.getErrorMessage().get()}`);
     } else {
       return parsed.getValue();
     }
@@ -375,7 +376,7 @@ const EMPTY_SCHEMA = deepFreezeJsonCopy({type: "object", properties: {}}, "Schem
  * try {
  *   await client.callTool("query", {});
  * } catch (e) {
- *   e.getCode();  // JSON-RPC code or null
+ *   e.getCode();  // Optional of the JSON-RPC code, or empty
  * }
  */
 class McpError extends Error {
@@ -394,9 +395,9 @@ class McpError extends Error {
      * The JSON-RPC error code or null.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._code = Number.isInteger(code) ? code : null;
+    self._code = Number.isInteger(code) ? makeOptionalOf(code) : makeEmpty();
     /**
      * Deep frozen data from the server or null.
      *
@@ -410,7 +411,7 @@ class McpError extends Error {
   /**
    * Get the JSON-RPC error code.
    *
-   * @return {number|null} The code or null if the error did not come with one.
+   * @return {Optional<number>} The code or null if the error did not come with one.
    */
   getCode() {
     const self = this;
@@ -608,7 +609,7 @@ class ToolEnumerator {
      * Cursor of the next page or null for the first or after the last.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._cursor = null;
     /**
@@ -762,7 +763,7 @@ class McpHttpExchange {
      * @private
      * @type {string}
      */
-    self._endpoint = builder.getEndpoint();
+    self._endpoint = builder.getEndpoint().get();
     /**
      * Frozen headers sent with every request.
      *
@@ -781,7 +782,7 @@ class McpHttpExchange {
      * Seconds a request may take or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._requestTimeout = builder.getRequestTimeout();
     /**
@@ -847,7 +848,7 @@ class McpHttpExchange {
   /**
    * Get the request timeout.
    *
-   * @return {number|null} Seconds a request may take or null for no limit.
+   * @return {Optional<number>} Seconds a request may take or null for no limit.
    */
   getRequestTimeout() {
     const self = this;
@@ -1025,12 +1026,12 @@ class McpHttpExchange {
    */
   _startTimer(controller, label) {
     const self = this;
-    if (self._requestTimeout === null) {
+    if (!self._requestTimeout.isPresent()) {
       return null;
     } else {
       return self._timer.set(
         () => controller.abort(self._makeTimeoutError(label)),
-        self._requestTimeout * 1000,
+        self._requestTimeout.get() * 1000,
       );
     }
   }
@@ -1044,7 +1045,7 @@ class McpHttpExchange {
    */
   _makeTimeoutError(label) {
     const self = this;
-    const seconds = self._requestTimeout;
+    const seconds = self._requestTimeout.get();
     return makeTimeoutAbortError(`MCP request ${label} timed out after ${seconds} seconds.`);
   }
 }

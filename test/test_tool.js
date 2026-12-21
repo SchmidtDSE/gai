@@ -158,7 +158,7 @@ function buildToolTests() {
       const builder = new ToolBuilder();
       ["calculate", "run_query", "a-b", "A1", "x".repeat(64)].forEach((name) => {
         builder.setName(name);
-        assert.strictEqual(builder.getName(), name);
+        assert.strictEqual(builder.getName().get(), name);
       });
       ["", " ", "has space", "dot.name", "x".repeat(65), null, 5].forEach((name) => {
         assert.throws(() => builder.setName(name), /Name/, `rejects ${name}`);
@@ -386,8 +386,8 @@ function buildToolTests() {
 
     QUnit.test("there is no execute timeout by default", function (assert) {
       const builder = makeBuilder();
-      assert.strictEqual(builder.getExecuteTimeout(), null);
-      assert.strictEqual(builder.build().getExecuteTimeout(), null);
+      assert.strictEqual(builder.getExecuteTimeout().isPresent(), false);
+      assert.strictEqual(builder.build().getExecuteTimeout().isPresent(), false);
     });
 
     QUnit.test("setExecuteTimeout validates, clear removes it", function (assert) {
@@ -396,11 +396,11 @@ function buildToolTests() {
         assert.throws(() => builder.setExecuteTimeout(x), /positive integer/);
       });
       builder.setExecuteTimeout(5);
-      assert.strictEqual(builder.getExecuteTimeout(), 5);
+      assert.strictEqual(builder.getExecuteTimeout().get(), 5);
       const tool = builder.build();
       builder.clearExecuteTimeout();
-      assert.strictEqual(builder.getExecuteTimeout(), null);
-      assert.strictEqual(tool.getExecuteTimeout(), 5);
+      assert.strictEqual(builder.getExecuteTimeout().isPresent(), false);
+      assert.strictEqual(tool.getExecuteTimeout().get(), 5);
     });
 
     QUnit.test("a timeout aborts the signal and fails the call", async function (assert) {
@@ -483,7 +483,7 @@ function buildToolTests() {
       const onError = () => "x";
       builder.setOnError(onError);
       builder.setOnError(() => "y");
-      assert.strictEqual(builder.getName(), "two");
+      assert.strictEqual(builder.getName().get(), "two");
       assert.notStrictEqual(builder.getOnError(), onError);
     });
   });

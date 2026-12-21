@@ -5,6 +5,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+
 import {isObject, isPlainObject} from "./validation.js";
 
 /**
@@ -170,7 +172,7 @@ class McpToolHeader {
  *
  * @example
  * const result = getToolHeaders(definition.getInputSchema());
- * result.getProblem();  // null if the annotations are valid
+ * result.getProblem().isPresent();  // false if the annotations are valid
   *
   * @private
  */
@@ -179,7 +181,7 @@ class McpToolHeaders {
    * Create a result.
    *
    * @param {Array<McpToolHeader>} headers The annotated arguments, copied.
-   * @param {string|null} problem Why the annotations are invalid or null if they are valid.
+   * @param {string|null} problem Why the annotations are invalid, or null if they are valid.
    */
   constructor(headers, problem) {
     const self = this;
@@ -194,9 +196,10 @@ class McpToolHeaders {
      * Why the annotations are invalid or null.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._problem = problem;
+    self._problem = problem === null || problem === undefined ?
+      makeEmpty() : makeOptionalOf(problem);
     Object.freeze(self);
   }
 
@@ -213,7 +216,7 @@ class McpToolHeaders {
   /**
    * Get the problem.
    *
-   * @return {string|null} Why the annotations are invalid or null if they are valid.
+   * @return {Optional<string>} Why the annotations are invalid or null if they are valid.
    */
   getProblem() {
     const self = this;
@@ -253,9 +256,9 @@ class SchemaWalker {
      * The first problem or null.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._problem = null;
+    self._problem = makeEmpty();
   }
 
   /**
@@ -269,8 +272,8 @@ class SchemaWalker {
    */
   _fail(text) {
     const self = this;
-    if (self._problem === null) {
-      self._problem = text;
+    if (!self._problem.isPresent()) {
+      self._problem = makeOptionalOf(text);
     }
   }
 
@@ -317,7 +320,7 @@ class SchemaWalker {
    */
   walk(node, path, isReachable, depth) {
     const self = this;
-    if (self._problem !== null || !isObject(node)) {
+    if (self._problem.isPresent() || !isObject(node)) {
       return;
     } else if (depth > MAX_SCHEMA_DEPTH) {
       self._fail("schema too deeply nested.");
@@ -378,9 +381,9 @@ class SchemaWalker {
    * Get the first problem found.
    *
    * @example
-   * walker.getProblem();  // null
+   * walker.getProblem().isPresent();  // false
    *
-   * @return {string|null} The problem or null if there was none.
+   * @return {Optional<string>} The problem or null if there was none.
    */
   getProblem() {
     const self = this;
@@ -409,10 +412,10 @@ class SchemaWalker {
 function getToolHeaders(inputSchema) {
   const walker = new SchemaWalker();
   walker.walk(inputSchema, [], true, 0);
-  if (walker.getProblem() === null) {
+  if (!walker.getProblem().isPresent()) {
     return new McpToolHeaders(walker.getHeaders(), null);
   } else {
-    return new McpToolHeaders([], walker.getProblem());
+    return new McpToolHeaders([], walker.getProblem().get());
   }
 }
 
@@ -423,19 +426,19 @@ function getToolHeaders(inputSchema) {
  * getHeaderText(true);  // "true"
  *
  * @param {*} value The argument, which is not undefined or null.
- * @return {string|null} The text or null if the value cannot be sent in a header.
+ * @return {Optional<string>} The text or null if the value cannot be sent in a header.
   *
   * @private
  */
 function getHeaderText(value) {
   if (typeof value === "string") {
-    return value;
+    return makeOptionalOf(value);
   } else if (typeof value === "boolean") {
-    return value ? "true" : "false";
+    return makeOptionalOf(value ? "true" : "false");
   } else if (Number.isSafeInteger(value)) {
-    return String(value);
+    return makeOptionalOf(String(value));
   } else {
-    return null;
+    return makeEmpty();
   }
 }
 

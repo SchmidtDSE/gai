@@ -187,7 +187,7 @@ function buildBuilderTests() {
     QUnit.test("endpoint is required and must be an http url", function (assert) {
       const builder = new McpClientBuilder();
       assert.throws(() => builder.build(), /Endpoint must be set\./);
-      assert.strictEqual(builder.getEndpoint(), null);
+      assert.strictEqual(builder.getEndpoint().isPresent(), false);
       ["", "  ", "example", "ftp://example.com", 5, null].forEach((x) => {
         assert.throws(() => builder.setEndpoint(x), /Endpoint must be an http or https URL\./);
       });
@@ -214,7 +214,7 @@ function buildBuilderTests() {
 
     QUnit.test("request timeout defaults to 300 and can be set and cleared", function (assert) {
       const builder = new McpClientBuilder();
-      assert.strictEqual(builder.getRequestTimeout(), 300);
+      assert.strictEqual(builder.getRequestTimeout().get(), 300);
       [0, -1, 1.5, "5", null].forEach((x) => {
         assert.throws(
           () => builder.setRequestTimeout(x),
@@ -222,9 +222,9 @@ function buildBuilderTests() {
         );
       });
       builder.setRequestTimeout(7);
-      assert.strictEqual(builder.getRequestTimeout(), 7);
+      assert.strictEqual(builder.getRequestTimeout().get(), 7);
       builder.clearRequestTimeout();
-      assert.strictEqual(builder.getRequestTimeout(), null);
+      assert.strictEqual(builder.getRequestTimeout().isPresent(), false);
     });
 
     QUnit.test("transport strategy needs sendWithResponse", function (assert) {
@@ -259,10 +259,10 @@ function buildBuilderTests() {
       assert.strictEqual(client.getEndpoint(), ENDPOINT);
       assert.deepEqual(client.getHeaders(), {A: "1"});
       assert.strictEqual(client.getTransportStrategy(), mock);
-      assert.strictEqual(client.getRequestTimeout(), 9);
+      assert.strictEqual(client.getRequestTimeout().get(), 9);
       assert.strictEqual(client.getIsConnected(), false);
-      assert.strictEqual(client.getSessionId(), null);
-      assert.strictEqual(client.getProtocolVersion(), null);
+      assert.strictEqual(client.getSessionId().isPresent(), false);
+      assert.strictEqual(client.getProtocolVersion().isPresent(), false);
     });
   });
 }
@@ -283,9 +283,9 @@ function buildProtocolVersionTests() {
     QUnit.test("explicit 2025-11-25 builds a working client", async function (assert) {
       const mock = makeServerMock({"tools/call": () => makeToolResult("ok")});
       const client = makeClient(mock, (b) => b.setProtocolVersion("2025-11-25"));
-      assert.strictEqual(client.getProtocolVersion(), null);
+      assert.strictEqual(client.getProtocolVersion().isPresent(), false);
       await client.connect();
-      assert.strictEqual(client.getProtocolVersion(), "2025-11-25");
+      assert.strictEqual(client.getProtocolVersion().get(), "2025-11-25");
       assert.strictEqual(await client.callTool("query", {}), "ok");
       assert.deepEqual(getKeys(mock), ["initialize", "notifications/initialized", "tools/call"]);
     });
@@ -297,7 +297,7 @@ function buildProtocolVersionTests() {
       const mock = makeServerMock({"tools/call": () => makeToolResult("ok")});
       const client = makeClient(mock, (b) => b.setProtocolVersion("2026-07-28"));
       assert.strictEqual(client.getSessionId, undefined);
-      assert.strictEqual(client.getProtocolVersion(), "2026-07-28");
+      assert.strictEqual(client.getProtocolVersion().get(), "2026-07-28");
       await client.connect();
       assert.strictEqual(await client.callTool("query", {}), "ok");
       assert.deepEqual(getKeys(mock), ["tools/call"]);
@@ -465,8 +465,8 @@ function buildConnectTests() {
       await client.connect();
 
       assert.true(client.getIsConnected());
-      assert.strictEqual(client.getSessionId(), "session-1");
-      assert.strictEqual(client.getProtocolVersion(), "2025-11-25");
+      assert.strictEqual(client.getSessionId().get(), "session-1");
+      assert.strictEqual(client.getProtocolVersion().get(), "2025-11-25");
       assert.deepEqual(getKeys(mock), ["initialize", "notifications/initialized"]);
 
       const init = mock.calls[0];
@@ -517,7 +517,7 @@ function buildConnectTests() {
     QUnit.test("an empty session id header counts as no session", async function (assert) {
       const mock = makeMcpMock({"initialize": makeInitializeReply("")});
       const client = await makeConnectedClient(mock);
-      assert.strictEqual(client.getSessionId(), null);
+      assert.strictEqual(client.getSessionId().isPresent(), false);
       assert.strictEqual(mock.calls[1].headers["Mcp-Session-Id"], undefined);
     });
 
@@ -528,7 +528,7 @@ function buildConnectTests() {
       });
       const client = await makeConnectedClient(mock);
       assert.true(client.getIsConnected());
-      assert.strictEqual(client.getSessionId(), null);
+      assert.strictEqual(client.getSessionId().isPresent(), false);
       assert.strictEqual(await client.callTool("t", {}), "ok");
       const call = mock.calls[mock.calls.length - 1];
       assert.strictEqual(call.headers["Mcp-Session-Id"], undefined);
@@ -553,7 +553,7 @@ function buildConnectTests() {
     QUnit.test("an older supported protocol version is accepted", async function (assert) {
       const mock = makeMcpMock({"initialize": makeInitializeReply("s", "2025-03-26")});
       const client = await makeConnectedClient(mock);
-      assert.strictEqual(client.getProtocolVersion(), "2025-03-26");
+      assert.strictEqual(client.getProtocolVersion().get(), "2025-03-26");
       assert.strictEqual(mock.calls[1].headers["MCP-Protocol-Version"], "2025-03-26");
     });
 
@@ -567,8 +567,8 @@ function buildConnectTests() {
       assert.ok(error.message.includes("2024-11-05"));
       assert.ok(error.message.includes("2025-11-25"));
       assert.false(client.getIsConnected());
-      assert.strictEqual(client.getSessionId(), null);
-      assert.strictEqual(client.getProtocolVersion(), null);
+      assert.strictEqual(client.getSessionId().isPresent(), false);
+      assert.strictEqual(client.getProtocolVersion().isPresent(), false);
       assert.deepEqual(getKeys(mock), ["initialize"]);
     });
 
@@ -603,7 +603,7 @@ function buildConnectTests() {
       const error = await getRejection(client.connect());
       assert.strictEqual(error.status, 500);
       assert.false(client.getIsConnected());
-      assert.strictEqual(client.getSessionId(), null);
+      assert.strictEqual(client.getSessionId().isPresent(), false);
     });
 
     QUnit.test("an initialize result without a version is rejected", async function (assert) {
@@ -672,7 +672,7 @@ function buildCallToolTests() {
       assert.ok(error instanceof McpError);
       assert.strictEqual(error.name, "McpError");
       assert.strictEqual(error.message, "no such table");
-      assert.strictEqual(error.getCode(), null);
+      assert.strictEqual(error.getCode().isPresent(), false);
       assert.strictEqual(error.getData(), null);
     });
 
@@ -684,7 +684,7 @@ function buildCallToolTests() {
       const error = await getRejection(client.callTool("t", {}));
       assert.ok(error instanceof McpError);
       assert.strictEqual(error.message, "bad");
-      assert.strictEqual(error.getCode(), -32602);
+      assert.strictEqual(error.getCode().get(), -32602);
       assert.deepEqual(error.getData(), {x: 1});
       assert.ok(Object.isFrozen(error.getData()));
       assert.ok(Object.isFrozen(error));
@@ -841,7 +841,7 @@ function buildSessionTests() {
       });
       const client = await makeConnectedClient(mock);
       assert.strictEqual(await client.callTool("t", {}), "after session-2");
-      assert.strictEqual(client.getSessionId(), "session-2");
+      assert.strictEqual(client.getSessionId().get(), "session-2");
       assert.deepEqual(getKeys(mock), [
         "initialize",
         "notifications/initialized",
@@ -1050,8 +1050,8 @@ function buildDisconnectTests() {
       assert.strictEqual(last.method, "DELETE");
       assert.strictEqual(last.headers["Mcp-Session-Id"], "session-1");
       assert.false(client.getIsConnected());
-      assert.strictEqual(client.getSessionId(), null);
-      assert.strictEqual(client.getProtocolVersion(), null);
+      assert.strictEqual(client.getSessionId().isPresent(), false);
+      assert.strictEqual(client.getProtocolVersion().isPresent(), false);
     });
 
     QUnit.test("ignores a failed DELETE and is safe twice or never connected", async function (

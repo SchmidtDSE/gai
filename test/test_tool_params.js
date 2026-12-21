@@ -139,8 +139,8 @@ function buildToolParamsTests() {
         },
         required: ["p"],
       });
-      assert.deepEqual(property.getEnumValues(), ["meters", "feet"]);
-      assert.strictEqual(property.getDefaultValue(), "meters");
+      assert.deepEqual(property.getEnumValues().get(), ["meters", "feet"]);
+      assert.strictEqual(property.getDefaultValue().get(), "meters");
     });
 
     QUnit.test("numeric and boolean enums and defaults", function (assert) {
@@ -161,8 +161,8 @@ function buildToolParamsTests() {
         description: "Desc.",
         items: {type: "string"},
       });
-      assert.strictEqual(property.getItemsType(), "string");
-      assert.strictEqual(property.getItemsParams(), null);
+      assert.strictEqual(property.getItemsType().get(), "string");
+      assert.strictEqual(property.getItemsParams().isPresent(), false);
     });
 
     QUnit.test("array of objects", function (assert) {
@@ -178,7 +178,7 @@ function buildToolParamsTests() {
           required: ["name"],
         },
       });
-      assert.strictEqual(property.getItemsType(), null);
+      assert.strictEqual(property.getItemsType().isPresent(), false);
     });
 
     QUnit.test("setting items params replaces the items type and back", function (assert) {
@@ -186,9 +186,9 @@ function buildToolParamsTests() {
       const builder = new ToolPropertyBuilder();
       builder.setItemsType("string");
       builder.setItemsParams(item.build());
-      assert.strictEqual(builder.getItemsType(), null);
+      assert.strictEqual(builder.getItemsType().isPresent(), false);
       builder.setItemsType("number");
-      assert.strictEqual(builder.getItemsParams(), null);
+      assert.strictEqual(builder.getItemsParams().isPresent(), false);
     });
 
     QUnit.test("nested object", function (assert) {
@@ -205,7 +205,7 @@ function buildToolParamsTests() {
         },
         required: ["lat"],
       });
-      assert.ok(Object.isFrozen(property.getObjectParams()));
+      assert.ok(Object.isFrozen(property.getObjectParams().isPresent()));
     });
 
     QUnit.test("nested object without required omits it", function (assert) {
@@ -272,8 +272,8 @@ function buildToolParamsTests() {
       builder.setDefaultValue("a");
       builder.clearEnumValues();
       builder.clearDefaultValue();
-      assert.strictEqual(builder.getEnumValues(), null);
-      assert.strictEqual(builder.getDefaultValue(), null);
+      assert.strictEqual(builder.getEnumValues().isPresent(), false);
+      assert.strictEqual(builder.getDefaultValue().isPresent(), false);
       const schema = schemaOf(builder.build()).properties.p;
       assert.deepEqual(schema, {type: "string", description: "d"});
     });
@@ -281,7 +281,7 @@ function buildToolParamsTests() {
     QUnit.test("properties and schemas are immutable", function (assert) {
       const property = makeProperty("string", (b) => b.setEnumValues(["a", "b"]));
       assert.ok(Object.isFrozen(property));
-      assert.ok(Object.isFrozen(property.getEnumValues()));
+      assert.ok(Object.isFrozen(property.getEnumValues().isPresent()));
       const schema = schemaOf(property);
       assert.ok(Object.isFrozen(schema.properties.p));
       assert.ok(Object.isFrozen(schema.properties.p.enum));
@@ -290,7 +290,7 @@ function buildToolParamsTests() {
       const builder = new ToolPropertyBuilder();
       builder.setEnumValues(values);
       values.push("y");
-      assert.deepEqual(builder.getEnumValues(), ["x"]);
+      assert.deepEqual(builder.getEnumValues().get(), ["x"]);
     });
 
     QUnit.test("duplicate names across addProperty and addToolProperty", function (assert) {
@@ -308,9 +308,9 @@ function buildToolParamsTests() {
       builder.addProperty(true, "a", "string", "d");
       const property = builder.getProperties()[0];
       assert.ok(property instanceof ToolProperty);
-      assert.strictEqual(property.getEnumValues(), null);
-      assert.strictEqual(property.getDefaultValue(), null);
-      assert.strictEqual(property.getObjectParams(), null);
+      assert.strictEqual(property.getEnumValues().isPresent(), false);
+      assert.strictEqual(property.getDefaultValue().isPresent(), false);
+      assert.strictEqual(property.getObjectParams().isPresent(), false);
       assert.throws(() => builder.addProperty(true, "b", "array", "d"), /Type must be one of/);
     });
 

@@ -6,6 +6,7 @@
  */
 
 import {GAI_VERSION} from "./request.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 import {
   McpError,
   McpHttpExchange,
@@ -109,19 +110,19 @@ function readResultType(result) {
  *
  * @example
  * getInputRequests({inputRequests: {a: {method: "elicitation/create"}}});  // the object
- * getInputRequests({requestState: "x"});  // null
+ * getInputRequests({requestState: "x"}).isPresent();  // false
  *
  * @param {Object} result The result member.
- * @return {Object|null} The requests by key or null if there are none.
+ * @return {Optional<Object>} The requests by key, or empty if there are none.
   *
   * @private
  */
 function getInputRequests(result) {
   const requests = result.inputRequests;
   if (isPlainObject(requests) && Object.keys(requests).length > 0) {
-    return requests;
+    return makeOptionalOf(requests);
   } else {
-    return null;
+    return makeEmpty();
   }
 }
 
@@ -215,7 +216,7 @@ class McpStatelessClient {
   /**
    * Get the request timeout.
    *
-   * @return {number|null} Seconds a request may take or null for no limit.
+   * @return {Optional<number>} Seconds a request may take or null for no limit.
    */
   getRequestTimeout() {
     const self = this;
@@ -249,7 +250,7 @@ class McpStatelessClient {
    */
   getProtocolVersion() {
     const self = this;
-    return STATELESS_PROTOCOL_VERSION;
+    return makeOptionalOf(STATELESS_PROTOCOL_VERSION);
   }
 
   /**
@@ -342,7 +343,8 @@ class McpStatelessClient {
    */
   async _recoverFromCallError(error, name, args, headers, signal) {
     const self = this;
-    if (error instanceof McpError && error.getCode() === HEADER_MISMATCH_CODE) {
+    if (error instanceof McpError && error.getCode().isPresent() &&
+        error.getCode().get() === HEADER_MISMATCH_CODE) {
       return await self._repeatAfterMismatch(name, args, headers, error, signal);
     } else {
       throw error;
@@ -459,14 +461,14 @@ class McpStatelessClient {
     const annotated = known === undefined ? [] : known.getHeaders();
     annotated.forEach((x) => {
       const value = getIfNoneOrDefault(getAtPath(args, x.getPath()), null);
-      const text = value === null ? null : getHeaderText(value);
-      if (value !== null && text === null) {
+      const text = value === null ? makeEmpty() : getHeaderText(value);
+      if (value !== null && !text.isPresent()) {
         throw new Error(
           `Argument ${x.getPath().join(".")} of tool "${name}" cannot be sent in the ` +
             `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
         );
-      } else if (text !== null) {
-        headers[x.getHeaderName()] = encodeHeaderValue(text);
+      } else if (text.isPresent()) {
+        headers[x.getHeaderName()] = encodeHeaderValue(text.get());
       }
     });
     return headers;
@@ -497,13 +499,13 @@ class McpStatelessClient {
     const rejected = new Map();
     const usable = listed.filter((x) => {
       const found = getToolHeaders(x.getInputSchema());
-      if (found.getProblem() === null) {
+      if (!found.getProblem().isPresent()) {
         toolHeaders.set(x.getName(), found);
       } else {
-        rejected.set(x.getName(), found.getProblem());
-        console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem()}`);
+        rejected.set(x.getName(), found.getProblem().get());
+        console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem().get()}`);
       }
-      return found.getProblem() === null;
+      return !found.getProblem().isPresent();
     });
     if (self._connected) {
       self._toolHeaders = toolHeaders;
@@ -611,14 +613,15 @@ class McpStatelessClient {
 
       const requests = getInputRequests(result);
       state = typeof result.requestState === "string" ? result.requestState : null;
-      if (requests === null && state === null) {
+      if (!requests.isPresent() && state === null) {
         throw new McpError(
           "Server sent input_required without inputRequests or requestState.",
           null,
           null,
         );
       }
-      responses = requests === null ? null : await self._resolveInputRequests(requests, signal);
+      responses = !requests.isPresent() ? null :
+        await self._resolveInputRequests(requests.get(), signal);
     }
     throw new McpError(
       `Server asked for input more than ${MAX_INPUT_RETRIES} times for tool "${name}"; giving up.`,

@@ -8,6 +8,8 @@
 import {chatIdCounter} from "./prompt.js";
 import {fireCallback} from "./request.js";
 import {ToolRequest, ToolRequestAndCall, ToolRequestState, ToolRequestStatus} from "./tool.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {unwrapOptional} from "./validation.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {historyManager} from "./history.js";
 import {
@@ -490,9 +492,11 @@ class RoundPlan {
      * Tool choice to send.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._toolChoice = toolChoice;
+    const unwrappedToolChoice = unwrapOptional(toolChoice);
+    self._toolChoice = unwrappedToolChoice === undefined || unwrappedToolChoice === null ?
+      makeEmpty() : makeOptionalOf(unwrappedToolChoice);
     /**
      * True for the wrap-up round.
      *
@@ -506,7 +510,7 @@ class RoundPlan {
   /**
    * Get the tool choice to send.
    *
-   * @return {string|null} The choice or null if tool choice is not sent.
+   * @return {Optional<string>} The choice or null if tool choice is not sent.
    */
   getToolChoice() {
     const self = this;
@@ -552,9 +556,9 @@ class PreparedToolCall {
      * The tool to run.
      *
      * @private
-     * @type {Tool|null}
+     * @type {Optional<Tool>}
      */
-    self._tool = tool;
+    self._tool = tool === null ? makeEmpty() : makeOptionalOf(tool);
     /**
      * Parsed arguments.
      *
@@ -566,9 +570,9 @@ class PreparedToolCall {
      * Built-in error text.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._error = error;
+    self._error = error === null ? makeEmpty() : makeOptionalOf(error);
     /**
      * Arguments for the log.
      *
@@ -592,7 +596,7 @@ class PreparedToolCall {
   /**
    * Get the tool to run.
    *
-   * @return {Tool|null} The tool or null if the name is unknown.
+   * @return {Optional<Tool>} The tool or null if the name is unknown.
    */
   getTool() {
     const self = this;
@@ -612,7 +616,7 @@ class PreparedToolCall {
   /**
    * Get why the call cannot run.
    *
-   * @return {string|null} Built-in error text, or null if the call can run.
+   * @return {Optional<string>} Built-in error text, or null if the call can run.
    */
   getError() {
     const self = this;
@@ -633,7 +637,7 @@ class PreparedToolCall {
 /**
  * Immutable outcome of the model call of one round.
  *
- * On success the error is null. On failure the prompt and content may be null.
+ * On success the error is empty. On failure the prompt and content may be empty.
   *
   * @private
  */
@@ -649,21 +653,21 @@ class AgentTurnResponse {
      * Prompt returned by the model.
      *
      * @private
-     * @type {Prompt|null}
+     * @type {Optional<Prompt>}
      */
     self._prompt = builder.getPrompt();
     /**
      * Complete response text.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._content = builder.getContent();
     /**
-     * What the call threw or null.
+     * What the call threw, or empty on success.
      *
      * @private
-     * @type {*}
+     * @type {Optional<Error>}
      */
     self._error = builder.getError();
     /**
@@ -672,14 +676,14 @@ class AgentTurnResponse {
      * @private
      * @type {RoundPlan}
      */
-    self._plan = builder.getPlan();
+    self._plan = builder.getPlan().get();
     Object.freeze(self);
   }
 
   /**
    * Get the prompt returned by the model.
    *
-   * @return {Prompt|null} The prompt or null if sending threw.
+   * @return {Optional<Prompt>} The prompt or null if sending threw.
    */
   getPrompt() {
     const self = this;
@@ -689,7 +693,7 @@ class AgentTurnResponse {
   /**
    * Get the complete response text.
    *
-   * @return {string|null} The content or null on failure.
+   * @return {Optional<string>} The content or null on failure.
    */
   getContent() {
     const self = this;
@@ -699,7 +703,7 @@ class AgentTurnResponse {
   /**
    * Get what the call threw.
    *
-   * @return {*} The error or null on success.
+   * @return {Optional<Error>} The error, or empty on success.
    */
   getError() {
     const self = this;
@@ -738,36 +742,36 @@ class AgentTurnResponseBuilder {
      * Prompt returned by the model or null if unset.
      *
      * @private
-     * @type {Prompt|null}
+     * @type {Optional<Prompt>}
      */
-    self._prompt = null;
+    self._prompt = makeEmpty();
     /**
-     * Complete response text or null if unset.
+     * Complete response text, or empty if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._content = null;
+    self._content = makeEmpty();
     /**
-     * What the call threw or null if unset.
+     * What the call threw, or empty on success.
      *
      * @private
-     * @type {*}
+     * @type {Optional<Error>}
      */
-    self._error = null;
+    self._error = makeEmpty();
     /**
-     * Plan the round followed or null if unset.
+     * Plan the round followed, or empty if unset.
      *
      * @private
-     * @type {RoundPlan|null}
+     * @type {Optional<RoundPlan>}
      */
-    self._plan = null;
+    self._plan = makeEmpty();
   }
 
   /**
    * Get the prompt returned by the model.
    *
-   * @return {Prompt|null} The prompt or null if not set.
+   * @return {Optional<Prompt>} The prompt or null if not set.
    */
   getPrompt() {
     const self = this;
@@ -777,7 +781,7 @@ class AgentTurnResponseBuilder {
   /**
    * Get the complete response text.
    *
-   * @return {string|null} The content or null if not set.
+   * @return {Optional<string>} The content or null if not set.
    */
   getContent() {
     const self = this;
@@ -797,7 +801,7 @@ class AgentTurnResponseBuilder {
   /**
    * Get the plan the round followed.
    *
-   * @return {RoundPlan|null} The plan or null if not set.
+   * @return {Optional<RoundPlan>} The plan or null if not set.
    */
   getPlan() {
     const self = this;
@@ -811,7 +815,9 @@ class AgentTurnResponseBuilder {
    */
   setPrompt(prompt) {
     const self = this;
-    self._prompt = prompt;
+    const unwrappedPrompt = unwrapOptional(prompt);
+    self._prompt = unwrappedPrompt === undefined || unwrappedPrompt === null ?
+      makeEmpty() : makeOptionalOf(unwrappedPrompt);
   }
 
   /**
@@ -821,7 +827,9 @@ class AgentTurnResponseBuilder {
    */
   setContent(content) {
     const self = this;
-    self._content = content;
+    const unwrappedContent = unwrapOptional(content);
+    self._content = unwrappedContent === undefined || unwrappedContent === null ?
+      makeEmpty() : makeOptionalOf(unwrappedContent);
   }
 
   /**
@@ -831,7 +839,9 @@ class AgentTurnResponseBuilder {
    */
   setError(error) {
     const self = this;
-    self._error = error;
+    const unwrappedError = unwrapOptional(error);
+    self._error = unwrappedError === undefined || unwrappedError === null ?
+      makeEmpty() : makeOptionalOf(unwrappedError);
   }
 
   /**
@@ -841,7 +851,7 @@ class AgentTurnResponseBuilder {
    */
   setPlan(plan) {
     const self = this;
-    self._plan = plan;
+    self._plan = makeOptionalOf(plan);
   }
 
   /**
@@ -928,7 +938,7 @@ class RoundProcessor {
   _processNewResponse() {
     if (this._state.isCancelled()) {
       return STATE_MODEL_CANCELLED;
-    } else if (this._modelResponse.getError() !== null) {
+    } else if (this._modelResponse.getError().isPresent()) {
       return STATE_MODEL_ERROR;
     } else {
       return STATE_MODEL_PARSE_RESPONSE;
@@ -974,8 +984,9 @@ class RoundProcessor {
    * @return {number} The next state.
    */
   _processParseResponse() {
-    const prompt = this._modelResponse.getPrompt();
-    const finishReason = prompt === null ? null : prompt.getFinishReason();
+    const prompt = unwrapOptional(this._modelResponse.getPrompt());
+    const finishReason =
+      prompt === undefined ? undefined : unwrapOptional(prompt.getFinishReason());
     if (finishReason === "length") {
       return STATE_TRUNCATED;
     } else {
@@ -992,8 +1003,8 @@ class RoundProcessor {
    * @return {number} The next state.
    */
   _processTruncated() {
-    const prompt = this._modelResponse.getPrompt();
-    const toolCalls = prompt === null ? [] : prompt.getToolCalls();
+    const prompt = unwrapOptional(this._modelResponse.getPrompt());
+    const toolCalls = prompt === undefined ? [] : prompt.getToolCalls();
     if (toolCalls.length > 0) {
       const builder = new AgentTurnResponseBuilder();
       builder.setPlan(this._plan);
@@ -1005,7 +1016,7 @@ class RoundProcessor {
       const marked = new AgentTurnResponseBuilder();
       marked.setPlan(this._plan);
       marked.setPrompt(prompt);
-      marked.setContent(this._modelResponse.getContent() + LENGTH_LIMIT_NOTE);
+      marked.setContent(unwrapOptional(this._modelResponse.getContent()) + LENGTH_LIMIT_NOTE);
       this._modelResponse = marked.build();
       return STATE_TOOLS_PENDING;
     }
@@ -1026,11 +1037,12 @@ class RoundProcessor {
    * @return {Promise<number>} STATE_RESPONSE_BUILD.
    */
   async _processToolsPending() {
-    if (this._modelResponse.getError() === null && !this._state.isCancelled()) {
-      const toolCalls = this._modelResponse.getPrompt().getToolCalls();
+    if (!this._modelResponse.getError().isPresent() && !this._state.isCancelled()) {
+      const prompt = unwrapOptional(this._modelResponse.getPrompt());
+      const toolCalls = prompt === undefined ? [] : prompt.getToolCalls();
       this._agent._recordModelOutput(this._state, this._turn, this._modelResponse);
       if (toolCalls.length > 0 && !this._plan.isFinal()) {
-        const content = this._modelResponse.getContent();
+        const content = unwrapOptional(this._modelResponse.getContent()) || "";
         await this._agent._runToolCalls(
           this._state,
           this._turn,
@@ -1111,9 +1123,9 @@ class TurnSettler {
      * Outcome of the latest round.
      *
      * @private
-     * @type {AgentTurnResponse|null}
+     * @type {Optional<AgentTurnResponse>}
      */
-    self._latestResponse = null;
+    self._latestResponse = makeEmpty();
   }
 
   /**
@@ -1129,7 +1141,7 @@ class TurnSettler {
   /**
    * Get the outcome of the latest round.
    *
-   * @return {AgentTurnResponse|null} The outcome or null before the first round.
+   * @return {Optional<AgentTurnResponse>} The outcome or null before the first round.
    */
   getLatestResponse() {
     const self = this;
@@ -1155,7 +1167,7 @@ class TurnSettler {
     const self = this;
     while (!self._settled) {
       self._rounds += 1;
-      self._latestResponse = await self._executeTurn();
+      self._latestResponse = makeOptionalOf(await self._executeTurn());
       self._settled = self._resolveState();
     }
   }
@@ -1187,7 +1199,7 @@ class Agent {
      * @private
      * @type {Model}
      */
-    self._model = builder.getModel();
+    self._model = builder.getModel().get();
     /**
      * Tools offered to the model.
      *
@@ -1213,28 +1225,28 @@ class Agent {
      * Most tool calls in one turn or null for no maximum.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._turnMaxTools = builder.getTurnMaxTools();
     /**
      * Maximum number of characters kept from a tool result, or null for no cap.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._maxToolResultChars = builder.getMaxToolResultChars();
     /**
      * Stop policy for consecutive rounds in which every tool call failed, or null.
      *
      * @private
-     * @type {StopOnFailedTurnsPolicy|null}
+     * @type {Optional<StopOnFailedTurnsPolicy>}
      */
     self._stopOnFailedTurns = builder.getStopOnFailedTurns();
     /**
      * Nudge message injected after an all-failed round, or null to disable.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._messageOnAllToolFails = builder.getMessageOnAllToolFails();
     /**
@@ -1302,7 +1314,7 @@ class Agent {
   /**
    * Get the most tool calls allowed in one turn.
    *
-   * @return {number|null} The maximum or null if there is none.
+   * @return {Optional<number>} The maximum or null if there is none.
    */
   getTurnMaxTools() {
     const self = this;
@@ -1312,7 +1324,7 @@ class Agent {
   /**
    * Get the maximum number of characters kept from a tool result.
    *
-   * @return {number|null} The maximum, or null if there is no cap.
+   * @return {Optional<number>} The maximum, or null if there is no cap.
    */
   getMaxToolResultChars() {
     const self = this;
@@ -1322,7 +1334,7 @@ class Agent {
   /**
    * Get the stop policy for consecutive failing rounds.
    *
-   * @return {StopOnFailedTurnsPolicy|null} The policy or null if unset.
+   * @return {Optional<StopOnFailedTurnsPolicy>} The policy or null if unset.
    */
   getStopOnFailedTurns() {
     const self = this;
@@ -1332,7 +1344,7 @@ class Agent {
   /**
    * Get the nudge message sent after an all-failed round.
    *
-   * @return {string|null} The message or null if unset.
+   * @return {Optional<string>} The message or null if unset.
    */
   getMessageOnAllToolFails() {
     const self = this;
@@ -1503,10 +1515,10 @@ class Agent {
     }
     requireNonEmptyString(message, "Message");
     const saved = checkpointTurn.getConversation();
-    if (saved === null) {
+    if (!saved.isPresent()) {
       throw new Error("Turn is not a checkpoint and cannot be resumed.");
     }
-    return self._start(message, saved);
+    return self._start(message, saved.get());
   }
 
   /**
@@ -1562,7 +1574,8 @@ class Agent {
 
     const settler = new TurnSettler(
       () => self._executeTurn(state, turn, messages, settler.getRounds()),
-      () => self._resolveState(state, turn, messages, settler.getLatestResponse()),
+      () => self._resolveState(state, turn, messages,
+        unwrapOptional(settler.getLatestResponse())),
     );
     await settler.settle();
   }
@@ -1608,12 +1621,12 @@ class Agent {
    * @private
    * @param {boolean} isFinal True for the wrap-up round.
    * @param {number} round Number of the round starting at 1.
-   * @return {string|null} The tool choice or null to send none.
+   * @return {Optional<string>} The tool choice or null to send none.
    */
   _chooseToolChoice(isFinal, round) {
     const self = this;
     if (self._toolDefinitions.length === 0) {
-      return null;
+      return makeEmpty();
     } else if (isFinal) {
       return AgentToolChoice.NONE;
     } else if (self._toolChoice === AgentToolChoice.REQUIRED && round > 1) {
@@ -1645,7 +1658,7 @@ class Agent {
     if (state.isCancelled()) {
       return responseBuilder.build();
     } else if (self._getShouldStopNow(state)) {
-      const numFailedTurns = self._stopOnFailedTurns.getCount();
+      const numFailedTurns = unwrapOptional(self._stopOnFailedTurns).getCount();
       const newError = makeStopOnFailedTurnsError(numFailedTurns);
       responseBuilder.setError(newError);
       return responseBuilder.build();
@@ -1702,7 +1715,7 @@ class Agent {
       const prompt = self._model._sendConversation(
         toSend,
         self._toolDefinitions,
-        plan.getToolChoice(),
+        unwrapOptional(plan.getToolChoice()) ?? null,
         () => self._onModelRetry(state, turn),
       );
       responseBuilder.setPrompt(prompt);
@@ -1766,7 +1779,7 @@ class Agent {
     } else {
       return [
         STOP_ON_FAIL_WRAP_UP_START,
-        self._stopOnFailedTurns.getCount(),
+        unwrapOptional(self._stopOnFailedTurns).getCount(),
         STOP_ON_FAIL_WRAP_UP_END,
       ].join(" ");
     }
@@ -1776,15 +1789,17 @@ class Agent {
    * Determine if the stop policy's streak has been reached.
    *
    * @private
-   * @param {StopOnFailedTurnsPolicy|null} stop The stop policy, if configured.
+   * @param {StopOnFailedTurnsPolicy|null|Optional<StopOnFailedTurnsPolicy>} stop The stop
+   *     policy, if configured.
    * @param {TurnState} state State of the turn.
    * @return {boolean} True if the stop policy is configured and its streak has been reached.
    */
   _getWasStopRequested(stop, state) {
-    if (stop === null) {
+    const policy = unwrapOptional(stop);
+    if (policy === undefined || policy === null) {
       return false;
     } else {
-      return state.getFailedRounds() >= stop.getCount();
+      return state.getFailedRounds() >= policy.getCount();
     }
   }
 
@@ -1800,12 +1815,12 @@ class Agent {
    */
   _getShouldStopNow(state) {
     const self = this;
-    const stop = self._stopOnFailedTurns;
+    const stop = unwrapOptional(self._stopOnFailedTurns);
     const stopRequested = self._getWasStopRequested(stop, state);
     const limitReached = self._getIsLimitReached(state);
     if (!stopRequested) {
       return false;
-    } else if (stop.getShouldAutoCheckpoint()) {
+    } else if (unwrapOptional(stop).getShouldAutoCheckpoint()) {
       return false;
     } else if (limitReached) {
       return false;
@@ -1826,16 +1841,16 @@ class Agent {
    */
   _recordModelOutput(state, turn, modelResponse) {
     const self = this;
-    const prompt = modelResponse.getPrompt();
-    const content = modelResponse.getContent();
+    const prompt = unwrapOptional(modelResponse.getPrompt());
+    const content = unwrapOptional(modelResponse.getContent()) || "";
 
-    const reasoning = prompt.getReasoning();
-    if (reasoning !== null) {
-      state.addResponse(new TurnResponse(TurnResponseType.REASONING, reasoning));
+    const reasoning = prompt === undefined ? makeEmpty() : prompt.getReasoning();
+    if (reasoning.isPresent()) {
+      state.addResponse(new TurnResponse(TurnResponseType.REASONING, reasoning.get()));
       self._callbacks.reasoning(turn);
     }
 
-    if (content !== "" || prompt.getToolCalls().length === 0) {
+    if (content !== "" || prompt === undefined || prompt.getToolCalls().length === 0) {
       state.addResponse(new TurnResponse(TurnResponseType.CHAT, content));
     }
   }
@@ -1853,10 +1868,10 @@ class Agent {
    */
   _resolveState(state, turn, messages, response) {
     const self = this;
-    const prompt = response.getPrompt();
-    const hasToolCalls = prompt !== null && prompt.getToolCalls().length > 0;
+    const prompt = unwrapOptional(response.getPrompt());
+    const hasToolCalls = prompt !== undefined && prompt.getToolCalls().length > 0;
     const isCancelled = state.isCancelled();
-    const hasError = response.getError() !== null;
+    const hasError = response.getError().isPresent();
     if (!isCancelled && !hasError && hasToolCalls && !response.getPlan().isFinal()) {
       return self._resolveStateTurnContinues(state, turn, response);
     }
@@ -1934,7 +1949,7 @@ class Agent {
       return false;
     } else if (state.isCancelled()) {
       return true;
-    } else if (response.getError() !== null) {
+    } else if (response.getError().isPresent()) {
       return true;
     } else {
       return false;
@@ -1947,19 +1962,19 @@ class Agent {
    * @private
    * @param {AgentTurnResponse} response Outcome of the round.
    * @param {TurnState} state State the turn settled in.
-   * @return {Object|null} The assistant message, or null when the turn failed, was
+   * @return {Optional<Object>} The assistant message, or null when the turn failed, was
    *     cancelled or produced nothing to record.
    */
   _getAssistantMessageMaybe(response, state) {
     const self = this;
-    if (response.getError() !== null || state.isCancelled()) {
-      return null;
+    if (response.getError().isPresent() || state.isCancelled()) {
+      return makeEmpty();
     } else {
-      const prompt = response.getPrompt();
+      const prompt = unwrapOptional(response.getPrompt());
       return historyManager.buildAssistantMessage(
         response.getContent(),
-        prompt === null ? [] : prompt.getToolCalls(),
-        prompt === null ? null : prompt.getReasoning(),
+        prompt === undefined ? [] : prompt.getToolCalls(),
+        prompt === undefined ? undefined : prompt.getReasoning(),
         self._model.getHistoryIncludeReasoning(),
       );
     }
@@ -1999,7 +2014,7 @@ class Agent {
    */
   _resolveStateErrored(state, turn, response) {
     const self = this;
-    self._rejectWithError(state, turn, response.getError());
+    self._rejectWithError(state, turn, unwrapOptional(response.getError()));
     return true;
   }
 
@@ -2012,8 +2027,8 @@ class Agent {
    */
   _getIsLimitReached(state) {
     const self = this;
-    const max = self._turnMaxTools;
-    return max !== null && state.getToolCallCount() >= max;
+    const max = unwrapOptional(self._turnMaxTools);
+    return max !== undefined && state.getToolCallCount() >= max;
   }
 
   /**
@@ -2054,7 +2069,8 @@ class Agent {
     const isCheckpoint = response.getPlan().isFinal();
     if (isCheckpoint) {
       state.setCheckpoint();
-      state.setConversation([...messages, {role: "assistant", content: response.getContent()}]);
+      state.setConversation([...messages,
+        {role: "assistant", content: unwrapOptional(response.getContent()) || ""}]);
     }
     state.resolve();
     self._callbacks.response(turn);
@@ -2084,18 +2100,20 @@ class Agent {
    * Make the error for a turn that asked for more tools in its wrap-up round.
    *
    * @private
-   * @param {StopOnFailedTurnsPolicy|null} stop The stop policy, if configured.
+   * @param {StopOnFailedTurnsPolicy|null|Optional<StopOnFailedTurnsPolicy>} stop The stop
+   *     policy, if configured.
    * @param {TurnState} state State of the turn.
    * @return {Error} The error describing why the turn stopped.
    */
   _generateStopError(stop, state) {
     const self = this;
-    if (self._getWasStopRequested(stop, state) && !self._getIsLimitReached(state)) {
-      return makeStopOnFailedTurnsError(stop.getCount());
+    const policy = unwrapOptional(stop);
+    if (self._getWasStopRequested(policy, state) && !self._getIsLimitReached(state)) {
+      return makeStopOnFailedTurnsError(policy.getCount());
     } else {
       return new Error([
         AGENT_STOP_LIMIT_ERROR_START,
-        self._turnMaxTools,
+        unwrapOptional(self._turnMaxTools),
         AGENT_STOP_LIMIT_ERROR_END,
       ].join(" "));
     }
@@ -2181,7 +2199,7 @@ class Agent {
   _isDenied(pair) {
     const self = this;
     const request = pair.getRequest();
-    return request !== null && request.getStatus() === ToolRequestStatus.DENIED;
+    return request.isPresent() && request.get().getStatus() === ToolRequestStatus.DENIED;
   }
 
   /**
@@ -2227,8 +2245,8 @@ class Agent {
    */
   _getRemainingCalls(state) {
     const self = this;
-    const max = self._turnMaxTools;
-    if (max === null) {
+    const max = unwrapOptional(self._turnMaxTools);
+    if (max === undefined) {
       return Infinity;
     } else {
       return Math.max(0, max - state.getToolCallCount());
@@ -2242,14 +2260,14 @@ class Agent {
    * @param {TurnState} state State of the turn.
    * @param {PreparedToolCall} prepared The call.
    * @param {boolean} isWithinLimit False if the call is beyond the turn max tools limit.
-   * @return {ToolRequest|null} The request or null if the call is answered without running.
+   * @return {Optional<ToolRequest>} The request or null if the call is answered without running.
    */
   _makeRequestIfRunnable(state, prepared, isWithinLimit) {
     const self = this;
-    if (prepared.getError() === null && isWithinLimit) {
-      return self._makeRequest(state, prepared);
+    if (!prepared.getError().isPresent() && isWithinLimit) {
+      return makeOptionalOf(self._makeRequest(state, prepared));
     } else {
-      return null;
+      return makeEmpty();
     }
   }
 
@@ -2290,7 +2308,8 @@ class Agent {
    */
   async _awaitApproval(state, turn, pairs) {
     const self = this;
-    const live = pairs.map((x) => x.getRequest()).filter((x) => x !== null);
+    const live = pairs.map((x) => x.getRequest()).filter((x) => x.isPresent())
+      .map((x) => x.get());
     live.forEach((x) => self._callbacks.toolProposal(turn, x));
     await Promise.all(live.map((x) => x._getDecision()));
     live.forEach((x) => state.clearPending(x));
@@ -2306,7 +2325,7 @@ class Agent {
   _logDenied(state, denied) {
     const self = this;
     denied.forEach((x) => {
-      const text = makeBuiltInError(self._getDeniedText(x.getRequest()));
+      const text = makeBuiltInError(self._getDeniedText(x.getRequest().get()));
       const entry = self._makeEntry(x.getCall(), text, true);
       state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
     });
@@ -2380,8 +2399,8 @@ class Agent {
     const allFailed = self._getDidAllFail(entries);
     const streak = state.recordRoundOutcome(allFailed);
     const isStreakStart = self._getStreakStart(streak);
-    if (allFailed && isStreakStart && self._messageOnAllToolFails !== null) {
-      const nudge = {role: "user", content: self._messageOnAllToolFails};
+    if (allFailed && isStreakStart && self._messageOnAllToolFails.isPresent()) {
+      const nudge = {role: "user", content: self._messageOnAllToolFails.get()};
       messages.push(nudge);
       state.addInjectedMessage(nudge);
     }
@@ -2424,19 +2443,19 @@ class Agent {
    * @private
    * @param {Turn} turn Turn passed to callbacks.
    * @param {PreparedToolCall} prepared The call.
-   * @param {ToolRequest|null} request Its request or null if it cannot run.
+   * @param {Optional<ToolRequest>} request Its request, or empty if it cannot run.
    * @param {AbortSignal} signal Signal of the turn, aborted on cancel, passed to the tool.
    * @return {Promise<Object>} Frozen entry with id, name, arguments, result and error.
    */
   async _answerCall(turn, prepared, request, signal) {
     const self = this;
-    if (prepared.getError() !== null) {
-      return self._makeEntry(prepared, makeBuiltInError(prepared.getError()), true);
-    } else if (request === null) {
+    if (prepared.getError().isPresent()) {
+      return self._makeEntry(prepared, makeBuiltInError(prepared.getError().get()), true);
+    } else if (!request.isPresent()) {
       return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
     } else {
-      self._callbacks.toolExecuting(turn, request);
-      const result = await prepared.getTool().run(prepared.getArguments(), signal);
+      self._callbacks.toolExecuting(turn, request.get());
+      const result = await prepared.getTool().get().run(prepared.getArguments(), signal);
       return self._makeEntry(prepared, result.getText(), result.getIsError());
     }
   }
@@ -2474,8 +2493,8 @@ class Agent {
    */
   _truncateToolResult(text) {
     const self = this;
-    const max = self._maxToolResultChars;
-    if (max === null) {
+    const max = unwrapOptional(self._maxToolResultChars);
+    if (max === undefined) {
       return text;
     }
     const points = [...text];
@@ -2512,7 +2531,8 @@ class Agent {
     const value = parsedResult.getValue();
     const isParsed = parsedResult.getIsValid();
     const isArgsObject = isPlainObject(value);
-    const reason = getIfNoneOrDefault(parsedResult.getErrorMessage(), "expected a JSON object");
+    const errorMessage = parsedResult.getErrorMessage();
+    const reason = errorMessage.isPresent() ? errorMessage.get() : "expected a JSON object";
     const loggedArguments = isParsed ? value : raw;
 
     const available = self._tools.map((x) => x.getName()).join(", ");
@@ -2549,9 +2569,9 @@ class AgentBuilder {
      * Model the agent sends to or null if unset.
      *
      * @private
-     * @type {Model|null}
+     * @type {Optional<Model>}
      */
-    self._model = null;
+    self._model = makeEmpty();
     /**
      * Tools in the order added.
      *
@@ -2563,30 +2583,30 @@ class AgentBuilder {
      * Most tool calls in one turn or null for no maximum.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._turnMaxTools = null;
+    self._turnMaxTools = makeEmpty();
     /**
      * Maximum number of characters kept from a tool result, or null for no cap.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._maxToolResultChars = null;
+    self._maxToolResultChars = makeEmpty();
     /**
      * Stop policy for consecutive rounds in which every tool call failed, or null.
      *
      * @private
-     * @type {StopOnFailedTurnsPolicy|null}
+     * @type {Optional<StopOnFailedTurnsPolicy>}
      */
-    self._stopOnFailedTurns = null;
+    self._stopOnFailedTurns = makeEmpty();
     /**
      * Nudge message injected after an all-failed round, or null to disable.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._messageOnAllToolFails = null;
+    self._messageOnAllToolFails = makeEmpty();
     /**
      * Tool choice, one of the AgentToolChoice values.
      *
@@ -2683,7 +2703,7 @@ class AgentBuilder {
   /**
    * Get the model the agent will send to.
    *
-   * @return {Model|null} The model or null if not set.
+   * @return {Optional<Model>} The model or null if not set.
    */
   getModel() {
     const self = this;
@@ -2703,7 +2723,7 @@ class AgentBuilder {
   /**
    * Get the current turnMaxTools.
    *
-   * @return {number|null} Most tool calls in one turn or null for no maximum.
+   * @return {Optional<number>} Most tool calls in one turn or null for no maximum.
    */
   getTurnMaxTools() {
     const self = this;
@@ -2713,7 +2733,7 @@ class AgentBuilder {
   /**
    * Get the current maxToolResultChars.
    *
-   * @return {number|null} Most characters kept per tool result, or null for no cap.
+   * @return {Optional<number>} Most characters kept per tool result, or null for no cap.
    */
   getMaxToolResultChars() {
     const self = this;
@@ -2848,7 +2868,7 @@ class AgentBuilder {
   setModel(model) {
     const self = this;
     requireModel(model);
-    self._model = model;
+    self._model = makeOptionalOf(model);
   }
 
   /**
@@ -2876,7 +2896,7 @@ class AgentBuilder {
   setTurnMaxTools(count) {
     const self = this;
     requirePositiveInteger(count, "Turn max tools");
-    self._turnMaxTools = count;
+    self._turnMaxTools = makeOptionalOf(count);
   }
 
   /**
@@ -2884,7 +2904,7 @@ class AgentBuilder {
    */
   clearTurnMaxTools() {
     const self = this;
-    self._turnMaxTools = null;
+    self._turnMaxTools = makeEmpty();
   }
 
   /**
@@ -2900,7 +2920,7 @@ class AgentBuilder {
   setMaxToolResultChars(count) {
     const self = this;
     requirePositiveInteger(count, "Max tool result chars");
-    self._maxToolResultChars = count;
+    self._maxToolResultChars = makeOptionalOf(count);
   }
 
   /**
@@ -2908,13 +2928,13 @@ class AgentBuilder {
    */
   clearMaxToolResultChars() {
     const self = this;
-    self._maxToolResultChars = null;
+    self._maxToolResultChars = makeEmpty();
   }
 
   /**
    * Get the current stopOnFailedTurns.
    *
-   * @return {StopOnFailedTurnsPolicy|null} The policy or null if unset.
+   * @return {Optional<StopOnFailedTurnsPolicy>} The policy or null if unset.
    */
   getStopOnFailedTurns() {
     const self = this;
@@ -2939,7 +2959,7 @@ class AgentBuilder {
     const self = this;
     requirePositiveInteger(count, "Stop on failed turns");
     requireBoolean(autoCheckpoint, "Auto checkpoint");
-    self._stopOnFailedTurns = new StopOnFailedTurnsPolicy(count, autoCheckpoint);
+    self._stopOnFailedTurns = makeOptionalOf(new StopOnFailedTurnsPolicy(count, autoCheckpoint));
   }
 
   /**
@@ -2947,13 +2967,13 @@ class AgentBuilder {
    */
   disableStopOnFailedTurns() {
     const self = this;
-    self._stopOnFailedTurns = null;
+    self._stopOnFailedTurns = makeEmpty();
   }
 
   /**
    * Get the current messageOnAllToolFails.
    *
-   * @return {string|null} The nudge message or null if unset.
+   * @return {Optional<string>} The nudge message or null if unset.
    */
   getMessageOnAllToolFails() {
     const self = this;
@@ -2972,7 +2992,7 @@ class AgentBuilder {
   setMessageOnAllToolFails(message) {
     const self = this;
     requireNonEmptyString(message, "Message on all tool fails");
-    self._messageOnAllToolFails = message;
+    self._messageOnAllToolFails = makeOptionalOf(message);
   }
 
   /**
@@ -2980,7 +3000,7 @@ class AgentBuilder {
    */
   disableMessageOnAllToolFails() {
     const self = this;
-    self._messageOnAllToolFails = null;
+    self._messageOnAllToolFails = makeEmpty();
   }
 
   /**
@@ -3130,7 +3150,7 @@ class AgentBuilder {
   build() {
     const self = this;
     const hasNoProposalHandler = !self._autoApprove && !self._hasToolProposal;
-    if (self._model === null) {
+    if (!self._model.isPresent()) {
       throw new Error("Model must be set.");
     } else if (hasNoProposalHandler) {
       throw new Error("onToolProposal must be set when autoApprove is false.");

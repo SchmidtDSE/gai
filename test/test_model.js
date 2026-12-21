@@ -228,9 +228,9 @@ function buildModelTests() {
         const response = await strategy.sendWithResponse("https://example.com", "{}", "POST", {});
         assert.ok(response instanceof TransportResponse);
         assert.strictEqual(response.getStatus(), 200);
-        assert.strictEqual(response.getHeader("mcp-session-id"), "abc");
-        assert.strictEqual(response.getHeader("MCP-SESSION-ID"), "abc");
-        assert.strictEqual(response.getHeader("missing"), null);
+        assert.strictEqual(response.getHeader("mcp-session-id").get(), "abc");
+        assert.strictEqual(response.getHeader("MCP-SESSION-ID").get(), "abc");
+        assert.strictEqual(response.getHeader("missing").isPresent(), false);
         assert.strictEqual(response.getBody(), "ok body");
       } finally {
         globalThis.fetch = original;
@@ -301,9 +301,9 @@ function buildModelTests() {
       const response = new TransportResponse(201, headers, "b");
       headers["X-A"] = "2";
       headers["X-B"] = "3";
-      assert.strictEqual(response.getHeader("x-a"), "1");
-      assert.strictEqual(response.getHeader("x-b"), null);
-      assert.strictEqual(response.getHeader("constructor"), null);
+      assert.strictEqual(response.getHeader("x-a").get(), "1");
+      assert.strictEqual(response.getHeader("x-b").isPresent(), false);
+      assert.strictEqual(response.getHeader("constructor").isPresent(), false);
       assert.strictEqual(response.getStatus(), 201);
       assert.ok(Object.isFrozen(response));
     });

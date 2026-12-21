@@ -45,7 +45,7 @@ function buildSystemPromptTests() {
       const sent = JSON.parse(transport.calls[0].message);
       assert.deepEqual(sent.messages.map((x) => x.role), ["system", "user"]);
       assert.strictEqual(sent.messages[0].content, "You are terse.");
-      assert.strictEqual(model.getSystemPrompt(), "You are terse.");
+      assert.strictEqual(model.getSystemPrompt().get(), "You are terse.");
     });
 
     QUnit.test("the system prompt is sent on every agent round", async function (assert) {
@@ -98,14 +98,18 @@ function buildSystemPromptTests() {
 
     QUnit.test("the builder and model get and clear the system prompt", function (assert) {
       const builder = new ModelBuilder();
-      assert.strictEqual(builder.getSystemPrompt(), null);
+      assert.strictEqual(builder.getSystemPrompt().isPresent(), false);
       builder.setSystemPrompt("Be brief.");
-      assert.strictEqual(builder.getSystemPrompt(), "Be brief.");
+      assert.strictEqual(builder.getSystemPrompt().get(), "Be brief.");
       const model = builder.build();
-      assert.strictEqual(model.getSystemPrompt(), "Be brief.");
+      assert.strictEqual(model.getSystemPrompt().get(), "Be brief.");
       builder.clearSystemPrompt();
-      assert.strictEqual(builder.getSystemPrompt(), null);
-      assert.strictEqual(model.getSystemPrompt(), "Be brief.", "built models keep their own copy");
+      assert.strictEqual(builder.getSystemPrompt().isPresent(), false);
+      assert.strictEqual(
+        model.getSystemPrompt().get(),
+        "Be brief.",
+        "built models keep their own copy",
+      );
     });
 
     QUnit.test("the system prompt is validated", function (assert) {
@@ -120,7 +124,7 @@ function buildSystemPromptTests() {
     QUnit.test("clearSystemPrompt on a fresh builder is a no-op", function (assert) {
       const builder = new ModelBuilder();
       builder.clearSystemPrompt();
-      assert.strictEqual(builder.getSystemPrompt(), null);
+      assert.strictEqual(builder.getSystemPrompt().isPresent(), false);
     });
 
     QUnit.test("a cancelled turn does not store the system prompt", async function (assert) {

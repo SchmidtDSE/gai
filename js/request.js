@@ -5,6 +5,7 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 import {ToolCall} from "./tool.js";
 import {
   getArrayOrDefault,
@@ -126,12 +127,12 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   };
 
   const temperature = model.getTemperature();
-  if (temperature !== null) {
-    body.temperature = temperature;
+  if (temperature.isPresent()) {
+    body.temperature = temperature.get();
   }
   const topP = model.getTopP();
-  if (topP !== null) {
-    body.top_p = topP;
+  if (topP.isPresent()) {
+    body.top_p = topP.get();
   }
 
   if (tools.length > 0) {
@@ -140,17 +141,19 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   if (toolChoice !== null) {
     body.tool_choice = toolChoice;
   }
-  if (model.getSeed() !== null) {
-    body.seed = model.getSeed();
+  const seed = model.getSeed();
+  if (seed.isPresent()) {
+    body.seed = seed.get();
   }
-  if (model.getMaxTokens() !== null) {
-    body.max_tokens = model.getMaxTokens();
+  const maxTokens = model.getMaxTokens();
+  if (maxTokens.isPresent()) {
+    body.max_tokens = maxTokens.get();
   }
 
   const reasoningSettings = model.getReasoningSettings();
   if (!reasoningSettings.getIsOmitted()) {
     const strategy = findReasoningStrategy(model.getReasoningType());
-    const withReasoning = strategy.apply(body, reasoningSettings.getValue());
+    const withReasoning = strategy.get().apply(body, reasoningSettings.getValue().get());
     return JSON.stringify(withReasoning);
   }
 
@@ -210,9 +213,10 @@ class ParsedResponse {
      * Reasoning text or null if there was none.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._reasoning = reasoning;
+    self._reasoning = reasoning === null || reasoning === undefined ?
+      makeEmpty() : makeOptionalOf(reasoning);
     /**
      * Tool calls requested by the model.
      *
@@ -224,9 +228,10 @@ class ParsedResponse {
      * Provider-reported finish reason, or null if absent.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._finishReason = finishReason === undefined ? null : finishReason;
+    self._finishReason = finishReason === null || finishReason === undefined ?
+      makeEmpty() : makeOptionalOf(finishReason);
     Object.freeze(self);
   }
 
@@ -243,7 +248,7 @@ class ParsedResponse {
   /**
    * Get the reasoning text.
    *
-   * @return {string|null} Reasoning or null if there was none.
+   * @return {Optional<string>} Reasoning, or empty if there was none.
    */
   getReasoning() {
     const self = this;
@@ -263,7 +268,7 @@ class ParsedResponse {
   /**
    * Get the provider-reported finish reason.
    *
-   * @return {string|null} The finish reason ("stop", "tool_calls", "length", ...) or null.
+   * @return {Optional<string>} The finish reason ("stop", "tool_calls", "length", ...), or empty.
    */
   getFinishReason() {
     const self = this;
@@ -293,7 +298,7 @@ function extractThinkBlocks(content) {
  * Get reasoning text from the structured fields of a message.
  *
  * @param {Object} message The first choice's message.
- * @return {string|null} First non-empty reasoning field or null.
+ * @return {Optional<string>} First non-empty reasoning field, or empty.
   *
   * @private
  */
@@ -301,19 +306,19 @@ function getStructuredReasoning(message) {
   const isText = (x) => getStringOrDefault(x, null, false) !== null;
 
   if (isText(message.reasoning)) {
-    return message.reasoning;
+    return makeOptionalOf(message.reasoning);
   } else if (isText(message.reasoning_content)) {
-    return message.reasoning_content;
+    return makeOptionalOf(message.reasoning_content);
   }
 
   const details = message.reasoning_details;
   if (Array.isArray(details)) {
     const texts = details.map((x) => (x ? x.text : null)).filter(isText);
     if (texts.length > 0) {
-      return texts.join("\n\n");
+      return makeOptionalOf(texts.join("\n\n"));
     }
   }
-  return null;
+  return makeEmpty();
 }
 
 /**
@@ -387,7 +392,7 @@ function parseResponse(body) {
   const text = getStringOrDefault(rawContent, "");
   const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
-  const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
+  const parts = (structured.isPresent() ? [structured.get()] : []).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
 
   const rawFinish = choices[0].finish_reason;
