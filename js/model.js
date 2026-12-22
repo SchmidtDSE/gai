@@ -23,7 +23,6 @@ import {
 } from "./request.js";
 import {historyManager} from "./history.js";
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
-import {unwrapOptional} from "./validation.js";
 import {
   DEFAULT_TIMER,
   TOOL_CHOICES,
@@ -284,7 +283,7 @@ class Model {
      */
     self._history = historyManager.trimHistory(
       builder.getHistory(),
-      unwrapOptional(self._maxHistoryMessages) ?? null,
+      self._maxHistoryMessages.getOrDefault(null),
     );
     /**
      * Callback for onThinkingStart, a no-op by default.

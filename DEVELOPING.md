@@ -98,7 +98,7 @@ The test lint prints a harmless warning that the downloaded `test/qunit.min.js` 
 
 Each file is an ES module with a header comment including `@license BSD, see LICENSE.md.`, and uses JSDoc. Style is 2-space indent, double quotes, 100 character lines, trailing commas.
 
-Prefer `Optional` (from `js/optional.js`) over nullable values for anything that can be unset: getters return `Optional`, builders store `Optional`s and `clear*` methods set an empty one. Construct optionals with `makeOptionalOf(value)` (throws on null/undefined) and `makeEmpty()`; check `isPresent()` and unwrap with `get()`. Parameters stay nullable; null is still fine for raw JSON, wire formats and sentinel arguments.
+Prefer `Optional` (from `js/optional.js`) over nullable values for anything that can be unset: getters return `Optional`, builders store `Optional`s and `clear*` methods set an empty one. Construct optionals with `makeOptionalOf(value)` (throws on null/undefined) and `makeEmpty()`; check `isPresent()`, unwrap with `get()`, or use `getOrDefault(defaultValue)` / `getOrDo(callback)` for fallbacks. Parameters stay raw-or-null; `Optional`s flow as return types only (setters accept raw input and wrap it). Null is still fine for raw JSON, wire formats and sentinel arguments.
 
 <br>
 
