@@ -2521,7 +2521,7 @@ class Agent {
     const isParsed = parsedResult.getIsValid();
     const isArgsObject = isPlainObject(value);
     const errorMessage = parsedResult.getErrorMessage();
-    const reason = errorMessage.isPresent() ? errorMessage.get() : "expected a JSON object";
+    const reason = errorMessage.getOrDefault("expected a JSON object");
     const loggedArguments = isParsed ? value : raw;
 
     const available = self._tools.map((x) => x.getName()).join(", ");

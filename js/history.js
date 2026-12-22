@@ -700,7 +700,7 @@ class HistoryManager {
     }
     final = this.dropUnansweredToolRounds(final);
     const maxMessages = model.getMaxHistoryMessages();
-    final = this.trimHistory(final, maxMessages.isPresent() ? maxMessages.get() : null);
+    final = this.trimHistory(final, maxMessages.getOrDefault(null));
     model._setHistory(final);
   }
 }
