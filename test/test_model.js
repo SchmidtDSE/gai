@@ -230,7 +230,7 @@ function buildModelTests() {
         assert.strictEqual(response.getStatus(), 200);
         assert.strictEqual(response.getHeader("mcp-session-id").get(), "abc");
         assert.strictEqual(response.getHeader("MCP-SESSION-ID").get(), "abc");
-        assert.strictEqual(response.getHeader("missing").isPresent(), false);
+        assert.strictEqual(response.getHeader("missing").getIsPresent(), false);
         assert.strictEqual(response.getBody(), "ok body");
       } finally {
         globalThis.fetch = original;
@@ -302,8 +302,8 @@ function buildModelTests() {
       headers["X-A"] = "2";
       headers["X-B"] = "3";
       assert.strictEqual(response.getHeader("x-a").get(), "1");
-      assert.strictEqual(response.getHeader("x-b").isPresent(), false);
-      assert.strictEqual(response.getHeader("constructor").isPresent(), false);
+      assert.strictEqual(response.getHeader("x-b").getIsPresent(), false);
+      assert.strictEqual(response.getHeader("constructor").getIsPresent(), false);
       assert.strictEqual(response.getStatus(), 201);
       assert.ok(Object.isFrozen(response));
     });

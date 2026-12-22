@@ -80,7 +80,7 @@ function buildPromptLifecycleTests() {
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Reasoning", "Response"]);
       assert.ok(prompts.every((x) => x === prompt));
       assert.strictEqual(prompt.getReasoning().get(), "why");
-      assert.strictEqual(prompt.getError().isPresent(), false);
+      assert.strictEqual(prompt.getError().getIsPresent(), false);
       assert.strictEqual(prompt.getRetryCount(), 0);
       assert.false(prompt.isCancelled());
     });
@@ -92,7 +92,7 @@ function buildPromptLifecycleTests() {
       await prompt.getCompleteResponse();
       await tick();
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Response"]);
-      assert.strictEqual(prompt.getReasoning().isPresent(), false);
+      assert.strictEqual(prompt.getReasoning().getIsPresent(), false);
     });
 
     QUnit.test("response promise already resolved in onResponse", async function (assert) {
@@ -139,7 +139,7 @@ function buildPromptLifecycleTests() {
       await tick();
       assert.deepEqual(events, ["ThinkingStart", "Retry", "ThinkingEnd", "Response"]);
       assert.deepEqual(retryInfo, [[503, 1]]);
-      assert.strictEqual(prompt.getError().isPresent(), false);
+      assert.strictEqual(prompt.getError().getIsPresent(), false);
       assert.strictEqual(prompt.getRetryCount(), 1);
       assert.strictEqual(mock.calls.length, 2);
     });

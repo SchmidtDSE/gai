@@ -98,13 +98,13 @@ function buildSystemPromptTests() {
 
     QUnit.test("the builder and model get and clear the system prompt", function (assert) {
       const builder = new ModelBuilder();
-      assert.strictEqual(builder.getSystemPrompt().isPresent(), false);
+      assert.strictEqual(builder.getSystemPrompt().getIsPresent(), false);
       builder.setSystemPrompt("Be brief.");
       assert.strictEqual(builder.getSystemPrompt().get(), "Be brief.");
       const model = builder.build();
       assert.strictEqual(model.getSystemPrompt().get(), "Be brief.");
       builder.clearSystemPrompt();
-      assert.strictEqual(builder.getSystemPrompt().isPresent(), false);
+      assert.strictEqual(builder.getSystemPrompt().getIsPresent(), false);
       assert.strictEqual(
         model.getSystemPrompt().get(),
         "Be brief.",
@@ -124,7 +124,7 @@ function buildSystemPromptTests() {
     QUnit.test("clearSystemPrompt on a fresh builder is a no-op", function (assert) {
       const builder = new ModelBuilder();
       builder.clearSystemPrompt();
-      assert.strictEqual(builder.getSystemPrompt().isPresent(), false);
+      assert.strictEqual(builder.getSystemPrompt().getIsPresent(), false);
     });
 
     QUnit.test("a cancelled turn does not store the system prompt", async function (assert) {

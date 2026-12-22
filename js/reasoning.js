@@ -25,7 +25,7 @@ import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
  *
  * @example
  * new ReasoningOmittedSetting().getIsOmitted();  // true
- * new ReasoningOmittedSetting().getValue().isPresent();  // false
+ * new ReasoningOmittedSetting().getValue().getIsPresent();  // false
  */
 class ReasoningOmittedSetting {
   /**

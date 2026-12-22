@@ -261,7 +261,7 @@ function buildRequestTests() {
       assert.throws(() => builder.setReasoningType("anthropic"));
       assert.throws(() => builder.setReasoningType(""));
       assert.throws(() => builder.setReasoningType(5));
-      assert.strictEqual(findReasoningStrategy(null).isPresent(), false);
+      assert.strictEqual(findReasoningStrategy(null).getIsPresent(), false);
     });
   });
 

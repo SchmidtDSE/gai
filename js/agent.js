@@ -933,7 +933,7 @@ class RoundProcessor {
   _processNewResponse() {
     if (this._state.isCancelled()) {
       return STATE_MODEL_CANCELLED;
-    } else if (this._modelResponse.getError().isPresent()) {
+    } else if (this._modelResponse.getError().getIsPresent()) {
       return STATE_MODEL_ERROR;
     } else {
       return STATE_MODEL_PARSE_RESPONSE;
@@ -1032,7 +1032,7 @@ class RoundProcessor {
    * @return {Promise<number>} STATE_RESPONSE_BUILD.
    */
   async _processToolsPending() {
-    if (!this._modelResponse.getError().isPresent() && !this._state.isCancelled()) {
+    if (!this._modelResponse.getError().getIsPresent() && !this._state.isCancelled()) {
       const prompt = this._modelResponse.getPrompt().getOrDefault(undefined);
       const toolCalls = prompt === undefined ? [] : prompt.getToolCalls();
       this._agent._recordModelOutput(this._state, this._turn, this._modelResponse);
@@ -1510,7 +1510,7 @@ class Agent {
     }
     requireNonEmptyString(message, "Message");
     const saved = checkpointTurn.getConversation();
-    if (!saved.isPresent()) {
+    if (!saved.getIsPresent()) {
       throw new Error("Turn is not a checkpoint and cannot be resumed.");
     }
     return self._start(message, saved.get());
@@ -1790,7 +1790,7 @@ class Agent {
    * @return {boolean} True if the stop policy is configured and its streak has been reached.
    */
   _getWasStopRequested(stop, state) {
-    return stop.isPresent() && state.getFailedRounds() >= stop.get().getCount();
+    return stop.getIsPresent() && state.getFailedRounds() >= stop.get().getCount();
   }
 
   /**
@@ -1835,7 +1835,7 @@ class Agent {
     const content = modelResponse.getContent().getOrDefault("");
 
     const reasoning = prompt === undefined ? makeEmpty() : prompt.getReasoning();
-    if (reasoning.isPresent()) {
+    if (reasoning.getIsPresent()) {
       state.addResponse(new TurnResponse(TurnResponseType.REASONING, reasoning.get()));
       self._callbacks.reasoning(turn);
     }
@@ -1861,7 +1861,7 @@ class Agent {
     const prompt = response.getPrompt().getOrDefault(undefined);
     const hasToolCalls = prompt !== undefined && prompt.getToolCalls().length > 0;
     const isCancelled = state.isCancelled();
-    const hasError = response.getError().isPresent();
+    const hasError = response.getError().getIsPresent();
     if (!isCancelled && !hasError && hasToolCalls && !response.getPlan().isFinal()) {
       return self._resolveStateTurnContinues(state, turn, response);
     }
@@ -1939,7 +1939,7 @@ class Agent {
       return false;
     } else if (state.isCancelled()) {
       return true;
-    } else if (response.getError().isPresent()) {
+    } else if (response.getError().getIsPresent()) {
       return true;
     } else {
       return false;
@@ -1957,7 +1957,7 @@ class Agent {
    */
   _getAssistantMessageMaybe(response, state) {
     const self = this;
-    if (response.getError().isPresent() || state.isCancelled()) {
+    if (response.getError().getIsPresent() || state.isCancelled()) {
       return null;
     } else {
       const prompt = response.getPrompt().getOrDefault(undefined);
@@ -2188,7 +2188,7 @@ class Agent {
   _isDenied(pair) {
     const self = this;
     const request = pair.getRequest();
-    return request.isPresent() && request.get().getStatus() === ToolRequestStatus.DENIED;
+    return request.getIsPresent() && request.get().getStatus() === ToolRequestStatus.DENIED;
   }
 
   /**
@@ -2253,7 +2253,7 @@ class Agent {
    */
   _makeRequestIfRunnable(state, prepared, isWithinLimit) {
     const self = this;
-    if (!prepared.getError().isPresent() && isWithinLimit) {
+    if (!prepared.getError().getIsPresent() && isWithinLimit) {
       return makeOptionalOf(self._makeRequest(state, prepared));
     } else {
       return makeEmpty();
@@ -2297,7 +2297,7 @@ class Agent {
    */
   async _awaitApproval(state, turn, pairs) {
     const self = this;
-    const live = pairs.map((x) => x.getRequest()).filter((x) => x.isPresent())
+    const live = pairs.map((x) => x.getRequest()).filter((x) => x.getIsPresent())
       .map((x) => x.get());
     live.forEach((x) => self._callbacks.toolProposal(turn, x));
     await Promise.all(live.map((x) => x._getDecision()));
@@ -2388,7 +2388,7 @@ class Agent {
     const allFailed = self._getDidAllFail(entries);
     const streak = state.recordRoundOutcome(allFailed);
     const isStreakStart = self._getStreakStart(streak);
-    if (allFailed && isStreakStart && self._messageOnAllToolFails.isPresent()) {
+    if (allFailed && isStreakStart && self._messageOnAllToolFails.getIsPresent()) {
       const nudge = {role: "user", content: self._messageOnAllToolFails.get()};
       messages.push(nudge);
       state.addInjectedMessage(nudge);
@@ -2438,9 +2438,9 @@ class Agent {
    */
   async _answerCall(turn, prepared, request, signal) {
     const self = this;
-    if (prepared.getError().isPresent()) {
+    if (prepared.getError().getIsPresent()) {
       return self._makeEntry(prepared, makeBuiltInError(prepared.getError().get()), true);
-    } else if (!request.isPresent()) {
+    } else if (!request.getIsPresent()) {
       return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
     } else {
       self._callbacks.toolExecuting(turn, request.get());
@@ -3139,7 +3139,7 @@ class AgentBuilder {
   build() {
     const self = this;
     const hasNoProposalHandler = !self._autoApprove && !self._hasToolProposal;
-    if (!self._model.isPresent()) {
+    if (!self._model.getIsPresent()) {
       throw new Error("Model must be set.");
     } else if (hasNoProposalHandler) {
       throw new Error("onToolProposal must be set when autoApprove is false.");

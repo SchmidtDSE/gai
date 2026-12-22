@@ -302,7 +302,7 @@ class McpClientBuilder {
    */
   build() {
     const self = this;
-    if (!self._endpoint.isPresent()) {
+    if (!self._endpoint.getIsPresent()) {
       throw new Error("Endpoint must be set.");
     }
     return CLIENT_FACTORIES[self._protocolVersion](self);

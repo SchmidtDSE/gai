@@ -172,7 +172,7 @@ class McpToolHeader {
  *
  * @example
  * const result = getToolHeaders(definition.getInputSchema());
- * result.getProblem().isPresent();  // false if the annotations are valid
+ * result.getProblem().getIsPresent();  // false if the annotations are valid
   *
   * @private
  */
@@ -272,7 +272,7 @@ class SchemaWalker {
    */
   _fail(text) {
     const self = this;
-    if (!self._problem.isPresent()) {
+    if (!self._problem.getIsPresent()) {
       self._problem = makeOptionalOf(text);
     }
   }
@@ -320,7 +320,7 @@ class SchemaWalker {
    */
   walk(node, path, isReachable, depth) {
     const self = this;
-    if (self._problem.isPresent() || !isObject(node)) {
+    if (self._problem.getIsPresent() || !isObject(node)) {
       return;
     } else if (depth > MAX_SCHEMA_DEPTH) {
       self._fail("schema too deeply nested.");
@@ -381,7 +381,7 @@ class SchemaWalker {
    * Get the first problem found.
    *
    * @example
-   * walker.getProblem().isPresent();  // false
+   * walker.getProblem().getIsPresent();  // false
    *
    * @return {Optional<string>} The problem or null if there was none.
    */
@@ -412,7 +412,7 @@ class SchemaWalker {
 function getToolHeaders(inputSchema) {
   const walker = new SchemaWalker();
   walker.walk(inputSchema, [], true, 0);
-  if (!walker.getProblem().isPresent()) {
+  if (!walker.getProblem().getIsPresent()) {
     return new McpToolHeaders(walker.getHeaders(), null);
   } else {
     return new McpToolHeaders([], walker.getProblem().get());

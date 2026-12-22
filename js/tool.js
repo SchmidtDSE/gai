@@ -886,11 +886,11 @@ class ToolBuilder {
    */
   build() {
     const self = this;
-    if (!self._name.isPresent()) {
+    if (!self._name.getIsPresent()) {
       throw new Error("Name must be set.");
-    } else if (!self._description.isPresent()) {
+    } else if (!self._description.getIsPresent()) {
       throw new Error("Description must be set.");
-    } else if (!self._execute.isPresent()) {
+    } else if (!self._execute.getIsPresent()) {
       throw new Error("Execute must be set.");
     }
     return new Tool(self);
@@ -1219,11 +1219,11 @@ class ToolPropertyBuilder {
    */
   build() {
     const self = this;
-    if (!self._name.isPresent()) {
+    if (!self._name.getIsPresent()) {
       throw new Error("Name must be set.");
-    } else if (!self._type.isPresent()) {
+    } else if (!self._type.getIsPresent()) {
       throw new Error("Type must be set.");
-    } else if (!self._description.isPresent()) {
+    } else if (!self._description.getIsPresent()) {
       throw new Error("Description must be set.");
     }
     self._validateValues();
@@ -1276,8 +1276,8 @@ class ToolPropertyBuilder {
   _validateShape() {
     const self = this;
     const type = self._type.get();
-    const hasItems = self._itemsType.isPresent() || self._itemsParams.isPresent();
-    const hasObjectParams = self._objectParams.isPresent();
+    const hasItems = self._itemsType.getIsPresent() || self._itemsParams.getIsPresent();
+    const hasObjectParams = self._objectParams.getIsPresent();
 
     if (type === "array" && !hasItems) {
       self._raiseError("An array needs an items type or items params.");
@@ -1936,11 +1936,11 @@ class ToolRequestAndCall {
   constructor(request, call) {
     const self = this;
     const isOptional = request !== null && typeof request === "object" &&
-      typeof request.isPresent === "function" && typeof request.get === "function";
+      typeof request.getIsPresent === "function" && typeof request.get === "function";
     if (!isOptional) {
       throw new Error("Request must be an Optional of ToolRequest.");
     }
-    if (request.isPresent() && !(request.get() instanceof ToolRequest)) {
+    if (request.getIsPresent() && !(request.get() instanceof ToolRequest)) {
       throw new Error("Request must be an Optional of ToolRequest.");
     }
     if (!isObject(call) || typeof call.getCall !== "function") {

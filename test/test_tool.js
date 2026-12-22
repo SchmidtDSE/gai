@@ -386,8 +386,8 @@ function buildToolTests() {
 
     QUnit.test("there is no execute timeout by default", function (assert) {
       const builder = makeBuilder();
-      assert.strictEqual(builder.getExecuteTimeout().isPresent(), false);
-      assert.strictEqual(builder.build().getExecuteTimeout().isPresent(), false);
+      assert.strictEqual(builder.getExecuteTimeout().getIsPresent(), false);
+      assert.strictEqual(builder.build().getExecuteTimeout().getIsPresent(), false);
     });
 
     QUnit.test("setExecuteTimeout validates, clear removes it", function (assert) {
@@ -399,7 +399,7 @@ function buildToolTests() {
       assert.strictEqual(builder.getExecuteTimeout().get(), 5);
       const tool = builder.build();
       builder.clearExecuteTimeout();
-      assert.strictEqual(builder.getExecuteTimeout().isPresent(), false);
+      assert.strictEqual(builder.getExecuteTimeout().getIsPresent(), false);
       assert.strictEqual(tool.getExecuteTimeout().get(), 5);
     });
 

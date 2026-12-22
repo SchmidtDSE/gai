@@ -127,11 +127,11 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   };
 
   const temperature = model.getTemperature();
-  if (temperature.isPresent()) {
+  if (temperature.getIsPresent()) {
     body.temperature = temperature.get();
   }
   const topP = model.getTopP();
-  if (topP.isPresent()) {
+  if (topP.getIsPresent()) {
     body.top_p = topP.get();
   }
 
@@ -142,11 +142,11 @@ function buildRequestBody(model, messages, tools, toolChoice) {
     body.tool_choice = toolChoice;
   }
   const seed = model.getSeed();
-  if (seed.isPresent()) {
+  if (seed.getIsPresent()) {
     body.seed = seed.get();
   }
   const maxTokens = model.getMaxTokens();
-  if (maxTokens.isPresent()) {
+  if (maxTokens.getIsPresent()) {
     body.max_tokens = maxTokens.get();
   }
 
@@ -392,7 +392,7 @@ function parseResponse(body) {
   const text = getStringOrDefault(rawContent, "");
   const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
-  const parts = (structured.isPresent() ? [structured.get()] : []).concat(extracted.thoughts);
+  const parts = (structured.getIsPresent() ? [structured.get()] : []).concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? null : parts.join("\n\n");
 
   const rawFinish = choices[0].finish_reason;

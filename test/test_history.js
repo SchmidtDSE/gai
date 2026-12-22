@@ -176,9 +176,9 @@ function buildHistoryTests() {
       builder.setMaxHistoryMessages(2);
       assert.strictEqual(builder.getMaxHistoryMessages().get(), 2);
       builder.clearMaxHistoryMessages();
-      assert.strictEqual(builder.getMaxHistoryMessages().isPresent(), false);
+      assert.strictEqual(builder.getMaxHistoryMessages().getIsPresent(), false);
       const model = builder.build();
-      assert.strictEqual(model.getMaxHistoryMessages().isPresent(), false);
+      assert.strictEqual(model.getMaxHistoryMessages().getIsPresent(), false);
     });
 
     QUnit.test("history settings are validated", function (assert) {
@@ -187,7 +187,7 @@ function buildHistoryTests() {
       }).model;
       assert.strictEqual(model.getMaxHistoryMessages().get(), 7);
       assert.strictEqual(makeScriptedModel([replyBody("A")]).model
-        .getMaxHistoryMessages().isPresent(), false);
+        .getMaxHistoryMessages().getIsPresent(), false);
       assert.throws(() => new ModelBuilder().setMaxHistoryMessages(0), /Max history messages/);
       assert.throws(() => new ModelBuilder().setMaxHistoryMessages(1.5), /Max history messages/);
       assert.throws(() => new ModelBuilder().setMaxHistoryMessages("3"), /Max history messages/);

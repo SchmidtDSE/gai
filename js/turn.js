@@ -222,7 +222,7 @@ class TurnState {
     if (!self._settled && !self._cancelled) {
       self._cancelled = true;
       self._controller.abort();
-      if (self._activePrompt.isPresent()) {
+      if (self._activePrompt.getIsPresent()) {
         self._activePrompt.get().cancel();
       }
       [...self._pending].forEach((x) => x.deny(CANCELLED_REASON));
@@ -588,7 +588,7 @@ class Turn {
    */
   isResumable() {
     const self = this;
-    return self._state.getConversation().isPresent();
+    return self._state.getConversation().getIsPresent();
   }
 
   /**
@@ -598,7 +598,7 @@ class Turn {
    * turn resolved at the limit, the assistant summary. The wrap-up request is not included.
    *
    * @example
-   * const saved = turn.getConversation().get();  // or .isPresent() to test resumability
+   * const saved = turn.getConversation().get();  // or .getIsPresent() to test resumability
    *
    * @return {Optional<Array<Object>>} A new deep copy of OpenAI style messages each call,
    *     or empty if the turn is not resumable.
@@ -606,7 +606,7 @@ class Turn {
   getConversation() {
     const self = this;
     const conversation = self._state.getConversation();
-    if (conversation.isPresent()) {
+    if (conversation.getIsPresent()) {
       return makeOptionalOf(deepJsonCopy(conversation.get(), "Conversation"));
     } else {
       return makeEmpty();

@@ -60,7 +60,7 @@ function buildTurnTests() {
       const turn = new Turn(1, "hi", new TurnState());
       assert.notOk(turn.isCancelled());
       assert.notOk(turn.isCheckpoint());
-      assert.strictEqual(turn.getError().isPresent(), false);
+      assert.strictEqual(turn.getError().getIsPresent(), false);
       assert.strictEqual(turn.getRetryCount(), 0);
     });
 
@@ -82,7 +82,7 @@ function buildTurnTests() {
     ) {
       const state = new TurnState();
       const turn = new Turn(1, "hi", state);
-      assert.strictEqual(turn.getConversation().isPresent(), false);
+      assert.strictEqual(turn.getConversation().getIsPresent(), false);
       assert.notOk(turn.isResumable());
 
       const messages = [{role: "user", content: "hi"}];

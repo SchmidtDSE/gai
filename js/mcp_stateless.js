@@ -110,7 +110,7 @@ function readResultType(result) {
  *
  * @example
  * getInputRequests({inputRequests: {a: {method: "elicitation/create"}}});  // the object
- * getInputRequests({requestState: "x"}).isPresent();  // false
+ * getInputRequests({requestState: "x"}).getIsPresent();  // false
  *
  * @param {Object} result The result member.
  * @return {Optional<Object>} The requests by key, or empty if there are none.
@@ -343,7 +343,7 @@ class McpStatelessClient {
    */
   async _recoverFromCallError(error, name, args, headers, signal) {
     const self = this;
-    if (error instanceof McpError && error.getCode().isPresent() &&
+    if (error instanceof McpError && error.getCode().getIsPresent() &&
         error.getCode().get() === HEADER_MISMATCH_CODE) {
       return await self._repeatAfterMismatch(name, args, headers, error, signal);
     } else {
@@ -462,12 +462,12 @@ class McpStatelessClient {
     annotated.forEach((x) => {
       const value = getIfNoneOrDefault(getAtPath(args, x.getPath()), null);
       const text = value === null ? makeEmpty() : getHeaderText(value);
-      if (value !== null && !text.isPresent()) {
+      if (value !== null && !text.getIsPresent()) {
         throw new Error(
           `Argument ${x.getPath().join(".")} of tool "${name}" cannot be sent in the ` +
             `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
         );
-      } else if (text.isPresent()) {
+      } else if (text.getIsPresent()) {
         headers[x.getHeaderName()] = encodeHeaderValue(text.get());
       }
     });
@@ -499,13 +499,13 @@ class McpStatelessClient {
     const rejected = new Map();
     const usable = listed.filter((x) => {
       const found = getToolHeaders(x.getInputSchema());
-      if (!found.getProblem().isPresent()) {
+      if (!found.getProblem().getIsPresent()) {
         toolHeaders.set(x.getName(), found);
       } else {
         rejected.set(x.getName(), found.getProblem().get());
         console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem().get()}`);
       }
-      return !found.getProblem().isPresent();
+      return !found.getProblem().getIsPresent();
     });
     if (self._connected) {
       self._toolHeaders = toolHeaders;
@@ -613,14 +613,14 @@ class McpStatelessClient {
 
       const requests = getInputRequests(result);
       state = typeof result.requestState === "string" ? result.requestState : null;
-      if (!requests.isPresent() && state === null) {
+      if (!requests.getIsPresent() && state === null) {
         throw new McpError(
           "Server sent input_required without inputRequests or requestState.",
           null,
           null,
         );
       }
-      responses = !requests.isPresent() ? null :
+      responses = !requests.getIsPresent() ? null :
         await self._resolveInputRequests(requests.get(), signal);
     }
     throw new McpError(

@@ -729,7 +729,7 @@ class Model {
    */
   _makeOutgoing(messages) {
     const self = this;
-    if (!self._systemPrompt.isPresent()) {
+    if (!self._systemPrompt.getIsPresent()) {
       return messages;
     } else {
       return [{role: "system", content: self._systemPrompt.get()}, ...messages];
@@ -818,7 +818,7 @@ class Model {
       state.setReasoning(parsed.getReasoning().getOrDefault(null));
       state.setToolCalls(parsed.getToolCalls());
       state.setFinishReason(parsed.getFinishReason().getOrDefault(null));
-      if (parsed.getReasoning().isPresent()) {
+      if (parsed.getReasoning().getIsPresent()) {
         self._fire(self._onReasoning, prompt);
       }
       state.resolve(parsed.getContent());
@@ -848,7 +848,7 @@ class Model {
 
     let timedOut = false;
     let timerId = null;
-    if (self._responseTimeout.isPresent()) {
+    if (self._responseTimeout.getIsPresent()) {
       timerId = timer.set(() => {
         timedOut = true;
         controller.abort();
@@ -1533,7 +1533,7 @@ class ModelBuilder {
     const self = this;
     requireString(strategyName, "Reasoning type");
     const strategy = findReasoningStrategy(strategyName);
-    if (!strategy.isPresent()) {
+    if (!strategy.getIsPresent()) {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
     }
     self._reasoningType = strategy.get().getName();
@@ -1648,7 +1648,7 @@ class ModelBuilder {
    */
   getHistory() {
     const self = this;
-    return self._historySeed.isPresent() ?
+    return self._historySeed.getIsPresent() ?
       historyManager.copyMessages(self._historySeed.get()) : [];
   }
 

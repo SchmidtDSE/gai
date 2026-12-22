@@ -44,7 +44,7 @@ function buildReasoningLevelTests() {
     QUnit.test("defaults to omitted and omits reasoning from the body", async function (assert) {
       const {model, transport} = makeConfigured(() => {});
       assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
-      assert.strictEqual(model.getReasoningSettings().getValue().isPresent(), false);
+      assert.strictEqual(model.getReasoningSettings().getValue().getIsPresent(), false);
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.notOk("reasoning" in body);

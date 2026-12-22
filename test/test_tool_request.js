@@ -139,7 +139,7 @@ function buildToolRequestTests() {
 
     QUnit.test("allows a null request", function (assert) {
       const pair = new ToolRequestAndCall(makeEmpty(), {getCall: () => null});
-      assert.strictEqual(pair.getRequest().isPresent(), false);
+      assert.strictEqual(pair.getRequest().getIsPresent(), false);
     });
 
     QUnit.test("rejects a bad request or call", function (assert) {

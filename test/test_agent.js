@@ -443,7 +443,7 @@ function buildAgentTests() {
       );
 
       assert.strictEqual(settler.getRounds(), 0);
-      assert.strictEqual(settler.getLatestResponse().isPresent(), false);
+      assert.strictEqual(settler.getLatestResponse().getIsPresent(), false);
       assert.notOk(settler.getSettled());
       await settler.settle();
 
@@ -790,7 +790,7 @@ function buildAgentTests() {
       );
       assert.strictEqual(log[log.length - 1].getPayload(), "recovered");
       assert.notOk(turn.isCancelled());
-      assert.strictEqual(turn.getError().isPresent(), false);
+      assert.strictEqual(turn.getError().getIsPresent(), false);
     });
   });
 }

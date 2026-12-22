@@ -39,7 +39,7 @@ import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
  * @example
  * const response = new TransportResponse(200, {"Mcp-Session-Id": "abc"}, "{}");
  * response.getHeader("mcp-session-id");  // "abc"
- * response.getHeader("missing").isPresent();  // false
+ * response.getHeader("missing").getIsPresent();  // false
  */
 class TransportResponse {
   /**

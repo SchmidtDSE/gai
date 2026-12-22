@@ -307,13 +307,13 @@ function buildLoopGuardsTests() {
       assert.throws(() => builder.setStopOnFailedTurns(1.5, false), /Stop on failed turns/);
       assert.throws(() => builder.setStopOnFailedTurns("2", false), /Stop on failed turns/);
       assert.throws(() => builder.setStopOnFailedTurns(2, "yes"), /Auto checkpoint/);
-      assert.strictEqual(builder.getStopOnFailedTurns().isPresent(), false);
+      assert.strictEqual(builder.getStopOnFailedTurns().getIsPresent(), false);
       builder.setStopOnFailedTurns(2, true);
       const stop = builder.getStopOnFailedTurns().get();
       assert.strictEqual(stop.getCount(), 2);
       assert.true(stop.getShouldAutoCheckpoint());
       builder.disableStopOnFailedTurns();
-      assert.strictEqual(builder.getStopOnFailedTurns().isPresent(), false);
+      assert.strictEqual(builder.getStopOnFailedTurns().getIsPresent(), false);
     });
 
     QUnit.test("the nudge message is validated", function (assert) {
@@ -321,11 +321,11 @@ function buildLoopGuardsTests() {
       assert.throws(() => builder.setMessageOnAllToolFails(""), /Message on all tool fails/);
       assert.throws(() => builder.setMessageOnAllToolFails("   "), /Message on all tool fails/);
       assert.throws(() => builder.setMessageOnAllToolFails(42), /Message on all tool fails/);
-      assert.strictEqual(builder.getMessageOnAllToolFails().isPresent(), false);
+      assert.strictEqual(builder.getMessageOnAllToolFails().getIsPresent(), false);
       builder.setMessageOnAllToolFails("Try something else.");
       assert.strictEqual(builder.getMessageOnAllToolFails().get(), "Try something else.");
       builder.disableMessageOnAllToolFails();
-      assert.strictEqual(builder.getMessageOnAllToolFails().isPresent(), false);
+      assert.strictEqual(builder.getMessageOnAllToolFails().getIsPresent(), false);
     });
 
     QUnit.test("the failed turn is not recorded by default but is with the flag",

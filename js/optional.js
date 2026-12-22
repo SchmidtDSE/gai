@@ -13,7 +13,7 @@
  *
  * @example
  * makeOptionalOf(1).get();  // 1
- * makeEmpty().isPresent();  // false
+ * makeEmpty().getIsPresent();  // false
  *
  * @template T
  */
@@ -49,9 +49,31 @@ class Optional {
    *
    * @return {boolean} True when a value is present.
    */
-  isPresent() {
+  getIsPresent() {
     const self = this;
     return !self._empty;
+  }
+
+  /**
+   * Run an action on the wrapped value when one is present.
+   *
+   * The callback receives the value as its only argument and its result is ignored.
+   *
+   * @example
+   * makeOptionalOf("x").doIfPresent((x) => console.log(x));
+   * makeEmpty().doIfPresent((x) => console.log(x));  // does nothing
+   *
+   * @param {function(*): void} callback Action to run on the value.
+   * @throws {Error} If callback is not a function.
+   */
+  doIfPresent(callback) {
+    const self = this;
+    if (typeof callback !== "function") {
+      throw new Error("doIfPresent requires a function.");
+    }
+    if (!self._empty) {
+      callback(self._value);
+    }
   }
 
   /**
@@ -122,7 +144,7 @@ const EMPTY = Object.freeze(new Optional(true, null));
  * Make an empty optional, holding no value.
  *
  * @example
- * makeEmpty().isPresent();  // false
+ * makeEmpty().getIsPresent();  // false
  *
  * @return {Optional<*>} The empty optional.
  */
@@ -134,7 +156,7 @@ function makeEmpty() {
  * Make an optional holding a value.
  *
  * @example
- * makeOptionalOf(5).isPresent();  // true
+ * makeOptionalOf(5).getIsPresent();  // true
  *
  * @param {*} value The value.
  * @return {Optional<*>} The optional.

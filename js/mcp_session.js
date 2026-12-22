@@ -325,7 +325,7 @@ class McpSessionClient {
     }
 
     const inFlight = self._session.getConnectPromise();
-    if (inFlight.isPresent()) {
+    if (inFlight.getIsPresent()) {
       await inFlight.get();
       return;
     }
@@ -433,7 +433,7 @@ class McpSessionClient {
    */
   async disconnect() {
     const self = this;
-    if (self._session.getSessionId().isPresent()) {
+    if (self._session.getSessionId().getIsPresent()) {
       try {
         await self._exchange.post("DELETE", "", "disconnect", undefined, self._makeHeaders(), null);
       } catch (e) {
@@ -549,7 +549,7 @@ class McpSessionClient {
     } catch (e) {
       if (self._getIsSessionGone(e, method, sessionId)) {
         const current = self._session.getSessionId();
-        if (sessionId.isPresent() && current.isPresent() &&
+        if (sessionId.getIsPresent() && current.getIsPresent() &&
             current.get() === sessionId.get()) {
           self._session.reset();
         }
@@ -572,7 +572,7 @@ class McpSessionClient {
    */
   _getIsSessionGone(error, method, sessionId) {
     const self = this;
-    const hasSession = sessionId.isPresent() && method !== "initialize";
+    const hasSession = sessionId.getIsPresent() && method !== "initialize";
     if (hasSession && isObject(error) && error.status === 404) {
       return true;
     } else {
@@ -621,10 +621,10 @@ class McpSessionClient {
   _makeHeaders() {
     const self = this;
     const headers = {};
-    if (self._session.getSessionId().isPresent()) {
+    if (self._session.getSessionId().getIsPresent()) {
       headers["Mcp-Session-Id"] = self._session.getSessionId().get();
     }
-    if (self._session.getProtocolVersion().isPresent()) {
+    if (self._session.getProtocolVersion().getIsPresent()) {
       headers["MCP-Protocol-Version"] = self._session.getProtocolVersion().get();
     }
     return headers;

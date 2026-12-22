@@ -74,23 +74,26 @@ function buildAgentResumeTests() {
       const normal = makeMockModel([ASK_A, {content: "Done."}]);
       const normalTurn = makeLimited(normal, [], 5).agent.send("hi");
       await normalTurn.getCompleteLog();
-      assert.strictEqual(normalTurn.getConversation().isPresent(), false);
+      assert.strictEqual(normalTurn.getConversation().getIsPresent(), false);
       assert.notOk(normalTurn.isResumable());
 
       const failing = makeMockModel([ASK_A, new Error("down")]);
       const errorTurn = makeLimited(failing, [], 1).agent.send("hi");
       await getRejection(errorTurn.getCompleteLog());
-      assert.strictEqual(errorTurn.getConversation().isPresent(), false);
+      assert.strictEqual(errorTurn.getConversation().getIsPresent(), false);
 
       const held = makeMockModel([{hold: true}]);
       const cancelTurn = makeLimited(held, [], 1).agent.send("hi");
       await tick();
       cancelTurn.cancel();
       await getRejection(cancelTurn.getCompleteLog());
-      assert.strictEqual(cancelTurn.getConversation().isPresent(), false);
+      assert.strictEqual(cancelTurn.getConversation().getIsPresent(), false);
       assert.notOk(cancelTurn.isResumable());
 
-      assert.strictEqual(new Turn(1, "hi", new TurnState()).getConversation().isPresent(), false);
+      assert.strictEqual(
+        new Turn(1, "hi", new TurnState()).getConversation().getIsPresent(),
+        false,
+      );
     });
 
     QUnit.test("getConversation returns an independent copy", async function (assert) {
@@ -121,7 +124,7 @@ function buildAgentResumeTests() {
       assert.strictEqual(resumed.getUserMessage(), "go on");
       assert.notStrictEqual(resumed.getChatId(), turn.getChatId());
       assert.notOk(resumed.isCheckpoint());
-      assert.strictEqual(resumed.getConversation().isPresent(), false);
+      assert.strictEqual(resumed.getConversation().getIsPresent(), false);
     });
 
     QUnit.test("the resumed log holds only its own responses", async function (assert) {
@@ -292,7 +295,7 @@ function buildAgentResumeTests() {
       turn.cancel();
       await getRejection(turn.getCompleteLog());
       assert.notOk(turn.isResumable());
-      assert.strictEqual(turn.getConversation().isPresent(), false);
+      assert.strictEqual(turn.getConversation().getIsPresent(), false);
       releases.forEach((x) => x());
     });
 

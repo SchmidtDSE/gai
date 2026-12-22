@@ -223,7 +223,7 @@ class JsonRpcResponseParser {
       throw new Error(`MCP response had an unsupported content type: ${contentType}`);
     }
 
-    if (!message.isPresent()) {
+    if (!message.getIsPresent()) {
       throw new Error(`MCP response held no response to request ${self._id}.`);
     } else {
       return message.get();
@@ -1026,7 +1026,7 @@ class McpHttpExchange {
    */
   _startTimer(controller, label) {
     const self = this;
-    if (!self._requestTimeout.isPresent()) {
+    if (!self._requestTimeout.getIsPresent()) {
       return null;
     } else {
       return self._timer.set(

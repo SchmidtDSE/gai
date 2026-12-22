@@ -451,7 +451,7 @@ function buildInjectionTests() {
       ["a\r\nX-Evil", "a\nb", "a:b", "a b", "é", "a\u0000", "a\u007f"].forEach((x) => {
         const result = getToolHeaders(makeSchema({"type": "string", "x-mcp-header": x}));
         assert.strictEqual(result.getHeaders().length, 0, JSON.stringify(x));
-        assert.ok(result.getProblem().isPresent(), JSON.stringify(x));
+        assert.ok(result.getProblem().getIsPresent(), JSON.stringify(x));
       });
     });
 
@@ -630,14 +630,14 @@ function buildAnnotationTests() {
         },
       };
       const result = getToolHeaders(schema);
-      assert.strictEqual(result.getProblem().isPresent(), false);
+      assert.strictEqual(result.getProblem().getIsPresent(), false);
       assert.strictEqual(result.getHeaders().length, 0);
     });
 
     QUnit.test("SchemaWalker gives the headers and the first problem", function (assert) {
       const walker = new SchemaWalker();
       assert.deepEqual(walker.getHeaders(), []);
-      assert.strictEqual(walker.getProblem().isPresent(), false);
+      assert.strictEqual(walker.getProblem().getIsPresent(), false);
       const schema = {
         type: "object",
         properties: {
@@ -663,7 +663,7 @@ function buildAnnotationTests() {
       assert.strictEqual(header.getName(), "R");
       assert.strictEqual(header.getHeaderName(), "Mcp-Param-R");
       assert.strictEqual(getToolHeaders("nope").getHeaders().length, 0);
-      assert.strictEqual(getToolHeaders(null).getProblem().isPresent(), false);
+      assert.strictEqual(getToolHeaders(null).getProblem().getIsPresent(), false);
     });
 
     QUnit.test("an unlisted tool is called without parameter headers", async function (assert) {
@@ -1168,14 +1168,14 @@ function buildHttpErrorTests() {
         for (const body of bodies) {
           const error = await failWith(status, body);
           assert.true(error instanceof McpError, status + " " + body);
-          assert.strictEqual(error.getCode().isPresent(), false);
+          assert.strictEqual(error.getCode().getIsPresent(), false);
           assert.true(error.message.startsWith(`MCP server answered HTTP ${status} without`));
           assert.true(error.message.endsWith(hint), error.message);
           assert.true(error.message.includes("2026-07-28"));
         }
       }
       const post405 = await failWith(405, rpc(-32601, "Nope."));
-      assert.strictEqual(post405.getCode().isPresent(), false);
+      assert.strictEqual(post405.getCode().getIsPresent(), false);
     });
 
     QUnit.test("other statuses are rethrown untouched", async function (assert) {
