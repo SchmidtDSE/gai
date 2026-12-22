@@ -644,10 +644,10 @@ class Model {
         const assistant = historyManager.buildAssistantMessage(
           content,
           prompt.getToolCalls(),
-          prompt.getReasoning(),
+          prompt.getReasoning().getOrDefault(null),
           self.getHistoryIncludeReasoning(),
         );
-        historyManager.recordHistory(self, outbound, assistant, false);
+        historyManager.recordHistory(self, outbound, assistant.getOrDefault(null), false);
       },
       () => historyManager.recordHistory(self, outbound, null, true),
     );

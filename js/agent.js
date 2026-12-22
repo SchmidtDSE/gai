@@ -1962,21 +1962,21 @@ class Agent {
    * @private
    * @param {AgentTurnResponse} response Outcome of the round.
    * @param {TurnState} state State the turn settled in.
-   * @return {Optional<Object>} The assistant message, or null when the turn failed, was
+   * @return {Object|null} The assistant message, or null when the turn failed, was
    *     cancelled or produced nothing to record.
    */
   _getAssistantMessageMaybe(response, state) {
     const self = this;
     if (response.getError().isPresent() || state.isCancelled()) {
-      return makeEmpty();
+      return null;
     } else {
-      const prompt = unwrapOptional(response.getPrompt());
+      const prompt = response.getPrompt().getOrDefault(undefined);
       return historyManager.buildAssistantMessage(
-        response.getContent(),
+        response.getContent().getOrDefault(null),
         prompt === undefined ? [] : prompt.getToolCalls(),
-        prompt === undefined ? undefined : prompt.getReasoning(),
+        prompt === undefined ? null : prompt.getReasoning().getOrDefault(null),
         self._model.getHistoryIncludeReasoning(),
-      );
+      ).getOrDefault(null);
     }
   }
 

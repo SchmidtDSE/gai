@@ -9,7 +9,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {getJsonTextOrDefault, isPlainObject, tryParseJson, unwrapOptional} from "./validation.js";
+import {getJsonTextOrDefault, isPlainObject, tryParseJson} from "./validation.js";
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 
 /** The automaton has settled on what to keep. */
@@ -620,15 +620,15 @@ class HistoryManager {
   /**
    * Build the assistant message for the end of a turn.
    *
-   * @param {string|null|Optional<string>} content Text the model produced, empty for none.
+   * @param {string|null} content Text the model produced, empty for none.
    * @param {Array<Object>} toolCalls Tool calls the model made, in OpenAI wire format.
-   * @param {string|null|Optional<string>} reasoning The reasoning text, if any.
+   * @param {string|null} reasoning The reasoning text, if any.
    * @param {boolean} includeReasoning Whether to include the reasoning text.
    * @return {Optional<Object>} The assistant message, or empty when there is nothing to record.
    */
   buildAssistantMessage(content, toolCalls, reasoning, includeReasoning) {
-    const text = unwrapOptional(content);
-    const think = unwrapOptional(reasoning);
+    const text = typeof content === "string" ? content : undefined;
+    const think = typeof reasoning === "string" ? reasoning : undefined;
     const calls = Array.isArray(toolCalls) ? toolCalls : [];
     if (text === undefined && calls.length === 0) {
       return makeEmpty();
@@ -682,7 +682,7 @@ class HistoryManager {
    *
    * @param {Object} model The model whose history to update.
    * @param {Array<Object>} messages The conversation so far.
-   * @param {Object|null|Optional<Object>} assistant The assistant message to append, if any.
+   * @param {Object|null} assistant The assistant message to append, if any.
    * @param {boolean} failed True if the turn failed or was cancelled.
    */
   recordHistory(model, messages, assistant, failed) {
@@ -692,7 +692,8 @@ class HistoryManager {
     if (failed && !model.getHistoryIncludeFailedTurns()) {
       return;
     }
-    const assistantMessage = unwrapOptional(assistant);
+    const assistantMessage = assistant === null || assistant === undefined ?
+      undefined : assistant;
     let final = messages.slice();
     if (assistantMessage !== undefined && assistantMessage !== null) {
       final.push(assistantMessage);
