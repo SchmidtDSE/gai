@@ -5,7 +5,7 @@
  */
 
 export {Model, ModelBuilder} from "./model.js";
-export {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+export {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 export {Prompt} from "./prompt.js";
 export {FetchTransportStrategy, TransportResponse} from "./transport.js";
 export {McpClientBuilder, McpError, McpToolDefinition} from "./mcp.js";

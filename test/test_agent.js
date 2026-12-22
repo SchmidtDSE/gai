@@ -5,7 +5,7 @@
  */
 
 import {Agent, AgentBuilder, ToolBuilder, TurnResponseType} from "gai";
-import {Optional, makeEmpty, makeOptionalOf} from "../js/optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "../js/support.js";
 import {AgentTurnResponseBuilder, RoundPlan, TurnSettler} from "../js/agent.js";
 import {
   makeAsk,

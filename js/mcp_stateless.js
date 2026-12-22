@@ -6,7 +6,7 @@
  */
 
 import {GAI_VERSION} from "./request.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   McpError,
   McpHttpExchange,

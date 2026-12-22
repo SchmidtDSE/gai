@@ -22,7 +22,7 @@ import {
   parseResponse,
 } from "./request.js";
 import {historyManager} from "./history.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   DEFAULT_TIMER,
   TOOL_CHOICES,
@@ -283,7 +283,7 @@ class Model {
      */
     self._history = historyManager.trimHistory(
       builder.getHistory(),
-      self._maxHistoryMessages.getOrDefault(null),
+      self._maxHistoryMessages,
     );
     /**
      * Callback for onThinkingStart, a no-op by default.
@@ -637,18 +637,18 @@ class Model {
     const self = this;
     requireNonEmptyString(message, "Message");
     const outbound = self._constructOutboundMessage(message);
-    const prompt = self._sendConversation(outbound, [], null);
+    const prompt = self._sendConversation(outbound, [], makeEmpty());
     prompt.getCompleteResponse().then(
       (content) => {
-        const assistant = historyManager.buildAssistantMessage(
-          content,
+        const assistantMaybe = historyManager.buildAssistantMessage(
+          makeOptionalOf(content),
           prompt.getToolCalls(),
-          prompt.getReasoning().getOrDefault(null),
+          prompt.getReasoning(),
           self.getHistoryIncludeReasoning(),
         );
-        historyManager.recordHistory(self, outbound, assistant.getOrDefault(null), false);
+        historyManager.recordHistory(self, outbound, assistantMaybe, false);
       },
-      () => historyManager.recordHistory(self, outbound, null, true),
+      () => historyManager.recordHistory(self, outbound, makeEmpty(), true),
     );
     return prompt;
   }
@@ -674,12 +674,12 @@ class Model {
    *
    * @private
    * @example
-   * const prompt = model._sendConversation([{role: "user", content: "hi"}], [], null);
+   * const prompt = model._sendConversation([{role: "user", content: "hi"}], [], makeEmpty());
    *
    * @param {Array<Object>} messages Non-empty chat messages in OpenAI format.
    * @param {Array<Object>} tools OpenAI tool definitions, possibly empty.
-   * @param {string|null} toolChoice Tool choice (auto, required or none) or null to leave it to
-   *     the provider. Must be null if there are no tools.
+   * @param {Optional<string>} toolChoice Tool choice (auto, required or none), empty to leave it
+   *     to the provider. Must be empty if there are no tools.
    * @param {function(Prompt): void} [onRetry] Called right after this model's own onRetry
    *     when a transient failure is about to be retried, or null for none.
    * @return {Prompt} Prompt whose getToolCalls lists any requested tools once resolved.
@@ -691,11 +691,9 @@ class Model {
     if (messages.length === 0) {
       throw new Error("Messages must not be empty.");
     }
-    if (toolChoice !== null) {
-      requireOneOf(toolChoice, "Tool choice", TOOL_CHOICES);
-    }
-    if (toolChoice !== null && tools.length === 0) {
-      throw new Error("Tool choice must be null when there are no tools.");
+    toolChoice.doIfPresent((x) => requireOneOf(x, "Tool choice", TOOL_CHOICES));
+    if (toolChoice.getIsPresent() && tools.length === 0) {
+      throw new Error("Tool choice must be empty when there are no tools.");
     }
     const safeOnRetry = getIfNoneOrDefault(onRetry, null);
     if (safeOnRetry !== null) {
@@ -815,9 +813,9 @@ class Model {
     } else {
       const parsed = outcome.result;
       state.setError(null);
-      state.setReasoning(parsed.getReasoning().getOrDefault(null));
+      parsed.getReasoning().doIfPresent((x) => state.setReasoning(x));
       state.setToolCalls(parsed.getToolCalls());
-      state.setFinishReason(parsed.getFinishReason().getOrDefault(null));
+      parsed.getFinishReason().doIfPresent((x) => state.setFinishReason(x));
       if (parsed.getReasoning().getIsPresent()) {
         self._fire(self._onReasoning, prompt);
       }

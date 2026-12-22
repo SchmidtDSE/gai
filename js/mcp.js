@@ -40,7 +40,7 @@ import {
   requirePositiveInteger,
   requireResponseStrategy,
 } from "./validation.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * The interface of a client for one MCP server, which McpClientBuilder.build returns. It is a

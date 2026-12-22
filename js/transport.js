@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * Strategy for sending a request, allowing the network to be replaced in tests.

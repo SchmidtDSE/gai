@@ -6,7 +6,7 @@
  */
 
 import {ToolAbortSignal, ToolBuilder, toAbortSignalView} from "./tool.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   deepFreezeJsonCopy,
   getArrayOrDefault,
@@ -209,7 +209,7 @@ class JsonRpcResponseParser {
   getMessage() {
     const self = this;
     const contentType = getStringOrDefault(
-      self._response.getHeader("content-type").getOrDefault(undefined),
+      self._response.getHeader("content-type").getOrDefault(""),
       "",
     ).toLowerCase();
     const body = self._response.getBody();

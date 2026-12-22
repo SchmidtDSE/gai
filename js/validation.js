@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * Check that a value is a non-empty string.

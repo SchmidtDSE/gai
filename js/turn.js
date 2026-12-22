@@ -5,7 +5,7 @@
  */
 
 import {CANCELLED_REASON} from "./tool.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {deepFreezeJsonCopy, deepJsonCopy} from "./validation.js";
 
 /**

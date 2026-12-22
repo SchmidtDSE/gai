@@ -5,7 +5,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   DEFAULT_TIMER,
   deepFreezeJsonCopy,
@@ -602,14 +602,14 @@ class Tool {
    */
   _startTimer(controller) {
     const self = this;
-    const executeTimeout = self._executeTimeout.getOrDefault(undefined);
-    if (executeTimeout === undefined) {
-      return null;
-    } else {
+    const timeoutMaybe = self._executeTimeout;
+    if (timeoutMaybe.getIsPresent()) {
       return self._timer.set(
         () => controller.abort(self._makeTimeoutError()),
-        executeTimeout * 1000,
+        timeoutMaybe.get() * 1000,
       );
+    } else {
+      return null;
     }
   }
 
@@ -621,7 +621,7 @@ class Tool {
    */
   _makeTimeoutError() {
     const self = this;
-    const seconds = self._executeTimeout.getOrDefault(undefined);
+    const seconds = self._executeTimeout.get();
     return makeTimeoutAbortError(`Tool ${self._name} timed out after ${seconds} seconds.`);
   }
 
@@ -1239,7 +1239,7 @@ class ToolPropertyBuilder {
    */
   _raiseError(reason) {
     const self = this;
-    throw new Error(`Property ${self._name.getOrDefault(undefined)} is not valid. ${reason}`);
+    throw new Error(`Property ${self._name.get()} is not valid. ${reason}`);
   }
 
   /**
@@ -1251,19 +1251,20 @@ class ToolPropertyBuilder {
     const self = this;
     const type = self._type.get();
     const isScalarType = PROPERTY_TYPES.includes(type);
-    const values = self._enumValues.getOrDefault(undefined);
-    const defaultValue = self._defaultValue.getOrDefault(undefined);
+    const valuesMaybe = self._enumValues;
+    const defaultMaybe = self._defaultValue;
+    const hasValues = valuesMaybe.getIsPresent();
+    const hasDefault = defaultMaybe.getIsPresent();
 
-    if (values !== undefined && !isScalarType) {
+    if (hasValues && !isScalarType) {
       self._raiseError("Enum values are only allowed for scalar types.");
-    } else if (values !== undefined && !values.every((x) => isValueOfType(x, type))) {
+    } else if (hasValues && !valuesMaybe.get().every((x) => isValueOfType(x, type))) {
       self._raiseError(`Enum values must all be of type ${type}.`);
-    } else if (defaultValue !== undefined && !isScalarType) {
+    } else if (hasDefault && !isScalarType) {
       self._raiseError("A default value is only allowed for scalar types.");
-    } else if (defaultValue !== undefined && !isValueOfType(defaultValue, type)) {
+    } else if (hasDefault && !isValueOfType(defaultMaybe.get(), type)) {
       self._raiseError(`Default value must be of type ${type}.`);
-    } else if (values !== undefined && defaultValue !== undefined &&
-        !values.includes(defaultValue)) {
+    } else if (hasValues && hasDefault && !valuesMaybe.get().includes(defaultMaybe.get())) {
       self._raiseError("Default value must be one of the enum values.");
     }
   }
@@ -1568,26 +1569,14 @@ class ToolObjectParamsBuilder {
    */
   _buildPropertySchema(property) {
     const self = this;
-    const enumValues = property.getEnumValues().getOrDefault(undefined);
-    const defaultValue = property.getDefaultValue().getOrDefault(undefined);
-    const itemsType = property.getItemsType().getOrDefault(undefined);
-    const itemsParams = property.getItemsParams().getOrDefault(undefined);
-    const objectParams = property.getObjectParams().getOrDefault(undefined);
     const schema = {type: property.getType(), description: property.getDescription()};
-    if (enumValues !== undefined) {
-      schema.enum = enumValues;
-    }
-    if (defaultValue !== undefined) {
-      schema.default = defaultValue;
-    }
-    if (itemsType !== undefined) {
-      schema.items = Object.freeze({type: itemsType});
-    } else if (itemsParams !== undefined) {
-      schema.items = itemsParams;
-    }
-    if (objectParams !== undefined) {
-      Object.assign(schema, objectParams, {description: property.getDescription()});
-    }
+    property.getEnumValues().doIfPresent((x) => schema.enum = x);
+    property.getDefaultValue().doIfPresent((x) => schema.default = x);
+    property.getItemsParams().doIfPresent((x) => schema.items = x);
+    property.getItemsType().doIfPresent((x) => schema.items = Object.freeze({type: x}));
+    property.getObjectParams().doIfPresent((x) => {
+      Object.assign(schema, x, {description: property.getDescription()});
+    });
     return Object.freeze(schema);
   }
 }

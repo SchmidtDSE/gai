@@ -9,8 +9,13 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {getJsonTextOrDefault, isPlainObject, tryParseJson} from "./validation.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {
+  getJsonTextOrDefault,
+  getStringOrDefault,
+  isPlainObject,
+  tryParseJson,
+} from "./validation.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /** The automaton has settled on what to keep. */
 const STATE_DONE = 0;
@@ -159,7 +164,7 @@ class ConversationSanitizer {
 class ConversationTrimmer {
   /**
    * @param {Array<Object>} messages The conversation to trim.
-   * @param {number|null} maxMessages Maximum number of messages or null for no limit.
+   * @param {Optional<number>} maxMessages Maximum number of messages, empty for no limit.
    */
   constructor(messages, maxMessages) {
     this._messages = messages;
@@ -168,7 +173,7 @@ class ConversationTrimmer {
     this._cut = 0;
     this._seenRoundStart = false;
     this._state = STATE_TRIMMING;
-    if (maxMessages === null || messages.length <= maxMessages) {
+    if (!maxMessages.getIsPresent() || messages.length <= maxMessages.get()) {
       this._state = STATE_DONE;
     }
   }
@@ -223,7 +228,7 @@ class ConversationTrimmer {
    */
   _processRoundStart(index) {
     const remaining = this._messages.length - index;
-    if (remaining <= this._maxMessages) {
+    if (remaining <= this._maxMessages.get()) {
       this._cut = index;
       this._seenRoundStart = true;
       return;
@@ -606,7 +611,7 @@ class HistoryManager {
    * valid. If a single round exceeds the cap it is kept whole.
    *
    * @param {Array<Object>} messages The conversation to trim.
-   * @param {number|null} maxMessages Maximum number of messages or null for no limit.
+   * @param {Optional<number>} maxMessages Maximum number of messages, empty for no limit.
    * @return {Array<Object>} The trimmed conversation (a new array).
    */
   trimHistory(messages, maxMessages) {
@@ -620,20 +625,21 @@ class HistoryManager {
   /**
    * Build the assistant message for the end of a turn.
    *
-   * @param {string|null} content Text the model produced, empty for none.
+   * @param {Optional<string>} content Text the model produced, empty for none.
    * @param {Array<Object>} toolCalls Tool calls the model made, in OpenAI wire format.
-   * @param {string|null} reasoning The reasoning text, if any.
+   * @param {Optional<string>} reasoning The reasoning text, if any.
    * @param {boolean} includeReasoning Whether to include the reasoning text.
    * @return {Optional<Object>} The assistant message, or empty when there is nothing to record.
    */
   buildAssistantMessage(content, toolCalls, reasoning, includeReasoning) {
-    const text = typeof content === "string" ? content : undefined;
-    const think = typeof reasoning === "string" ? reasoning : undefined;
+    const text = getStringOrDefault(content.getOrDefault(""), "");
+    const think = getStringOrDefault(reasoning.getOrDefault(""), "");
+    const hasText = content.getIsPresent() && typeof content.get() === "string";
     const calls = Array.isArray(toolCalls) ? toolCalls : [];
-    if (text === undefined && calls.length === 0) {
+    if (!hasText && calls.length === 0) {
       return makeEmpty();
     }
-    const message = {role: "assistant", content: text === undefined ? null : text};
+    const message = {role: "assistant", content: hasText ? text : null};
     if (calls.length > 0) {
       message.tool_calls = calls.map((call) => ({
         id: call.getId ? call.getId() : call.id,
@@ -644,7 +650,7 @@ class HistoryManager {
         },
       }));
     }
-    if (includeReasoning && typeof think === "string" && think !== "") {
+    if (includeReasoning && think !== "") {
       message.reasoning = think;
     }
     return makeOptionalOf(message);
@@ -682,7 +688,7 @@ class HistoryManager {
    *
    * @param {Object} model The model whose history to update.
    * @param {Array<Object>} messages The conversation so far.
-   * @param {Object|null} assistant The assistant message to append, if any.
+   * @param {Optional<Object>} assistant The assistant message to append, if any.
    * @param {boolean} failed True if the turn failed or was cancelled.
    */
   recordHistory(model, messages, assistant, failed) {
@@ -692,15 +698,10 @@ class HistoryManager {
     if (failed && !model.getHistoryIncludeFailedTurns()) {
       return;
     }
-    const assistantMessage = assistant === null || assistant === undefined ?
-      undefined : assistant;
     let final = messages.slice();
-    if (assistantMessage !== undefined && assistantMessage !== null) {
-      final.push(assistantMessage);
-    }
+    assistant.doIfPresent((x) => final.push(x));
     final = this.dropUnansweredToolRounds(final);
-    const maxMessages = model.getMaxHistoryMessages();
-    final = this.trimHistory(final, maxMessages.getOrDefault(null));
+    final = this.trimHistory(final, model.getMaxHistoryMessages());
     model._setHistory(final);
   }
 }

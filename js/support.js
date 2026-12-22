@@ -1,9 +1,8 @@
 /**
- * Optional value: either present, or absent.
+ * Support utilities and the Optional value, which is either present or absent.
  *
- * Used as a return type (and the internal representation behind it) wherever a value may
- * be unset, instead of null. Following the usual Optional contract, parameters stay
- * nullable; Optionals are constructed by the builder from what was set or cleared.
+ * Optional is used wherever a value may be unset, instead of null. Public setters accept raw
+ * values and wrap them, while internal methods pass Optionals through.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -153,6 +152,23 @@ function makeEmpty() {
 }
 
 /**
+ * Check that a value was given.
+ *
+ * @example
+ * assertGiven(0, "Count");  // passes
+ * assertGiven(null, "Count");  // throws
+ *
+ * @param {*} value The value to check.
+ * @param {string} name Name of the value, used in the error message.
+ * @throws {Error} If the value is null or undefined.
+ */
+function assertGiven(value, name) {
+  if (value === null || value === undefined) {
+    throw new Error(`${name} must not be null or undefined.`);
+  }
+}
+
+/**
  * Make an optional holding a value.
  *
  * @example
@@ -163,10 +179,8 @@ function makeEmpty() {
  * @throws {Error} If the value is null or undefined.
  */
 function makeOptionalOf(value) {
-  if (value === null || value === undefined) {
-    throw new Error("makeOptionalOf requires a non-null value.");
-  }
+  assertGiven(value, "makeOptionalOf value");
   return new Optional(false, value);
 }
 
-export {Optional, makeEmpty, makeOptionalOf};
+export {Optional, assertGiven, makeEmpty, makeOptionalOf};

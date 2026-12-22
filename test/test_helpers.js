@@ -12,7 +12,7 @@ import {
   ToolObjectParamsBuilder,
   TransportResponse,
 } from "gai";
-import {Optional, makeEmpty, makeOptionalOf} from "../js/optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "../js/support.js";
 
 /**
  * Create a canned OpenAI style response body.
@@ -151,10 +151,10 @@ function makeMockModel(replies) {
       conversations.push({
         messages: JSON.parse(JSON.stringify(messages)),
         tools: tools,
-        toolChoice: toolChoice,
+        toolChoice: toolChoice.getOrDefault(null),
         onRetry: onRetry,
       });
-      toolChoices.push(toolChoice);
+      toolChoices.push(toolChoice.getOrDefault(null));
       const users = messages.filter((x) => x.role === "user");
       const message = users[users.length - 1].content;
       calls.push(message);
@@ -229,7 +229,8 @@ function makeMockModel(replies) {
       promise.catch(() => {});
       return prompt;
     },
-    sendMessage: (message) => model._sendConversation([{role: "user", content: message}], [], null),
+    sendMessage: (message) =>
+      model._sendConversation([{role: "user", content: message}], [], makeEmpty()),
   };
   return model;
 }

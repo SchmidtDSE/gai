@@ -1,15 +1,16 @@
 /**
- * Tests for Optional, makeEmpty and makeOptionalOf.
+ * Tests for Optional, makeEmpty, makeOptionalOf and assertGiven.
  *
  * @license BSD, see LICENSE.md.
  */
 
 import {Optional, makeEmpty, makeOptionalOf} from "gai";
+import {assertGiven} from "../js/support.js";
 
 /**
  * Register the Optional tests with QUnit.
  */
-function buildOptionalTests() {
+function buildSupportTests() {
   QUnit.module("Optional", function () {
     QUnit.test("makeEmpty is empty", function (assert) {
       const opt = makeEmpty();
@@ -18,9 +19,15 @@ function buildOptionalTests() {
     });
 
     QUnit.test("makeOptionalOf requires a value", function (assert) {
-      assert.throws(() => makeOptionalOf(null), /non-null/);
-      assert.throws(() => makeOptionalOf(undefined), /non-null/);
+      assert.throws(() => makeOptionalOf(null), /must not be null or undefined/);
+      assert.throws(() => makeOptionalOf(undefined), /must not be null or undefined/);
       assert.strictEqual(makeOptionalOf(5).getIsPresent(), true);
+    });
+
+    QUnit.test("assertGiven rejects only null and undefined", function (assert) {
+      assert.throws(() => assertGiven(null, "Count"), /Count must not be null/);
+      assert.throws(() => assertGiven(undefined, "Count"), /Count must not be null/);
+      [0, "", false].forEach((x) => assertGiven(x, "Count"));
     });
 
     QUnit.test("get returns the value or throws", function (assert) {
@@ -67,4 +74,4 @@ function buildOptionalTests() {
   });
 }
 
-export {buildOptionalTests};
+export {buildSupportTests};

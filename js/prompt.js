@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * Source of chat identifiers which are unique within this page.

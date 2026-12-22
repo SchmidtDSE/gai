@@ -19,7 +19,7 @@ import {
   isPlainObject,
   requireNonEmptyString,
 } from "./validation.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * The protocol revision this client asks for.
@@ -480,7 +480,7 @@ class McpSessionClient {
       const reply = await self._request("initialize", params, signal, false);
       const version = self._getSupportedVersion(reply.getResult());
       const sessionId = reply.getResponse().getHeader("mcp-session-id");
-      session.setSessionId(getStringOrDefault(sessionId.getOrDefault(undefined), null, false));
+      session.setSessionId(getStringOrDefault(sessionId.getOrDefault(""), null, false));
       session.setProtocolVersion(version);
       await self._exchange.notify(
         "notifications/initialized",

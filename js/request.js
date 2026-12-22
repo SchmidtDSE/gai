@@ -5,7 +5,7 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {ToolCall} from "./tool.js";
 import {
   getArrayOrDefault,
@@ -102,12 +102,12 @@ function buildRequestMessage(message, isCached) {
  * Prompt caching marks only the first user message so the cached prefix stays stable.
  *
  * @example
- * buildRequestBody(model, [{role: "user", content: "hi"}], [], null);
+ * buildRequestBody(model, [{role: "user", content: "hi"}], [], makeEmpty());
  *
  * @param {Model} model Model whose values are read through its getters.
  * @param {Array<Object>} messages Chat messages in OpenAI format.
  * @param {Array<Object>} tools OpenAI tool definitions, omitted from the body if empty.
- * @param {string|null} toolChoice Tool choice, omitted from the body if null.
+ * @param {Optional<string>} toolChoice Tool choice, omitted from the body if empty.
  * @return {string} JSON string to send.
   *
   * @private
@@ -138,8 +138,8 @@ function buildRequestBody(model, messages, tools, toolChoice) {
   if (tools.length > 0) {
     body.tools = tools;
   }
-  if (toolChoice !== null) {
-    body.tool_choice = toolChoice;
+  if (toolChoice.getIsPresent()) {
+    body.tool_choice = toolChoice.get();
   }
   const seed = model.getSeed();
   if (seed.getIsPresent()) {

@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ModelBuilder} from "gai";
+import {ModelBuilder, makeEmpty, makeOptionalOf} from "gai";
 import {
   buildRequestBody,
   GAI_VERSION,
@@ -189,7 +189,8 @@ function buildRequestTests() {
       const model = builder.build();
       const headers = buildRequestHeaders(model, "https://example.com");
       assert.deepEqual(headers, {"Content-Type": "application/json"});
-      assert.ok(buildRequestBody(model, [{role: "user", content: "x"}], [], null).length > 0);
+      const messages = [{role: "user", content: "x"}];
+      assert.ok(buildRequestBody(model, messages, [], makeEmpty()).length > 0);
     });
   });
 
@@ -198,7 +199,8 @@ function buildRequestTests() {
     const tools = [{type: "function", function: {name: "t"}}];
 
     QUnit.test("tools and tool_choice are omitted when not given", function (assert) {
-      const body = JSON.parse(buildRequestBody(makeModel(makeMock("x")), messages, [], null));
+      const model = makeModel(makeMock("x"));
+      const body = JSON.parse(buildRequestBody(model, messages, [], makeEmpty()));
       assert.notOk("tools" in body);
       assert.notOk("tool_choice" in body);
       assert.deepEqual(body.messages, messages);
@@ -206,7 +208,7 @@ function buildRequestTests() {
 
     QUnit.test("tools and tool_choice are sent when given", function (assert) {
       const model = makeModel(makeMock("x"));
-      const body = JSON.parse(buildRequestBody(model, messages, tools, "auto"));
+      const body = JSON.parse(buildRequestBody(model, messages, tools, makeOptionalOf("auto")));
       assert.deepEqual(body.tools, tools);
       assert.strictEqual(body.tool_choice, "auto");
     });
@@ -220,7 +222,7 @@ function buildRequestTests() {
         {role: "assistant", content: null, tool_calls: []},
         {role: "tool", tool_call_id: "c", content: "r"},
       ];
-      const body = JSON.parse(buildRequestBody(model, conversation, [], null));
+      const body = JSON.parse(buildRequestBody(model, conversation, [], makeEmpty()));
       assert.deepEqual(body.messages[0].content, [
         {type: "text", text: "hi", cache_control: {type: "ephemeral"}},
       ]);
