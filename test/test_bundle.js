@@ -103,6 +103,41 @@ function buildBundleTests(label, api) {
       assert.ok(mock.calls[1].message.includes("10"));
     });
 
+    QUnit.test("helper strategies stop a weak-model lookup loop", async function (assert) {
+      const repeated = [{id: "call_1", name: "read", arguments: {q: "same"}}];
+      const mock = makeMock([
+        async () => makeToolCallBody(repeated),
+        async () => makeToolCallBody([{id: "call_2", name: "read", arguments: {q: "same"}}]),
+        async () => makeToolCallBody([{id: "call_3", name: "read", arguments: {q: "same"}}]),
+        async () => makeBody("summary of attempts"),
+      ]);
+
+      const modelBuilder = new api.ModelBuilder();
+      modelBuilder.setTransportStrategy(mock);
+      const model = modelBuilder.build();
+
+      let executions = 0;
+      const toolBuilder = new api.ToolBuilder();
+      toolBuilder.setName("read");
+      toolBuilder.setDescription("Read something.");
+      toolBuilder.setLookup(true);
+      toolBuilder.setExecute(async () => {
+        executions += 1;
+        return "the value";
+      });
+
+      const agentBuilder = new api.AgentBuilder();
+      agentBuilder.setModel(model);
+      agentBuilder.addTool(toolBuilder.build());
+      new api.HelperStore(agentBuilder).addRepeatedLookup();
+      const agent = agentBuilder.build();
+
+      const turn = agent.send("Look it up.");
+      await turn.getCompleteLog();
+      assert.strictEqual(executions, 1, "the repeated lookups never ran");
+      assert.ok(turn.isCheckpoint(), "two skips ended the turn as a checkpoint");
+    });
+
     QUnit.test("mcp client lists and calls a tool with a mock", async function (assert) {
       const mock = makeMcpMock({
         "initialize": makeInitializeReply("session-1"),

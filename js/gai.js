@@ -10,6 +10,7 @@ export {Prompt} from "./prompt.js";
 export {FetchTransportStrategy, TransportResponse} from "./transport.js";
 export {McpClientBuilder, McpError, McpToolDefinition} from "./mcp.js";
 export {Agent, AgentBuilder, AgentToolChoice} from "./agent.js";
+export {HelperStore} from "./helper_strategies.js";
 export {Turn, TurnResponse, TurnResponseType} from "./turn.js";
 export {
   NoOpAbortSignal,

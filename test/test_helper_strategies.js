@@ -1,0 +1,674 @@
+/**
+ * Tests for the agent helper strategies: hook wiring, stacking, directives and the built-in
+ * strategies in js/helper_strategies.js registered through HelperStore.
+ *
+ * @license BSD, see LICENSE.md.
+ */
+
+import {McpClientBuilder, McpToolDefinition} from "mcp";
+import {AgentBuilder, HelperStore, ToolBuilder} from "gai";
+import {
+  getRejection,
+  makeMock,
+  makeMockModel,
+  makeModel,
+  makeMcpMock,
+  makeToolCallBody,
+} from "test_helpers";
+
+/**
+ * Body for a plain assistant reply.
+ *
+ * @param {string} content The reply text.
+ * @return {string} The JSON body.
+ */
+function replyBody(content) {
+  return JSON.stringify({choices: [{message: {role: "assistant", content}}]});
+}
+
+/**
+ * Body for a tool call reply.
+ *
+ * @param {string} name Tool name to call.
+ * @param {number} [id] Call id number.
+ * @param {Object|string} [arguments] Arguments, an empty object by default.
+ * @return {string} The JSON body.
+ */
+function toolBody(name, id, args) {
+  return makeToolCallBody([
+    {id: `call_${id || 1}`, name, arguments: args === undefined ? {} : args},
+  ]);
+}
+
+/**
+ * Make a tool which succeeds with a fixed result.
+ *
+ * @param {string} name Tool name.
+ * @param {string} result Result text on each call.
+ * @param {Array<number>} [counter] Optional counter incremented on each execute.
+ * @param {boolean} [lookup] True to mark the tool as a lookup.
+ * @return {Object} The built tool.
+ */
+function makeEchoTool(name, result, counter, lookup) {
+  const builder = new ToolBuilder();
+  builder.setName(name);
+  builder.setDescription("Echoes a fixed result.");
+  builder.setExecute(async () => {
+    if (counter) {
+      counter.push(1);
+    }
+    return result;
+  });
+  if (lookup) {
+    builder.setLookup(true);
+  }
+  return builder.build();
+}
+
+/**
+ * Make an agent over the given mock model and register helper strategies on it.
+ *
+ * @param {Object} model The mock model.
+ * @param {Array<Object>} tools The tools to add.
+ * @param {function(AgentBuilder): void=} configure Optional builder configuration.
+ * @return {Object} The built agent.
+ */
+function makeAgent(model, tools, configure) {
+  const builder = new AgentBuilder();
+  builder.setModel(model);
+  for (const tool of tools) {
+    builder.addTool(tool);
+  }
+  if (configure) {
+    configure(builder);
+  }
+  return builder.build();
+}
+
+/**
+ * Get the tool-call log entries of a turn, parsed as JSON.
+ *
+ * @param {Array<Object>} log The complete log.
+ * @return {Array<Object>} The parsed tool-call entries.
+ */
+function toolLogEntries(log) {
+  return log.filter((x) => x.getType() === "toolCall").map((x) => JSON.parse(x.getPayload()));
+}
+
+/**
+ * Register the helper strategy tests with QUnit.
+ */
+function buildHelperStrategyTests() {
+  QUnit.module("Helper strategies", function () {
+    QUnit.test("the modelResponse hook runs before tools run", async function (assert) {
+      const seen = [];
+      const executions = [];
+      const blocker = {
+        modelResponse(context) {
+          seen.push(context.getPlan().isFinal());
+          if (context.getToolCalls().length === 0) {
+            return undefined;
+          }
+          return {
+            type: "answer",
+            callId: context.getToolCalls()[0].getId(),
+            text: "answered by helper",
+          };
+        },
+      };
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
+        {content: "done"},
+      ]);
+      const agent = makeAgent(model, [makeEchoTool("echo", "real", executions)],
+        (builder) => builder.addHelperStrategy(blocker));
+      const log = await agent.send("go").getCompleteLog();
+      assert.strictEqual(executions.length, 0, "the tool never ran");
+      assert.strictEqual(seen.length, 2, "hook ran in both rounds");
+      const entries = toolLogEntries(log);
+      assert.strictEqual(entries[0].result, "answered by helper");
+      assert.true(entries[0].fromHelper, "log entry is marked fromHelper");
+      assert.deepEqual(model.conversations[1].messages.at(-1),
+        {role: "tool", tool_call_id: "call_1", content: "answered by helper"});
+    });
+
+    QUnit.test("the toolRound hook sees the entries and fires per answered round",
+      async function (assert) {
+        const seen = [];
+        const observer = {
+          toolRound(context) {
+            seen.push(context.getEntries().map((x) => x.result));
+          },
+        };
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
+          {content: "done"},
+        ]);
+        const agent = makeAgent(model, [makeEchoTool("echo", "real")],
+          (builder) => builder.addHelperStrategy(observer));
+        await agent.send("go").getCompleteLog();
+        assert.deepEqual(seen, [["real"]]);
+      });
+
+    QUnit.test("rewrite directives compose in registration order", async function (assert) {
+      const first = {
+        modelResponse: () => ({type: "rewrite", content: "first"}),
+      };
+      const second = {
+        modelResponse: (context) => {
+          assert.strictEqual(context.getContent().getValue(), "first",
+            "second strategy sees the first rewrite");
+          return {type: "rewrite", content: "second"};
+        },
+      };
+      const model = makeMockModel([{content: "original"}]);
+      const agent = makeAgent(model, [], (builder) => {
+        builder.addHelperStrategy(first);
+        builder.addHelperStrategy(second);
+      });
+      const log = await agent.send("go").getCompleteLog();
+      assert.strictEqual(log[0].getPayload(), "second");
+    });
+
+    QUnit.test("an invalid directive fails the turn with a descriptive error",
+      async function (assert) {
+        const bad = {modelResponse: () => ({type: "nope"})};
+        const model = makeMockModel([{content: "hi"}]);
+        const agent = makeAgent(model, [], (builder) => builder.addHelperStrategy(bad));
+        const error = await getRejection(agent.send("go").getCompleteLog());
+        assert.true(/unknown type "nope"/.test(error.message));
+      });
+
+    QUnit.test("addHelperStrategy validates the strategy shape", function (assert) {
+      const builder = new AgentBuilder();
+      assert.throws(() => builder.addHelperStrategy(null), /plain object/);
+      assert.throws(() => builder.addHelperStrategy([]), /plain object/);
+      assert.throws(() => builder.addHelperStrategy({}),
+        /needs a "modelResponse" or a "toolRound"/);
+      assert.throws(() => builder.addHelperStrategy({modelResponse: 42}),
+        /"modelResponse" must be a function/);
+      assert.throws(() => builder.addHelperStrategy({toolRound: "yes"}),
+        /"toolRound" must be a function/);
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+      builder.addHelperStrategy({modelResponse: () => undefined});
+      assert.strictEqual(builder.getHelperStrategies().length, 1);
+      builder.clearHelperStrategies();
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+    });
+
+    QUnit.test("HelperStore stacks the pre-provided helpers in call order and chains",
+      function (assert) {
+        const builder = new AgentBuilder();
+        const store = new HelperStore(builder);
+        assert.strictEqual(store.addArgumentRepair(), store, "chaining returns the store");
+        store.addTextToolCall().addEmptyReply().addAnnouncedCheck()
+          .addRepeatedLookup().addSameResult().addAllToolFailsNudge("x")
+          .addStopOnFailedTurns(3, true);
+        assert.strictEqual(builder.getHelperStrategies().length, 8);
+      });
+
+    QUnit.test("HelperStore needs an agent builder", function (assert) {
+      assert.throws(() => new HelperStore(null), /HelperStore needs an AgentBuilder/);
+      assert.throws(() => new HelperStore({}), /HelperStore needs an AgentBuilder/);
+    });
+
+    QUnit.test("per-turn state is fresh for each turn", async function (assert) {
+      const oncePerTurn = {
+        modelResponse(context) {
+          if (context.getPlan().isFinal()) {
+            return undefined;
+          }
+          const state = context.getState();
+          if (state.used === true) {
+            return undefined;
+          }
+          state.used = true;
+          return {type: "reprompt", message: "please try again"};
+        },
+      };
+      const model = makeMockModel([
+        {content: ""},
+        {content: "first done"},
+        {content: ""},
+        {content: "second done"},
+      ]);
+      const agent = makeAgent(model, [], (builder) => builder.addHelperStrategy(oncePerTurn));
+      const first = await agent.send("one").getCompleteLog();
+      const second = await agent.send("two").getCompleteLog();
+      const firstChat = first.filter((x) => x.getType() === "chat").map((x) => x.getPayload());
+      const secondChat = second.filter((x) => x.getType() === "chat").map((x) => x.getPayload());
+      assert.deepEqual(firstChat, ["first done"]);
+      assert.deepEqual(secondChat, ["second done"], "the re-prompt fires again on a new turn");
+    });
+
+    QUnit.test("a reprompt round stays out of the history", async function (assert) {
+      const repromptOnce = {
+        modelResponse(context) {
+          const state = context.getState();
+          if (state.used === true || context.getPlan().isFinal()) {
+            return undefined;
+          }
+          state.used = true;
+          return {type: "reprompt", message: "transient please"};
+        },
+      };
+      const transport = makeMock([
+        async () => replyBody("first answer"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [], (builder) => builder.addHelperStrategy(repromptOnce));
+      await agent.send("go").getCompleteLog();
+      const history = model.getHistory();
+      assert.notOk(history.some((x) => x.content === "transient please"));
+    });
+
+    QUnit.test("an inject directive appends a transient user message", async function (assert) {
+      const injectOnce = {
+        toolRound(context) {
+          if (context.getEntries().length === 0) {
+            return undefined;
+          }
+          const state = context.getState();
+          if (state.used === true) {
+            return undefined;
+          }
+          state.used = true;
+          return {type: "inject", message: "nudge from helper"};
+        },
+      };
+      const transport = makeMock([
+        async () => toolBody("echo", 1),
+        async () => replyBody("done"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [makeEchoTool("echo", "real")],
+        (builder) => builder.addHelperStrategy(injectOnce));
+      await agent.send("go").getCompleteLog();
+      const secondRound = JSON.parse(transport.calls[1].message);
+      assert.ok(secondRound.messages.some(
+        (x) => x.role === "user" && x.content === "nudge from helper"));
+      assert.notOk(model.getHistory().some((x) => x.content === "nudge from helper"));
+    });
+
+    QUnit.test("a checkpoint directive ends the turn as a resumable checkpoint",
+      async function (assert) {
+        const stop = {toolRound: () => ({type: "checkpoint"})};
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
+          {content: "Wrapped up."},
+        ]);
+        const agent = makeAgent(model, [makeEchoTool("echo", "real")],
+          (builder) => builder.addHelperStrategy(stop));
+        const turn = agent.send("go");
+        await turn.getCompleteLog();
+        assert.ok(turn.isCheckpoint(), "turn ended as a checkpoint");
+        const resumed = agent.resume(turn, "continue");
+        await resumed.getCompleteLog();
+      });
+
+    QUnit.test("a checkpoint directive with an error rejects without another model call",
+      async function (assert) {
+        const stop = {toolRound: () => ({type: "checkpoint", error: "stop right there"})};
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
+          {content: "never reached"},
+        ]);
+        const agent = makeAgent(model, [makeEchoTool("echo", "real")],
+          (builder) => builder.addHelperStrategy(stop));
+        const error = await getRejection(agent.send("go").getCompleteLog());
+        assert.strictEqual(error.message, "stop right there");
+        assert.strictEqual(model.conversations.length, 1, "no wrap-up round was made");
+      });
+
+    QUnit.test("helper strategies are ignored on the wrap-up round", async function (assert) {
+      const noFinal = {
+        modelResponse(context) {
+          if (context.getPlan().isFinal()) {
+            return {type: "reprompt", message: "must not be asked"};
+          }
+          return undefined;
+        },
+      };
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
+        {content: "summary"},
+      ]);
+      const agent = makeAgent(model, [makeEchoTool("echo", "real")], (builder) => {
+        builder.setTurnMaxTools(1);
+        builder.addHelperStrategy(noFinal);
+      });
+      const turn = agent.send("go");
+      await turn.getCompleteLog();
+      assert.ok(turn.isCheckpoint(), "the turn resolved as a checkpoint");
+      assert.strictEqual(model.conversations.length, 2, "no third round was made");
+    });
+
+    QUnit.test("the lookup marking keeps polls repeatable but skips lookups",
+      async function (assert) {
+        const executions = [];
+        const lookup = makeEchoTool("read", "value", executions, true);
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "read", arguments: {q: "a"}}]},
+          {toolCalls: [{id: "call_2", name: "read", arguments: {q: "a"}}]},
+          {content: "done"},
+        ]);
+        const agent = makeAgent(model, [lookup],
+          (builder) => new HelperStore(builder).addRepeatedLookup());
+        await agent.send("go").getCompleteLog();
+        assert.strictEqual(executions.length, 1, "the repeated lookup never ran");
+      });
+
+    QUnit.test("different lookup arguments run again", async function (assert) {
+      const executions = [];
+      const lookup = makeEchoTool("read", "value", executions, true);
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "read", arguments: {q: "a"}}]},
+        {toolCalls: [{id: "call_2", name: "read", arguments: {q: "b"}}]},
+        {content: "done"},
+      ]);
+      const agent = makeAgent(model, [lookup],
+        (builder) => new HelperStore(builder).addRepeatedLookup());
+      await agent.send("go").getCompleteLog();
+      assert.strictEqual(executions.length, 2);
+    });
+
+    QUnit.test("repeated lookup ends the turn after two skips", async function (assert) {
+      const executions = [];
+      const lookup = makeEchoTool("read", "value", executions, true);
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "read", arguments: {q: "a"}}]},
+        {toolCalls: [{id: "call_2", name: "read", arguments: {q: "a"}}]},
+        {toolCalls: [{id: "call_3", name: "read", arguments: {q: "a"}}]},
+        {content: "summary"},
+      ]);
+      const agent = makeAgent(model, [lookup],
+        (builder) => new HelperStore(builder).addRepeatedLookup());
+      const turn = agent.send("go");
+      const log = await turn.getCompleteLog();
+      assert.strictEqual(executions.length, 1);
+      assert.ok(turn.isCheckpoint(), "two skips checkpointed the turn");
+      const skips = toolLogEntries(log).filter((x) => x.fromHelper);
+      assert.strictEqual(skips.length, 2);
+    });
+
+    QUnit.test("a repeated failing lookup is not skipped but fails the turn",
+      async function (assert) {
+        const failing = new ToolBuilder();
+        failing.setName("lookup");
+        failing.setDescription("Lookup which fails.");
+        failing.setExecute(async () => {
+          throw new Error("boom");
+        });
+        failing.setOnError(() => "it failed");
+        failing.setLookup(true);
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "lookup", arguments: {}}]},
+          {toolCalls: [{id: "call_2", name: "lookup", arguments: {}}]},
+          {content: "summary"},
+        ]);
+        const agent = makeAgent(model, [failing.build()], (builder) => {
+          const store = new HelperStore(builder).addRepeatedLookup();
+          store.addStopOnFailedTurns(2, true);
+        });
+        const turn = agent.send("go");
+        await turn.getCompleteLog();
+        assert.ok(turn.isCheckpoint(), "failed lookups do not count as successes to skip");
+      });
+
+    QUnit.test("same result ends the turn after eight identical rounds", async function (assert) {
+      const body = toolBody("poll", 1);
+      const transport = makeMock([
+        async () => body, async () => body, async () => body, async () => body,
+        async () => body, async () => body, async () => body, async () => body,
+        async () => replyBody("summary"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [makeEchoTool("poll", "same result")],
+        (builder) => new HelperStore(builder).addSameResult());
+      const turn = agent.send("go");
+      await turn.getCompleteLog();
+      assert.ok(turn.isCheckpoint(), "eight identical rounds checkpointed the turn");
+      const polls = toolLogEntries(await turn.getCompleteLog());
+      assert.strictEqual(polls.length, 8);
+    });
+
+    QUnit.test("a changed result resets the same-result streak", async function (assert) {
+      let call = 0;
+      const tool = new ToolBuilder();
+      tool.setName("poll");
+      tool.setDescription("Returns varying results.");
+      tool.setExecute(async () => {
+        call += 1;
+        return call === 5 ? "changed" : "same result";
+      });
+      const body = toolBody("poll", 1);
+      const transport = makeMock([
+        async () => body, async () => body, async () => body, async () => body, async () => body,
+        async () => body, async () => body, async () => body, async () => body, async () => body,
+        async () => body, async () => body,
+        async () => replyBody("summary"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [tool.build()], (builder) => {
+        builder.setTurnMaxTools(12);
+        new HelperStore(builder).addSameResult();
+      });
+      const turn = agent.send("go");
+      await turn.getCompleteLog();
+      assert.ok(turn.isCheckpoint(), "wrapped up at the tool limit, not by repetition");
+      assert.strictEqual(call, 12, "the tool ran every round; the changed result reset the streak");
+    });
+
+    QUnit.test("an empty reply is re-asked once", async function (assert) {
+      const transport = makeMock([
+        async () => replyBody(""),
+        async () => replyBody("recovered"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [],
+        (builder) => new HelperStore(builder).addEmptyReply());
+      await agent.send("go").getCompleteLog();
+      assert.strictEqual(transport.calls.length, 2);
+      const second = JSON.parse(transport.calls[1].message);
+      assert.ok(second.messages.some((x) => x.role === "user" && /empty/i.test(x.content)));
+      assert.notOk(model.getHistory().some((x) => /Your reply was empty/.test(x.content || "")));
+    });
+
+    QUnit.test("two empty replies resolve with the second one", async function (assert) {
+      const transport = makeMock([
+        async () => replyBody(""),
+        async () => replyBody(""),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [],
+        (builder) => new HelperStore(builder).addEmptyReply());
+      const log = await agent.send("go").getCompleteLog();
+      assert.strictEqual(transport.calls.length, 2, "the model was re-asked exactly once");
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.strictEqual(chat.getPayload(), "");
+    });
+
+    QUnit.test("tool calls written into the text are recovered", async function (assert) {
+      const body = JSON.stringify({
+        choices: [{
+          message: {
+            role: "assistant",
+            content: "<tool_call>{\"name\":\"calculate\",\"arguments\":{\"expression\":\"5+5\"}}" +
+              "</tool_call>",
+          },
+        }],
+      });
+      const executions = [];
+      const tool = makeEchoTool("calculate", "10", executions);
+      const transport = makeMock([
+        async () => body,
+        async () => replyBody("the answer is 10"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [tool],
+        (builder) => new HelperStore(builder).addTextToolCall());
+      const log = await agent.send("go").getCompleteLog();
+      assert.strictEqual(executions.length, 1, "the recovered call ran");
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.notOk(chat.getPayload().includes("<tool_call>"),
+        "the markup was stripped from the logged content");
+    });
+
+    QUnit.test("unrecoverable text passes through untouched", async function (assert) {
+      const transport = makeMock([
+        async () => replyBody("try <tool_call>{\"name\": \"x\" garbage}</tool_call> literally"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [],
+        (builder) => new HelperStore(builder).addTextToolCall());
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.ok(chat.getPayload().includes("garbage"), "an unparseable block is left alone");
+    });
+
+    QUnit.test("malformed arguments are repaired before they run", async function (assert) {
+      const executions = [];
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "echo", arguments: "{expression: \"5 + 5\""}]},
+        {content: "done"},
+      ]);
+      const agent = makeAgent(model, [makeEchoTool("echo", "ok", executions)],
+        (builder) => new HelperStore(builder).addArgumentRepair());
+      await agent.send("go").getCompleteLog();
+      assert.strictEqual(executions.length, 1, "the call ran after repair");
+    });
+
+    QUnit.test("unrepairable arguments become an empty object", async function (assert) {
+      const received = [];
+      const tool = new ToolBuilder();
+      tool.setName("echo");
+      tool.setDescription("Records arguments.");
+      tool.setExecute(async (args) => {
+        received.push(args);
+        return "ok";
+      });
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "echo", arguments: "not json at all"}]},
+        {content: "done"},
+      ]);
+      const agent = makeAgent(model, [tool.build()],
+        (builder) => new HelperStore(builder).addArgumentRepair());
+      await agent.send("go").getCompleteLog();
+      assert.deepEqual(received, [{}]);
+    });
+
+    QUnit.test("an announced check is re-asked once", async function (assert) {
+      const executions = [];
+      const transport = makeMock([
+        async () => replyBody("Let me also verify the result."),
+        async () => toolBody("echo", 2),
+        async () => replyBody("Verified."),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [makeEchoTool("echo", "10", executions)],
+        (builder) => new HelperStore(builder).addAnnouncedCheck());
+      await agent.send("go").getCompleteLog();
+      assert.strictEqual(transport.calls.length, 3);
+      const second = JSON.parse(transport.calls[1].message);
+      assert.ok(second.messages.some((x) =>
+        x.role === "user" && /announced a check/i.test(x.content)));
+    });
+
+    QUnit.test("consecutive failed rounds reject when autoCheckpoint is false",
+      async function (assert) {
+        const executions = [];
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
+          {toolCalls: [{id: "call_2", name: "boom", arguments: {}}]},
+          {content: "never reached"},
+        ]);
+        const boom = new ToolBuilder();
+        boom.setName("boom");
+        boom.setDescription("Always fails.");
+        boom.setExecute(async () => {
+          executions.push(1);
+          throw new Error("boom");
+        });
+        boom.setOnError(() => "it failed");
+        const agent = makeAgent(model, [boom.build()], (builder) => {
+          new HelperStore(builder).addStopOnFailedTurns(2, false);
+        });
+        const error = await getRejection(agent.send("go").getCompleteLog());
+        assert.strictEqual(executions.length, 2);
+        assert.true(/stopped after 2 consecutive rounds/.test(error.message));
+      });
+
+    QUnit.test("consecutive failed rounds checkpoint when autoCheckpoint is true",
+      async function (assert) {
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
+          {toolCalls: [{id: "call_2", name: "boom", arguments: {}}]},
+          {content: "Summary."},
+        ]);
+        const boom = new ToolBuilder();
+        boom.setName("boom");
+        boom.setDescription("Always fails.");
+        boom.setExecute(async () => {
+          throw new Error("boom");
+        });
+        boom.setOnError(() => "it failed");
+        const agent = makeAgent(model, [boom.build()], (builder) => {
+          new HelperStore(builder).addStopOnFailedTurns(2, true);
+        });
+        const turn = agent.send("go");
+        await turn.getCompleteLog();
+        assert.ok(turn.isCheckpoint());
+      });
+
+    QUnit.test("the all-fails nudge fires once per streak", async function (assert) {
+      const transport = makeMock([
+        async () => toolBody("boom", 1),
+        async () => toolBody("boom", 2),
+        async () => replyBody("gave up"),
+      ]);
+      const model = makeModel(transport);
+      const boom = new ToolBuilder();
+      boom.setName("boom");
+      boom.setDescription("Always fails.");
+      boom.setExecute(async () => {
+        throw new Error("boom");
+      });
+      boom.setOnError(() => "it failed");
+      const agent = makeAgent(model, [boom.build()], (builder) => {
+        new HelperStore(builder).addAllToolFailsNudge("Try something completely different.");
+      });
+      await agent.send("go").getCompleteLog();
+      const second = JSON.parse(transport.calls[1].message);
+      const nudges = second.messages.filter(
+        (x) => x.role === "user" && x.content === "Try something completely different.");
+      assert.strictEqual(nudges.length, 1);
+      assert.notOk(model.getHistory().some(
+        (x) => x.content === "Try something completely different."));
+    });
+
+    QUnit.test("MCP readOnlyHint marks tools as lookups", function (assert) {
+      const SCHEMA = {
+        type: "object",
+        properties: {sql: {type: "string", description: "The SQL."}},
+        required: ["sql"],
+      };
+      const annotated = new McpToolDefinition("query", "Run SQL.", SCHEMA, {readOnlyHint: true});
+      const plain = new McpToolDefinition("mutate", "Run SQL.", SCHEMA, {readOnlyHint: false});
+      const bare = new McpToolDefinition("copy", "Run SQL.", SCHEMA);
+      assert.true(annotated.getIsReadOnlyHint());
+      assert.false(plain.getIsReadOnlyHint());
+      assert.false(bare.getIsReadOnlyHint());
+      assert.deepEqual(annotated.getAnnotations().getValue(), {readOnlyHint: true});
+      const builder = new McpClientBuilder();
+      builder.setEndpoint("https://example.com/mcp");
+      builder.setTransportStrategy(makeMcpMock({}));
+      const client = builder.build();
+      assert.true(client.buildTool(annotated).getIsLookup(),
+        "readOnlyHint sets the lookup flag");
+      assert.false(client.buildTool(plain).getIsLookup());
+      assert.false(client.buildTool(bare).getIsLookup());
+    });
+  });
+}
+
+export {buildHelperStrategyTests};

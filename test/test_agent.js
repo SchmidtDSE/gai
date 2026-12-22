@@ -220,6 +220,7 @@ function buildAgentTests() {
         arguments: {expression: "5 + 5"},
         result: kalkerJson,
         error: false,
+        fromHelper: false,
       });
       assert.strictEqual(log[1].getPayload(), "5 + 5 = 10");
     });
@@ -722,16 +723,11 @@ function buildAgentTests() {
     });
 
     QUnit.test("an internal failure rejects the turn instead of hanging", async function (assert) {
-      let reads = 0;
       const brokenPrompt = {
         getCompleteResponse: async () => "text",
         getReasoning: () => makeEmpty(),
         getToolCalls: () => {
-          reads += 1;
-          if (reads > 1) {
-            throw new Error("broken prompt");
-          }
-          return [];
+          throw new Error("broken prompt");
         },
         getFinishReason: () => makeOptionalOf("stop"),
         cancel: () => {},

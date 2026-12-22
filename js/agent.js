@@ -7,7 +7,8 @@
 
 import {chatIdCounter} from "./prompt.js";
 import {fireCallback} from "./request.js";
-import {ToolRequest, ToolRequestAndCall, ToolRequestState, ToolRequestStatus} from "./tool.js";
+import {ToolCall, ToolRequest, ToolRequestAndCall, ToolRequestState, ToolRequestStatus}
+  from "./tool.js";
 import {Optional, assertGiven, makeEmpty, makeOptionalOf} from "./support.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {historyManager} from "./history.js";
@@ -55,21 +56,19 @@ const TRUNCATED_MARKER_SUFFIX = " characters omitted)";
 
 const MODEL_CALL_FAILED_ERROR = "The model call failed without an error.";
 
-const STOP_ON_FAIL_WRAP_UP_START = "You have had";
-
-/** End of the wrap-up message for a turn stopped on consecutive failed rounds. */
-const STOP_ON_FAIL_WRAP_UP_END = "consecutive rounds of failing tool calls. " +
-  "Summarize what you tried, what failed, and what remains to be done.";
+/** Wrap-up message for a turn a helper strategy asked to stop. */
+const HELPER_CHECKPOINT_WRAP_UP = "A helper strategy asked to stop the turn. Summarize " +
+  "what you tried, what failed, and what remains to be done without calling more tools.";
 
 /**
- * Make the error used when a turn stops on consecutive all-failed rounds.
+ * Make the error for a turn that asked for more tools in its wrap-up round after a helper
+ * strategy requested the stop.
  *
+ * @return {Error} The error describing why the turn stopped.
  * @private
- * @param {number} count The number of consecutive failed rounds that triggered the stop.
- * @return {Error} The error.
  */
-function makeStopOnFailedTurnsError(count) {
-  return new Error(`Agent stopped after ${count} consecutive rounds of failing tool calls.`);
+function makeHelperCheckpointStopError() {
+  return new Error("Agent stopped by a helper strategy in the wrap-up round.");
 }
 
 /**
@@ -440,10 +439,15 @@ function makeWrapUpMessage(count) {
  * @private
  */
 function getResponseToolCalls(response) {
-  return response.getPrompt().doIf(
-    (prompt) => prompt.getToolCalls(),
-    () => [],
-  );
+  const effective = response.getToolCalls();
+  if (effective.getIsPresent()) {
+    return effective.getValue();
+  } else {
+    return response.getPrompt().doIf(
+      (prompt) => prompt.getToolCalls(),
+      () => [],
+    );
+  }
 }
 
 /**
@@ -473,6 +477,78 @@ function makeErrorIfNone(error) {
   return getIfNoneOrDefault(error, new Error(MODEL_CALL_FAILED_ERROR));
 }
 
+/**
+ * Check that one helper strategy is an object with at least one hook method.
+ *
+ * @private
+ * @param {*} strategy The value to check.
+ * @param {number} index Its position in the builder's stack, for the error message.
+ * @throws {Error} If the strategy is not an object with a function modelResponse or toolRound.
+ */
+function requireHelperStrategy(strategy, index) {
+  const label = `Helper strategy ${index + 1}`;
+  const isObject = typeof strategy === "object" && strategy !== null && !Array.isArray(strategy);
+  if (!isObject) {
+    throw new Error(`${label} must be a plain object.`);
+  }
+  const model = strategy.modelResponse;
+  const round = strategy.toolRound;
+  if (model !== undefined && typeof model !== "function") {
+    throw new Error(`${label}'s "modelResponse" must be a function.`);
+  }
+  if (round !== undefined && typeof round !== "function") {
+    throw new Error(`${label}'s "toolRound" must be a function.`);
+  }
+  if (model === undefined && round === undefined) {
+    throw new Error(`${label} needs a "modelResponse" or a "toolRound" method.`);
+  }
+}
+
+/**
+ * Check one directive returned by a helper strategy and normalize it to a single object.
+ *
+ * @private
+ * @param {*} directive The value the strategy returned.
+ * @param {number} index Strategy index, for error messages.
+ * @param {string} hook "modelResponse" or "toolRound".
+ * @return {Array<Object>} The directives to apply, empty for nothing to do.
+ * @throws {Error} If a directive is not an object with a known type.
+ */
+function normalizeHelperDirectives(directive, index, hook) {
+  const label = `Helper strategy ${index + 1} (${hook})`;
+  if (directive === undefined || directive === null) {
+    return [];
+  }
+  const list = Array.isArray(directive) ? directive : [directive];
+  return list.map((x) => {
+    if (typeof x !== "object" || x === null || Array.isArray(x)) {
+      throw new Error(`${label} returned a directive which is not a plain object.`);
+    }
+    const known = ["rewrite", "answer", "reprompt", "inject", "checkpoint"];
+    if (typeof x.type !== "string" || !known.includes(x.type)) {
+      throw new Error(`${label} returned a directive with unknown type "${x.type}".`);
+    }
+    return x;
+  });
+}
+
+/**
+ * Require a non-empty string from a directive.
+ *
+ * @private
+ * @param {*} value The value to check.
+ * @param {string} what What the value is, for the error message.
+ * @param {number} index Strategy index, for the error message.
+ * @return {string} The string.
+ * @throws {Error} If the value is not a non-empty string.
+ */
+function requireDirectiveString(value, what, index) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`Helper strategy ${index + 1}: "${what}" must be a non-empty string.`);
+  }
+  return value;
+}
+
 /** States of the round processor automaton. */
 const STATE_NEW_RESPONSE = 0;
 const STATE_MODEL_ERROR = 1;
@@ -485,35 +561,423 @@ const STATE_RESPONSE_BUILD = 7;
 const STATE_DONE = 8;
 
 /**
- * Immutable policy for stopping a turn after consecutive all-failed rounds.
+ * Immutable snapshot of the turn budget handed to helper strategies.
+ *
+ * @private
  */
-class StopOnFailedTurnsPolicy {
+class HelperStrategyBudget {
   /**
-   * @param {number} count Consecutive failed rounds which stop the turn.
-   * @param {boolean} autoCheckpoint True to end as a resumable checkpoint, false to reject.
+   * @param {TurnState} state State holding the counts of the turn.
+   * @param {Optional<number>} turnMaxTools Most tool calls allowed in the turn, if any.
    */
-  constructor(count, autoCheckpoint) {
-    this._count = count;
-    this._autoCheckpoint = autoCheckpoint;
-    Object.freeze(this);
+  constructor(state, turnMaxTools) {
+    const self = this;
+    /**
+     * Tool calls the turn may still answer, or Infinity when there is no maximum.
+     *
+     * @private
+     * @type {number}
+     */
+    self._toolCallsRemaining = turnMaxTools.getIsPresent() ?
+      Math.max(0, turnMaxTools.getValue() - state.getToolCallCount()) :
+      Infinity;
+    /**
+     * Consecutive rounds in which every answered call failed, if any.
+     *
+     * @private
+     * @type {number}
+     */
+    self._failedRoundStreak = state.getFailedRounds();
+    Object.freeze(self);
   }
 
   /**
-   * The number of consecutive failed rounds which stop the turn.
+   * Get the tool calls the turn may still answer.
    *
-   * @return {number} The count.
+   * @return {number} The remaining tool calls, or Infinity when there is no maximum.
    */
-  getCount() {
-    return this._count;
+  getToolCallsRemaining() {
+    const self = this;
+    return self._toolCallsRemaining;
   }
 
   /**
-   * Whether to end the turn as a resumable checkpoint instead of rejecting it.
+   * Get the running streak of all-failed rounds.
    *
-   * @return {boolean} True to checkpoint, false to reject.
+   * @return {number} The streak length, 0 for no streak.
    */
-  getShouldAutoCheckpoint() {
-    return this._autoCheckpoint;
+  getFailedRoundStreak() {
+    const self = this;
+    return self._failedRoundStreak;
+  }
+}
+
+/**
+ * Immutable context passed to helper strategies before the model's reply is logged or run.
+ *
+ * @private
+ */
+class HelperModelResponseContext {
+  /**
+   * @param {TurnState} state State of the turn.
+   * @param {number} round Number of the round starting at 1.
+   * @param {RoundPlan} plan Plan of the round.
+   * @param {Optional<string>} content Reply text, if any.
+   * @param {Array<ToolCall>} toolCalls Effective tool calls after earlier helper strategies ran.
+   * @param {Optional<string>} finishReason Provider finish reason, if reported.
+   * @param {Optional<number>} turnMaxTools Most tool calls allowed in the turn, if any.
+   * @param {function(string): boolean} isLookup True when a tool is marked as a lookup.
+   */
+  constructor(state, round, plan, content, toolCalls, finishReason, turnMaxTools, isLookup) {
+    const self = this;
+    /**
+     * Reply text, if any.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._content = content;
+    /**
+     * Effective tool calls for the round.
+     *
+     * @private
+     * @type {Array<ToolCall>}
+     */
+    self._toolCalls = Object.freeze(toolCalls.slice());
+    /**
+     * Provider finish reason, if reported.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._finishReason = finishReason;
+    /**
+     * Plan of the round.
+     *
+     * @private
+     * @type {RoundPlan}
+     */
+    self._plan = plan;
+    /**
+     * Number of the round starting at 1.
+     *
+     * @private
+     * @type {number}
+     */
+    self._round = round;
+    /**
+     * Snapshot of the turn budget.
+     *
+     * @private
+     * @type {HelperStrategyBudget}
+     */
+    self._budget = new HelperStrategyBudget(state, turnMaxTools);
+    /**
+     * Lookup probe for the tools on the turn.
+     *
+     * @private
+     * @type {function(string): boolean}
+     */
+    self._isLookup = isLookup;
+    /**
+     * Per-turn mutable bag for helper strategies.
+     *
+     * @private
+     * @type {Object}
+     */
+    self._state = state.getHelperState();
+    /**
+     * Frozen view of the lookup probe handed out to strategies.
+     *
+     * @private
+     * @type {{isLookup: function(string): boolean}}
+     */
+    self._tools = Object.freeze({isLookup: (name) => self._isLookup(name)});
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the reply text.
+   *
+   * @return {Optional<string>} The content, empty if the model wrote none.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get the effective tool calls of the round.
+   *
+   * @return {Array<ToolCall>} The calls, possibly rewritten by earlier helper strategies.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls.slice();
+  }
+
+  /**
+   * Get the provider finish reason.
+   *
+   * @return {Optional<string>} The finish reason, empty if the provider reported none.
+   */
+  getFinishReason() {
+    const self = this;
+    return self._finishReason;
+  }
+
+  /**
+   * Get the plan of the round.
+   *
+   * @return {RoundPlan} The plan.
+   */
+  getPlan() {
+    const self = this;
+    return self._plan;
+  }
+
+  /**
+   * Get the number of the round.
+   *
+   * @return {number} The round, starting at 1.
+   */
+  getRound() {
+    const self = this;
+    return self._round;
+  }
+
+  /**
+   * Get a snapshot of the turn budget.
+   *
+   * The returned object is frozen; `toolCallsRemaining` is Infinity when the turn has no cap.
+   *
+   * @return {Object} Frozen `{toolCallsRemaining, failedRoundStreak}`.
+   */
+  getBudget() {
+    const self = this;
+    const budget = self._budget;
+    return Object.freeze({
+      toolCallsRemaining: budget.getToolCallsRemaining(),
+      failedRoundStreak: budget.getFailedRoundStreak(),
+    });
+  }
+
+  /**
+   * Get the lookup probe for the tools on the turn.
+   *
+   * @return {Object} Frozen object with `isLookup(name): boolean`; unknown names are false.
+   */
+  getTools() {
+    const self = this;
+    return self._tools;
+  }
+
+  /**
+   * Get the per-turn state bag.
+   *
+   * @return {Object} The mutable bag, fresh for this turn.
+   */
+  getState() {
+    const self = this;
+    return self._state;
+  }
+}
+
+/**
+ * Immutable context passed to helper strategies after a round of tool calls is answered.
+ *
+ * @private
+ */
+class HelperToolRoundContext {
+  /**
+   * @param {TurnState} state State of the turn.
+   * @param {number} round Number of the round starting at 1.
+   * @param {Array<Object>} entries Frozen log entries of the round.
+   * @param {Optional<number>} turnMaxTools Most tool calls allowed in the turn, if any.
+   */
+  constructor(state, round, entries, turnMaxTools) {
+    const self = this;
+    /**
+     * Frozen copy of the entries.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._entries = Object.freeze(entries.slice());
+    /**
+     * Number of the round starting at 1.
+     *
+     * @private
+     * @type {number}
+     */
+    self._round = round;
+    /**
+     * Snapshot of the turn budget.
+     *
+     * @private
+     * @type {HelperStrategyBudget}
+     */
+    self._budget = new HelperStrategyBudget(state, turnMaxTools);
+    /**
+     * Per-turn mutable bag for helper strategies.
+     *
+     * @private
+     * @type {Object}
+     */
+    self._state = state.getHelperState();
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the log entries of the round.
+   *
+   * Entries are frozen objects with `id`, `name`, `arguments`, `result`, `error` and
+   * `fromHelper`.
+   *
+   * @return {Array<Object>} Frozen copy of the entries.
+   */
+  getEntries() {
+    const self = this;
+    return self._entries.slice();
+  }
+
+  /**
+   * Get the number of the round.
+   *
+   * @return {number} The round, starting at 1.
+   */
+  getRound() {
+    const self = this;
+    return self._round;
+  }
+
+  /**
+   * Get a snapshot of the turn budget.
+   *
+   * @return {Object} Frozen `{toolCallsRemaining, failedRoundStreak}`.
+   */
+  getBudget() {
+    const self = this;
+    const budget = self._budget;
+    return Object.freeze({
+      toolCallsRemaining: budget.getToolCallsRemaining(),
+      failedRoundStreak: budget.getFailedRoundStreak(),
+    });
+  }
+
+  /**
+   * Get the per-turn state bag.
+   *
+   * @return {Object} The mutable bag, fresh for this turn.
+   */
+  getState() {
+    const self = this;
+    return self._state;
+  }
+}
+
+/**
+ * Outcome of running the model-response helper strategies of one round.
+ *
+ * @private
+ */
+class HelperModelResponseOutcome {
+  /**
+   * @param {AgentTurnResponse} response The rebuilt response to settle the round with.
+   * @param {Array<ToolCall>} toolCalls The effective calls for the round.
+   * @param {Map<string, string>} answers Synthetic answers by call id, in call order of the
+   *     strategies which set them.
+   * @param {Optional<string>} reprompt Message to re-ask the model with, if any.
+   * @param {Array<string>} injections User messages to append before the round proceeds.
+   */
+  constructor(response, toolCalls, answers, reprompt, injections) {
+    const self = this;
+    /**
+     * The rebuilt response.
+     *
+     * @private
+     * @type {AgentTurnResponse}
+     */
+    self._response = response;
+    /**
+     * Effective calls for the round.
+     *
+     * @private
+     * @type {Array<ToolCall>}
+     */
+    self._toolCalls = Object.freeze(toolCalls.slice());
+    /**
+     * Synthetic answers by call id.
+     *
+     * @private
+     * @type {Map<string, string>}
+     */
+    self._answers = new Map(answers);
+    /**
+     * Message to re-ask the model with, if any.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._reprompt = reprompt;
+    /**
+     * User messages to append before the round proceeds.
+     *
+     * @private
+     * @type {Array<string>}
+     */
+    self._injections = Object.freeze((injections ?? []).slice());
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the rebuilt response.
+   *
+   * @return {AgentTurnResponse} The response to settle the round with.
+   */
+  getResponse() {
+    const self = this;
+    return self._response;
+  }
+
+  /**
+   * Get the effective tool calls.
+   *
+   * @return {Array<ToolCall>} The effective calls.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls.slice();
+  }
+
+  /**
+   * Get the synthetic answers by call id.
+   *
+   * @return {Map<string, string>} A copy of the map.
+   */
+  getAnswers() {
+    const self = this;
+    return new Map(self._answers);
+  }
+
+  /**
+   * Get the re-prompt message, if any.
+   *
+   * @return {Optional<string>} The message, empty when the round is not being re-asked.
+   */
+  getReprompt() {
+    const self = this;
+    return self._reprompt;
+  }
+
+  /**
+   * Get the user messages to append before the round proceeds.
+   *
+   * @return {Array<string>} The injections, in the order the strategies returned them.
+   */
+  getInjections() {
+    const self = this;
+    return self._injections.slice();
   }
 }
 
@@ -718,6 +1182,21 @@ class AgentTurnResponse {
      * @type {RoundPlan}
      */
     self._plan = builder.getPlan().getValue();
+    /**
+     * Effective tool calls to use instead of the prompt's, when helper strategies rewrote them,
+     * empty when the prompt's calls stand.
+     *
+     * @private
+     * @type {Optional<Array<ToolCall>>}
+     */
+    self._toolCalls = builder.getToolCalls();
+    /**
+     * Whether a helper strategy asked the turn to ask the model again instead of running tools.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._isReprompt = builder.getIsReprompt();
     Object.freeze(self);
   }
 
@@ -739,6 +1218,26 @@ class AgentTurnResponse {
   getContent() {
     const self = this;
     return self._content;
+  }
+
+  /**
+   * Get the effective tool calls to use instead of the prompt's, if any.
+   *
+   * @return {Optional<Array<ToolCall>>} The effective calls, or empty when the prompt's stand.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls;
+  }
+
+  /**
+   * Determine if a helper strategy asked the turn to ask the model again this round.
+   *
+   * @return {boolean} True when this round should be re-asked rather than run.
+   */
+  isReprompt() {
+    const self = this;
+    return self._isReprompt;
   }
 
   /**
@@ -807,6 +1306,20 @@ class AgentTurnResponseBuilder {
      * @type {Optional<RoundPlan>}
      */
     self._plan = makeEmpty();
+    /**
+     * Effective tool calls replacing the prompt's, or empty.
+     *
+     * @private
+     * @type {Optional<Array<ToolCall>>}
+     */
+    self._toolCalls = makeEmpty();
+    /**
+     * Whether this response asks the turn to re-ask the model instead of running tools.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._isReprompt = false;
   }
 
   /**
@@ -920,6 +1433,47 @@ class AgentTurnResponseBuilder {
   }
 
   /**
+   * Set the effective tool calls, or none to let the prompt's calls stand.
+   *
+   * @param {Array<ToolCall>} toolCalls The calls to use instead of the prompt's.
+   */
+  setToolCalls(toolCalls) {
+    const self = this;
+    self._toolCalls = makeOptionalOf(Object.freeze(toolCalls.slice()));
+  }
+
+  /**
+   * Get the effective tool calls, or empty when the prompt's calls stand.
+   *
+   * @return {Optional<Array<ToolCall>>} The effective calls, or empty.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls;
+  }
+
+  /**
+   * Record that this response asks the turn to re-ask the model this round.
+   *
+   * @param {boolean} flag True to mark the response as a re-prompt.
+   */
+  setIsReprompt(flag) {
+    const self = this;
+    requireBoolean(flag, "Is reprompt");
+    self._isReprompt = flag;
+  }
+
+  /**
+   * Get whether this response asks the turn to re-ask the model.
+   *
+   * @return {boolean} True when this round should be re-asked.
+   */
+  getIsReprompt() {
+    const self = this;
+    return self._isReprompt;
+  }
+
+  /**
    * Build the immutable outcome.
    *
    * @return {AgentTurnResponse} A new outcome with the values set so far.
@@ -948,14 +1502,17 @@ class RoundProcessor {
    * @param {Array<Object>} messages Conversation to send and extend.
    * @param {RoundPlan} plan Plan of the round.
    * @param {AgentTurnResponse} modelResponse The response from the model call.
+   * @param {number} round Number of the round starting at 1.
    */
-  constructor(agent, state, turn, messages, plan, modelResponse) {
+  constructor(agent, state, turn, messages, plan, modelResponse, round) {
     this._agent = agent;
     this._state = state;
     this._turn = turn;
     this._messages = messages;
     this._plan = plan;
     this._modelResponse = modelResponse;
+    this._round = round;
+    this._effectiveToolCalls = null;
     this._response = null;
     this._current = STATE_NEW_RESPONSE;
     this._handlers = {
@@ -1040,6 +1597,10 @@ class RoundProcessor {
     this._modelResponse.getPrompt().doIfPresent((x) => builder.setPrompt(x));
     this._modelResponse.getContent().doIfPresent((x) => builder.setContent(x));
     this._modelResponse.getError().doIfPresent((x) => builder.setError(x));
+    this._modelResponse.getToolCalls().doIfPresent((x) => builder.setToolCalls(x));
+    if (this._modelResponse.isReprompt()) {
+      builder.setIsReprompt(true);
+    }
     this._response = builder.build();
     return STATE_DONE;
   }
@@ -1057,12 +1618,17 @@ class RoundProcessor {
   }
 
   /**
-   * Get the tool calls of the model response.
+   * Get the effective tool calls of the round.
    *
-   * @return {Array<ToolCall>} The calls, empty if there are none or there is no prompt.
+   * @return {Array<ToolCall>} The calls, empty if there are none. Uses the response rebuilt by
+   *     the helper strategies when one ran, else the prompt's calls.
    */
   _getToolCalls() {
-    return getResponseToolCalls(this._modelResponse);
+    if (this._effectiveToolCalls !== null) {
+      return this._effectiveToolCalls;
+    } else {
+      return getResponseToolCalls(this._modelResponse);
+    }
   }
 
   /**
@@ -1113,24 +1679,48 @@ class RoundProcessor {
   }
 
   /**
-   * Log the model output and run any tool calls the round holds.
+   * Run the model-response helper strategies, log the model output and run any tool calls.
+   *
+   * Helper strategies run before anything is logged or run. A strategy asking to re-ask the
+   * model injects a transient user message and ends the round with a re-prompt marker, which
+   * makes the turn continue without tools. A rewrite replaces the logged content and calls.
    *
    * @return {Promise<number>} STATE_RESPONSE_BUILD.
    */
   async _processToolsPending() {
-    if (!this._modelResponse.getError().getIsPresent() && !this._state.isCancelled()) {
-      const toolCalls = this._getToolCalls();
-      this._agent._recordModelOutput(this._state, this._turn, this._modelResponse);
-      if (toolCalls.length > 0 && !this._plan.isFinal()) {
-        const content = this._modelResponse.getContent().getValueOrDefault("");
-        await this._agent._runToolCalls(
-          this._state,
-          this._turn,
-          this._messages,
-          content,
-          toolCalls,
-        );
-      }
+    if (this._modelResponse.getError().getIsPresent() || this._state.isCancelled()) {
+      return STATE_RESPONSE_BUILD;
+    }
+    const outcome = this._agent._runModelResponseHelpers(
+      this._state,
+      this._turn,
+      this._modelResponse,
+      this._round,
+    );
+    this._modelResponse = outcome.getResponse();
+    this._effectiveToolCalls = outcome.getToolCalls();
+    this._agent._injectHelperMessages(this._state, this._messages, outcome.getInjections());
+    const reprompt = outcome.getReprompt();
+    if (reprompt.getIsPresent()) {
+      const message = {role: "user", content: reprompt.getValue()};
+      this._messages.push(message);
+      this._state.addInjectedMessage(message);
+      this._state.recordRoundOutcome(false);
+      return STATE_RESPONSE_BUILD;
+    }
+    const toolCalls = this._effectiveToolCalls;
+    this._agent._recordModelOutput(this._state, this._turn, this._modelResponse, toolCalls);
+    if (toolCalls.length > 0 && !this._plan.isFinal()) {
+      const content = this._modelResponse.getContent().getValueOrDefault("");
+      await this._agent._runToolCalls(
+        this._state,
+        this._turn,
+        this._messages,
+        content,
+        toolCalls,
+        outcome.getAnswers(),
+        this._round,
+      );
     }
     return STATE_RESPONSE_BUILD;
   }
@@ -1282,14 +1872,22 @@ class AgentStateDiagnostics {
      * @type {boolean}
      */
     self._hasError = response.getError().getIsPresent();
+    /**
+     * Whether a helper strategy asked the turn to ask the model again this round.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._isReprompt = response.isReprompt();
     const isHealthy = !self._isCancelled && !self._hasError;
+    const wantsMoreTools = self._hasToolCalls && !response.getPlan().isFinal();
     /**
      * Whether another round is needed.
      *
      * @private
      * @type {boolean}
      */
-    self._stateTurnContinues = isHealthy && self._hasToolCalls && !response.getPlan().isFinal();
+    self._stateTurnContinues = isHealthy && (wantsMoreTools || self._isReprompt);
     Object.freeze(self);
   }
 
@@ -1397,19 +1995,22 @@ class Agent {
      */
     self._maxToolResultChars = builder.getMaxToolResultChars();
     /**
-     * Stop policy for consecutive rounds in which every tool call failed, or null.
+     * Helper strategies to run at the two seams, in registration order.
      *
      * @private
-     * @type {Optional<StopOnFailedTurnsPolicy>}
+     * @type {Array<Object>}
      */
-    self._stopOnFailedTurns = builder.getStopOnFailedTurns();
+    self._helperStrategies = Object.freeze(builder.getHelperStrategies());
     /**
-     * Nudge message injected after an all-failed round, or null to disable.
+     * Lookup probe for the tools on the turn, shared by every context built for the turn.
      *
      * @private
-     * @type {Optional<string>}
+     * @type {function(string): boolean}
      */
-    self._messageOnAllToolFails = builder.getMessageOnAllToolFails();
+    self._isLookupTool = (name) => {
+      const tool = self._toolsByName.get(name);
+      return tool !== undefined && tool.getIsLookup();
+    };
     /**
      * Tool choice, one of the AgentToolChoice values.
      *
@@ -1493,23 +2094,13 @@ class Agent {
   }
 
   /**
-   * Get the stop policy for consecutive failing rounds.
+   * Get the helper strategies stacked on this agent.
    *
-   * @return {Optional<StopOnFailedTurnsPolicy>} The policy or null if unset.
+   * @return {Array<Object>} Frozen copy of the strategies, in registration order.
    */
-  getStopOnFailedTurns() {
+  getHelperStrategies() {
     const self = this;
-    return self._stopOnFailedTurns;
-  }
-
-  /**
-   * Get the nudge message sent after an all-failed round.
-   *
-   * @return {Optional<string>} The message or null if unset.
-   */
-  getMessageOnAllToolFails() {
-    const self = this;
-    return self._messageOnAllToolFails;
+    return self._helperStrategies.slice();
   }
 
   /**
@@ -1764,7 +2355,7 @@ class Agent {
     const self = this;
     if (self._getIsLimitReached(state)) {
       return true;
-    } else if (self._getWasStopRequested(self._stopOnFailedTurns, state)) {
+    } else if (state.getHelperCheckpointRequested()) {
       return true;
     } else {
       return false;
@@ -1816,14 +2407,13 @@ class Agent {
 
     if (state.isCancelled()) {
       return responseBuilder.build();
-    } else if (self._getShouldStopNow(state)) {
-      const numFailedTurns = self._stopOnFailedTurns.getValue().getCount();
-      const newError = makeStopOnFailedTurnsError(numFailedTurns);
-      responseBuilder.setError(newError);
+    } else if (state.getHelperStopError().getIsPresent() &&
+        !self._getIsLimitReached(state)) {
+      responseBuilder.setError(state.getHelperStopError().getValue());
       return responseBuilder.build();
     } else {
       try {
-        return await self._callAndRun(state, turn, messages, plan);
+        return await self._callAndRun(state, turn, messages, plan, round);
       } catch (error) {
         responseBuilder.setError(makeErrorIfNone(error));
         return responseBuilder.build();
@@ -1835,7 +2425,7 @@ class Agent {
    * Call the model and then run any requested tools, recording the result.
    *
    * Tools are not run in the wrap-up round, the final round of a turn, which happens when the
-   * turn max tools limit or the failed-turns stop policy triggers: that round asks the model
+   * turn max tools limit or a helper strategy asks to stop: that round asks the model
    * for a plain-text summary with tools disabled. Nor are tools run once the turn is cancelled.
    *
    * @private
@@ -1843,12 +2433,13 @@ class Agent {
    * @param {Turn} turn Turn passed to callbacks.
    * @param {Array<Object>} messages Conversation to send and extend.
    * @param {RoundPlan} plan Plan of the round.
+   * @param {number} round Number of the round starting at 1.
    * @return {Promise<AgentTurnResponse>} Outcome of the round.
    */
-  async _callAndRun(state, turn, messages, plan) {
+  async _callAndRun(state, turn, messages, plan, round) {
     const self = this;
     const modelResponse = await self._callModel(state, turn, messages, plan);
-    const processor = new RoundProcessor(self, state, turn, messages, plan, modelResponse);
+    const processor = new RoundProcessor(self, state, turn, messages, plan, modelResponse, round);
     return processor.run();
   }
 
@@ -1936,49 +2527,7 @@ class Agent {
     if (self._getIsLimitReached(state)) {
       return makeWrapUpMessage(state.getToolCallCount());
     } else {
-      return [
-        STOP_ON_FAIL_WRAP_UP_START,
-        self._stopOnFailedTurns.getValue().getCount(),
-        STOP_ON_FAIL_WRAP_UP_END,
-      ].join(" ");
-    }
-  }
-
-  /**
-   * Determine if the stop policy's streak has been reached.
-   *
-   * @private
-   * @param {Optional<StopOnFailedTurnsPolicy>} stop The stop policy, if configured.
-   * @param {TurnState} state State of the turn.
-   * @return {boolean} True if the stop policy is configured and its streak has been reached.
-   */
-  _getWasStopRequested(stop, state) {
-    return stop.getIsPresent() && state.getFailedRounds() >= stop.getValue().getCount();
-  }
-
-  /**
-   * Determine if the turn must stop before the model is called again.
-   *
-   * The turn-max-tools checkpoint wins a tie: when both trip in the same round the turn wraps
-   * up as a checkpoint rather than rejecting immediately.
-   *
-   * @private
-   * @param {TurnState} state State of the turn.
-   * @return {boolean} True when the stop policy rejects the turn now, without another round.
-   */
-  _getShouldStopNow(state) {
-    const self = this;
-    const stop = self._stopOnFailedTurns;
-    const stopRequested = self._getWasStopRequested(stop, state);
-    const limitReached = self._getIsLimitReached(state);
-    if (!stopRequested) {
-      return false;
-    } else if (stop.getValue().getShouldAutoCheckpoint()) {
-      return false;
-    } else if (limitReached) {
-      return false;
-    } else {
-      return true;
+      return HELPER_CHECKPOINT_WRAP_UP;
     }
   }
 
@@ -1991,8 +2540,9 @@ class Agent {
    * @param {TurnState} state State to add to.
    * @param {Turn} turn Turn passed to callbacks.
    * @param {AgentTurnResponse} modelResponse Outcome of the model call.
+   * @param {Array<ToolCall>} toolCalls The effective tool calls of the round.
    */
-  _recordModelOutput(state, turn, modelResponse) {
+  _recordModelOutput(state, turn, modelResponse, toolCalls) {
     const self = this;
     const content = modelResponse.getContent().getValueOrDefault("");
 
@@ -2001,7 +2551,7 @@ class Agent {
       self._callbacks.reasoning(turn);
     });
 
-    const hasNoToolCalls = getResponseToolCalls(modelResponse).length === 0;
+    const hasNoToolCalls = toolCalls.length === 0;
     if (content !== "" || hasNoToolCalls) {
       state.addResponse(new TurnResponse(TurnResponseType.CHAT, content));
     }
@@ -2241,7 +2791,7 @@ class Agent {
    */
   _resolveStateExhaustedToolCalls(state, turn, response) {
     const self = this;
-    const stopError = self._generateStopError(self._stopOnFailedTurns, state);
+    const stopError = self._generateStopError(state);
     self._rejectWithError(state, turn, makeOptionalOf(stopError));
     return true;
   }
@@ -2250,14 +2800,13 @@ class Agent {
    * Make the error for a turn that asked for more tools in its wrap-up round.
    *
    * @private
-   * @param {Optional<StopOnFailedTurnsPolicy>} stop The stop policy, if configured.
    * @param {TurnState} state State of the turn.
    * @return {Error} The error describing why the turn stopped.
    */
-  _generateStopError(stop, state) {
+  _generateStopError(state) {
     const self = this;
-    if (self._getWasStopRequested(stop, state) && !self._getIsLimitReached(state)) {
-      return makeStopOnFailedTurnsError(stop.getValue().getCount());
+    if (!self._getIsLimitReached(state)) {
+      return makeHelperCheckpointStopError();
     } else {
       return new Error([
         AGENT_STOP_LIMIT_ERROR_START,
@@ -2314,16 +2863,20 @@ class Agent {
    * @param {Array<Object>} messages Conversation to extend.
    * @param {string} content Text the model wrote next to the calls, possibly empty.
    * @param {Array<ToolCall>} toolCalls Calls requested, answered in order.
+   * @param {Map<string, string>} answers Synthetic answers by call id, if any.
+   * @param {number} round Number of the round starting at 1.
    */
-  async _runToolCalls(state, turn, messages, content, toolCalls) {
+  async _runToolCalls(state, turn, messages, content, toolCalls, answers, round) {
     const self = this;
+    const synthetic = answers ?? new Map();
 
     messages.push(self._makeAssistantMessage(content, toolCalls));
 
     const remaining = self._getRemainingCalls(state);
     const pairs = toolCalls.map((x, index) => {
       const prepared = self._prepareToolCall(x);
-      const request = self._makeRequestIfRunnable(state, prepared, index < remaining);
+      const answer = synthetic.get(x.getId());
+      const request = self._makeRequestIfRunnable(state, prepared, index < remaining, answer);
       return new ToolRequestAndCall(request, prepared);
     });
 
@@ -2336,7 +2889,7 @@ class Agent {
       self._logDenied(state, denied);
       state.cancel();
     } else if (!state.isCancelled()) {
-      await self._answerCalls(state, turn, messages, pairs);
+      await self._answerCalls(state, turn, messages, pairs, synthetic, round);
     }
   }
 
@@ -2412,11 +2965,14 @@ class Agent {
    * @param {TurnState} state State of the turn.
    * @param {PreparedToolCall} prepared The call.
    * @param {boolean} isWithinLimit False if the call is beyond the turn max tools limit.
+   * @param {string|undefined} syntheticText A helper strategy's synthetic answer, if any.
    * @return {Optional<ToolRequest>} The request or null if the call is answered without running.
    */
-  _makeRequestIfRunnable(state, prepared, isWithinLimit) {
+  _makeRequestIfRunnable(state, prepared, isWithinLimit, syntheticText) {
     const self = this;
-    if (!prepared.getError().getIsPresent() && isWithinLimit) {
+    if (syntheticText !== undefined) {
+      return makeEmpty();
+    } else if (!prepared.getError().getIsPresent() && isWithinLimit) {
       return makeOptionalOf(self._makeRequest(state, prepared));
     } else {
       return makeEmpty();
@@ -2513,16 +3069,18 @@ class Agent {
    * @param {Array<ToolRequestAndCall>} pairs One pair per call, the request null where it
    *     cannot run.
    */
-  async _answerCalls(state, turn, messages, pairs) {
+  async _answerCalls(state, turn, messages, pairs, answers, round) {
     const self = this;
     const entries = [];
     for (const pair of pairs) {
       if (!state.isCancelled()) {
+        const prepared = pair.getCall();
         const entry = await self._answerCall(
           turn,
-          pair.getCall(),
+          prepared,
           pair.getRequest(),
           state.getSignal(),
+          answers.get(prepared.getCall().getId()),
         );
         entries.push(entry);
         messages.push({role: "tool", tool_call_id: entry.id, content: entry.result});
@@ -2530,7 +3088,7 @@ class Agent {
         state.addToolCalls(1);
       }
     }
-    self._recordRoundOutcome(state, messages, entries);
+    self._recordRoundOutcome(state, messages, entries, round);
   }
 
   /**
@@ -2541,21 +3099,19 @@ class Agent {
    *
    * @private
    * @param {TurnState} state State of the turn.
-   * @param {Array<Object>} messages Conversation to extend with the nudge.
+   * @param {Array<Object>} messages Conversation to extend.
    * @param {Array<Object>} entries The answered calls' log entries.
+   * @param {number} round Number of the round starting at 1.
    */
-  _recordRoundOutcome(state, messages, entries) {
+  _recordRoundOutcome(state, messages, entries, round) {
     const self = this;
     if (state.isCancelled()) {
       return;
     }
     const allFailed = self._getDidAllFail(entries);
-    const streak = state.recordRoundOutcome(allFailed);
-    const isStreakStart = self._getStreakStart(streak);
-    if (allFailed && isStreakStart && self._messageOnAllToolFails.getIsPresent()) {
-      const nudge = {role: "user", content: self._messageOnAllToolFails.getValue()};
-      messages.push(nudge);
-      state.addInjectedMessage(nudge);
+    state.recordRoundOutcome(allFailed);
+    if (entries.length > 0) {
+      self._runToolRoundHelpers(state, messages, round, entries);
     }
   }
 
@@ -2573,19 +3129,6 @@ class Agent {
     return entries.length > 0 && entries.every((x) => x.error);
   }
 
-  /**
-   * Determine if the round is the first all-failed round of a streak.
-   *
-   * recordRoundOutcome resets the streak to 0 on any non-failed round, so a streak of
-   * exactly 1 marks the first all-failed round of a streak. Used to nudge only once per streak.
-   *
-   * @private
-   * @param {number} streak The streak length just recorded.
-   * @return {boolean} True if this round opened a new streak.
-   */
-  _getStreakStart(streak) {
-    return streak === 1;
-  }
 
   /**
    * Answer one call. Never rejects.
@@ -2598,11 +3141,14 @@ class Agent {
    * @param {PreparedToolCall} prepared The call.
    * @param {Optional<ToolRequest>} request Its request, or empty if it cannot run.
    * @param {AbortSignal} signal Signal of the turn, aborted on cancel, passed to the tool.
-   * @return {Promise<Object>} Frozen entry with id, name, arguments, result and error.
+   * @param {string|undefined} syntheticText A helper strategy's synthetic answer, if any.
+   * @return {Promise<Object>} Frozen entry with id, name, arguments, result, error and fromHelper.
    */
-  async _answerCall(turn, prepared, request, signal) {
+  async _answerCall(turn, prepared, request, signal, syntheticText) {
     const self = this;
-    if (prepared.getError().getIsPresent()) {
+    if (syntheticText !== undefined) {
+      return self._makeEntry(prepared, syntheticText, false, true);
+    } else if (prepared.getError().getIsPresent()) {
       return self._makeEntry(prepared, makeBuiltInError(prepared.getError().getValue()), true);
     } else if (!request.getIsPresent()) {
       return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
@@ -2618,11 +3164,13 @@ class Agent {
    *
    * @private
    * @param {PreparedToolCall} prepared The call.
-   * @param {string} result Text sent to the model.
+   * @param {string} result Text sent to the model (already truncated for synthetic answers).
    * @param {boolean} isError True if the call failed.
-   * @return {Object} Frozen entry with id, name, arguments, result and error.
+   * @param {boolean} fromHelper True if a helper strategy produced this result without running
+   *     the tool.
+   * @return {Object} Frozen entry with id, name, arguments, result, error and fromHelper.
    */
-  _makeEntry(prepared, result, isError) {
+  _makeEntry(prepared, result, isError, fromHelper) {
     const self = this;
     return Object.freeze({
       id: prepared.getCall().getId(),
@@ -2630,6 +3178,7 @@ class Agent {
       arguments: prepared.getLoggedArguments(),
       result: self._truncateToolResult(result),
       error: isError,
+      fromHelper: fromHelper ?? false,
     });
   }
 
@@ -2664,6 +3213,193 @@ class Agent {
       TRUNCATED_MARKER_SUFFIX,
     ].join("");
     return points.slice(0, max).join("") + marker;
+  }
+
+  /**
+   * Run the model-response helper strategies of one round.
+   *
+   * Strategies run in registration order; earlier rewrites are visible to later strategies.
+   * A strategy returning an invalid directive or throwing fails the turn with a descriptive
+   * error rather than letting a weak model loop. A checkpoint directive asks the turn to wrap
+   * up as a resumable checkpoint (or reject when given an error); the turn-max-tools checkpoint
+   * still wins a tie. Reprompt is ignored on the wrap-up round.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {AgentTurnResponse} modelResponse The response from the model call.
+   * @param {number} round Number of the round starting at 1.
+   * @return {HelperModelResponseOutcome} The effective response, calls, answers and injections.
+   * @throws {Error} If a helper strategy throws or returns an invalid directive.
+   */
+  _runModelResponseHelpers(state, turn, modelResponse, round) {
+    const self = this;
+    const plan = modelResponse.getPlan();
+    const isFinal = plan.isFinal();
+    const finishReason = modelResponse.getPrompt().doIf(
+      (prompt) => prompt.getFinishReason(),
+      () => makeEmpty(),
+    );
+    let content = modelResponse.getContent();
+    let toolCalls = getResponseToolCalls(modelResponse);
+    const answers = new Map();
+    const injections = [];
+    let reprompt = null;
+    self._helperStrategies.forEach((strategy, index) => {
+      if (typeof strategy.modelResponse !== "function") {
+        return;
+      }
+      const context = new HelperModelResponseContext(
+        state,
+        round,
+        plan,
+        content,
+        toolCalls,
+        finishReason,
+        self._turnMaxTools,
+        self._isLookupTool,
+      );
+      let raw;
+      try {
+        raw = strategy.modelResponse(context);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Helper strategy ${index + 1} (modelResponse) failed: ${message}`);
+      }
+      normalizeHelperDirectives(raw, index, "modelResponse").forEach((directive) => {
+        if (directive.type === "rewrite") {
+          if (Object.prototype.hasOwnProperty.call(directive, "content")) {
+            if (directive.content === undefined || directive.content === null) {
+              content = makeEmpty();
+            } else if (typeof directive.content === "string") {
+              content = makeOptionalOf(directive.content);
+            } else {
+              throw new Error(
+                `Helper strategy ${index + 1}: "content" must be a string or null.`);
+            }
+          }
+          if (Object.prototype.hasOwnProperty.call(directive, "toolCalls")) {
+            const calls = directive.toolCalls;
+            const isValid = Array.isArray(calls) && calls.every((x) => x instanceof ToolCall);
+            if (!isValid) {
+              throw new Error(
+                `Helper strategy ${index + 1}: "toolCalls" must be an array of ToolCall.`);
+            }
+            toolCalls = calls.slice();
+          }
+        } else if (directive.type === "answer") {
+          const callId = requireDirectiveString(directive.callId, "callId", index);
+          const text = requireDirectiveString(directive.text, "text", index);
+          if (!toolCalls.some((x) => x.getId() === callId)) {
+            throw new Error(
+              `Helper strategy ${index + 1}: "answer" names unknown call id "${callId}".`);
+          }
+          if (!answers.has(callId)) {
+            answers.set(callId, text);
+          }
+        } else if (directive.type === "reprompt") {
+          if (reprompt === null && !isFinal) {
+            reprompt = requireDirectiveString(directive.message, "message", index);
+          }
+        } else if (directive.type === "inject") {
+          injections.push(requireDirectiveString(directive.message, "message", index));
+        } else if (directive.type === "checkpoint") {
+          if (!state.getHelperCheckpointRequested() &&
+              !state.getHelperStopError().getIsPresent()) {
+            if (directive.error !== undefined) {
+              const message = requireDirectiveString(directive.error, "error", index);
+              state.setHelperStopError(new Error(message));
+            } else {
+              state.setHelperCheckpointRequested();
+            }
+          }
+        }
+      });
+    });
+    const builder = new AgentTurnResponseBuilder();
+    builder.setPlan(plan);
+    modelResponse.getPrompt().doIfPresent((x) => builder.setPrompt(x));
+    content.doIfPresent((x) => builder.setContent(x));
+    modelResponse.getError().doIfPresent((x) => builder.setError(x));
+    builder.setToolCalls(toolCalls);
+    if (reprompt !== null) {
+      builder.setIsReprompt(true);
+    }
+    return new HelperModelResponseOutcome(
+      builder.build(),
+      toolCalls,
+      answers,
+      reprompt === null ? makeEmpty() : makeOptionalOf(reprompt),
+      injections,
+    );
+  }
+
+  /**
+   * Run the tool-round helper strategies of one round.
+   *
+   * Checkpoint directives ask the turn to wrap up as a resumable checkpoint (or reject when
+   * given an error); inject directives append transient user messages. Both are ignored once
+   * the turn is cancelled. Rewrite, answer and reprompt directives are not honoured here:
+   * the round's tool results are already final.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Array<Object>} messages Conversation to extend.
+   * @param {number} round Number of the round starting at 1.
+   * @param {Array<Object>} entries The frozen log entries of the round.
+   * @throws {Error} If a helper strategy throws or returns an invalid directive.
+   */
+  _runToolRoundHelpers(state, messages, round, entries) {
+    const self = this;
+    if (state.isCancelled()) {
+      return;
+    }
+    self._helperStrategies.forEach((strategy, index) => {
+      if (typeof strategy.toolRound !== "function") {
+        return;
+      }
+      const context = new HelperToolRoundContext(state, round, entries, self._turnMaxTools);
+      let raw;
+      try {
+        raw = strategy.toolRound(context);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Helper strategy ${index + 1} (toolRound) failed: ${message}`);
+      }
+      normalizeHelperDirectives(raw, index, "toolRound").forEach((directive) => {
+        if (directive.type === "inject") {
+          const message = requireDirectiveString(directive.message, "message", index);
+          const injection = {role: "user", content: message};
+          messages.push(injection);
+          state.addInjectedMessage(injection);
+        } else if (directive.type === "checkpoint" && !state.getHelperCheckpointRequested() &&
+            !state.getHelperStopError().getIsPresent()) {
+          if (directive.error !== undefined) {
+            const message = requireDirectiveString(directive.error, "error", index);
+            state.setHelperStopError(new Error(message));
+          } else {
+            state.setHelperCheckpointRequested();
+          }
+        }
+      });
+    });
+  }
+
+  /**
+   * Append transient user messages injected by helper strategies.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @param {Array<Object>} messages Conversation to extend.
+   * @param {Array<string>} injections Messages to append.
+   */
+  _injectHelperMessages(state, messages, injections) {
+    const self = this;
+    injections.forEach((text) => {
+      const message = {role: "user", content: text};
+      messages.push(message);
+      state.addInjectedMessage(message);
+    });
   }
 
   /**
@@ -2751,19 +3487,12 @@ class AgentBuilder {
      */
     self._maxToolResultChars = makeEmpty();
     /**
-     * Stop policy for consecutive rounds in which every tool call failed, or null.
+     * Helper strategies to run at the two seams, in registration order.
      *
      * @private
-     * @type {Optional<StopOnFailedTurnsPolicy>}
+     * @type {Array<Object>}
      */
-    self._stopOnFailedTurns = makeEmpty();
-    /**
-     * Nudge message injected after an all-failed round, or null to disable.
-     *
-     * @private
-     * @type {Optional<string>}
-     */
-    self._messageOnAllToolFails = makeEmpty();
+    self._helperStrategies = [];
     /**
      * Tool choice, one of the AgentToolChoice values.
      *
@@ -3089,75 +3818,40 @@ class AgentBuilder {
   }
 
   /**
-   * Get the current stopOnFailedTurns.
+   * Add a helper strategy to the stack (default no helper strategies).
    *
-   * @return {Optional<StopOnFailedTurnsPolicy>} The policy or null if unset.
+   * A strategy is a plain object with a `modelResponse(context)` and/or a
+   * `toolRound(context)` method. The two seams see the turn after the model responds but
+   * before any tool runs (`modelResponse`) and after each round of tool results
+   * (`toolRound`). See DEVELOPING.md for the context, directive and per-turn state contracts.
+   * Registration order is the order the strategies run in; ordering is the caller's
+   * responsibility. Throws if the strategy is not an object with a function
+   * `modelResponse` or `toolRound`.
+   *
+   * @param {Object} strategy The strategy to stack.
    */
-  getStopOnFailedTurns() {
+  addHelperStrategy(strategy) {
     const self = this;
-    return self._stopOnFailedTurns;
+    requireHelperStrategy(strategy, self._helperStrategies.length);
+    self._helperStrategies.push(strategy);
   }
 
   /**
-   * Stop the turn after a number of consecutive rounds in which every tool call failed
-   * (default no stop).
+   * Get the helper strategies on the builder.
    *
-   * A round fails when it ran at least one tool call and every result was an error, including
-   * built-in errors and onError output. A round with a success, no calls, a denial or a cancel
-   * resets the streak. When the streak reaches the count, the turn ends: either as a checkpoint
-   * (autoCheckpoint true), resumable with agent.resume() after a wrap-up round, or rejected
-   * immediately with an error (autoCheckpoint false). If the turn max tools limit is reached in
-   * the same round, that checkpoint outcome wins.
-   *
-   * @param {number} count Positive integer number of consecutive failed rounds.
-   * @param {boolean} autoCheckpoint True to end as a resumable checkpoint, false to reject.
+   * @return {Array<Object>} A copy of the strategies, in registration order.
    */
-  setStopOnFailedTurns(count, autoCheckpoint) {
+  getHelperStrategies() {
     const self = this;
-    requirePositiveInteger(count, "Stop on failed turns");
-    requireBoolean(autoCheckpoint, "Auto checkpoint");
-    self._stopOnFailedTurns = makeOptionalOf(new StopOnFailedTurnsPolicy(count, autoCheckpoint));
+    return self._helperStrategies.slice();
   }
 
   /**
-   * Remove the failed-rounds stop policy, if any.
+   * Remove all helper strategies.
    */
-  disableStopOnFailedTurns() {
+  clearHelperStrategies() {
     const self = this;
-    self._stopOnFailedTurns = makeEmpty();
-  }
-
-  /**
-   * Get the current messageOnAllToolFails.
-   *
-   * @return {Optional<string>} The nudge message or null if unset.
-   */
-  getMessageOnAllToolFails() {
-    const self = this;
-    return self._messageOnAllToolFails;
-  }
-
-  /**
-   * Set a message injected after an all-failed round (default none).
-   *
-   * The first all-failed round of a streak appends this text as a user message. It stays in
-   * the working conversation for the rest of the turn (and in any resumed checkpoint) but is
-   * never recorded in the history.
-   *
-   * @param {string} message Non-empty nudge text.
-   */
-  setMessageOnAllToolFails(message) {
-    const self = this;
-    requireNonEmptyString(message, "Message on all tool fails");
-    self._messageOnAllToolFails = makeOptionalOf(message);
-  }
-
-  /**
-   * Remove the all-failed-round nudge, if any.
-   */
-  disableMessageOnAllToolFails() {
-    const self = this;
-    self._messageOnAllToolFails = makeEmpty();
+    self._helperStrategies = [];
   }
 
   /**

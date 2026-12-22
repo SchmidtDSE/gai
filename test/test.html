@@ -20,6 +20,7 @@
         "test_seed_history": "./test_seed_history.js",
         "test_reasoning_level": "./test_reasoning_level.js",
         "test_loop_guards": "./test_loop_guards.js",
+        "test_helper_strategies": "./test_helper_strategies.js",
         "test_helpers": "./test_helpers.js",
         "test_model_options": "./test_model_options.js",
         "test_request": "./test_request.js",
@@ -53,6 +54,7 @@
     import {buildSeedHistoryTests} from "test_seed_history";
     import {buildReasoningLevelTests} from "test_reasoning_level";
     import {buildLoopGuardsTests} from "test_loop_guards";
+    import {buildHelperStrategyTests} from "test_helper_strategies";
     import {buildModelOptionsTests} from "test_model_options";
     import {buildRequestTests} from "test_request";
     import {buildPromptLifecycleTests} from "test_prompt_lifecycle";
@@ -79,6 +81,7 @@
     buildSeedHistoryTests();
     buildReasoningLevelTests();
     buildLoopGuardsTests();
+    buildHelperStrategyTests();
     buildModelOptionsTests();
     buildRequestTests();
     buildPromptLifecycleTests();

@@ -166,7 +166,32 @@ agentBuilder.setOnToolProposal((turn, request) => {
 
 A denied call stops the turn. To bound a turn, use `setTurnMaxTools(n)`; when the limit is reached the turn wraps up with a summary and `turn.isCheckpoint()` is true. A checkpointed turn can be continued later with `agent.resume(turn, "message")`.
 To bound tool results, use `setMaxToolResultChars(n)`: anything longer is truncated (code-point safe) with a `... (truncated, K of N characters omitted)` marker, and the truncated text is what the model, the log and the history see.
-If tool calls keep failing, `setStopOnFailedTurns(count, autoCheckpoint)` ends the turn after `count` consecutive all-failed rounds (as a checkpoint when `autoCheckpoint` is true, else with an error). `setMessageOnAllToolFails(text)` injects a one-time nudge per failing streak to steer the model away from a dead end; the nudge is never stored in the history. If the model hits its output limit mid-answer, a text answer is kept with a note appended, and a response cut off inside a tool call is rejected without running anything.
+
+### Weaker models and experimental hosts
+
+Self-hosted or weaker models can fall into loops: re-sending the same lookup, answering with empty replies, or announcing a check they never run. Helper strategies are opt-in guards which observe the turn at two seams and correct it. The pre-provided ones are registered with `HelperStore`:
+
+```javascript
+import {AgentBuilder, HelperStore} from "./gai.min.js";
+
+const agentBuilder = new AgentBuilder();
+agentBuilder.setModel(model);
+agentBuilder.addTool(kalkerTool);
+
+new HelperStore(agentBuilder)
+  .addArgumentRepair()     // broken JSON tool arguments are repaired before they enter history
+  .addTextToolCall()       // <tool_call>...</tool_call> written into the reply text is recovered and run
+  .addEmptyReply()         // an empty reply is re-asked once
+  .addAnnouncedCheck()     // "Let me verify..." with no tool call is re-asked once
+  .addRepeatedLookup()     // an identical lookup is answered with the earlier result
+  .addSameResult()         // 8 identical (args, result) rounds end the turn as a checkpoint
+  .addAllToolFailsNudge("Try something completely different.")
+  .addStopOnFailedTurns(3, true);  // 3 consecutive all-failed rounds end the turn
+```
+
+Call order is stacking order; the recommended order is repair → detect → stop as shown. Lookups are marked with `ToolBuilder.setLookup(true)` (or MCP's `readOnlyHint`, which is picked up automatically). A failing streak injects the nudge once per streak and is never stored in the history, and the stop ends as a resumable checkpoint when `autoCheckpoint` is true, else with an error. Custom strategies are plain objects with a `modelResponse(context)` and/or a `toolRound(context)` method; see [DEVELOPING.md](https://github.com/SchmidtDSE/gai/blob/main/DEVELOPING.md) for the contract.
+
+If the model hits its output limit mid-answer, a text answer is kept with a note appended, and a response cut off inside a tool call is rejected without running anything.
 
 
 ## MCP servers
