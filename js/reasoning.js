@@ -51,7 +51,7 @@ class ReasoningOmittedSetting {
  * Reasoning setting which sends a reasoning level.
  *
  * @example
- * new ReasoningIncludedSetting("high").getValue().get();  // "high"
+ * new ReasoningIncludedSetting("high").getValue().getValue();  // "high"
  */
 class ReasoningIncludedSetting {
   /**

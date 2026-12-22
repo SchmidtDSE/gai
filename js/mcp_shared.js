@@ -209,7 +209,7 @@ class JsonRpcResponseParser {
   getMessage() {
     const self = this;
     const contentType = getStringOrDefault(
-      self._response.getHeader("content-type").getOrDefault(""),
+      self._response.getHeader("content-type").getValueOrDefault(""),
       "",
     ).toLowerCase();
     const body = self._response.getBody();
@@ -226,7 +226,7 @@ class JsonRpcResponseParser {
     if (!message.getIsPresent()) {
       throw new Error(`MCP response held no response to request ${self._id}.`);
     } else {
-      return message.get();
+      return message.getValue();
     }
   }
 
@@ -280,7 +280,8 @@ class JsonRpcResponseParser {
   _parseText(text, description) {
     const parsed = tryParseJson(text);
     if (!parsed.getIsValid()) {
-      throw new Error(`MCP ${description} was not valid JSON: ${parsed.getErrorMessage().get()}`);
+      const detail = parsed.getErrorMessage().getValue();
+      throw new Error(`MCP ${description} was not valid JSON: ${detail}`);
     } else {
       return parsed.getValue();
     }
@@ -763,7 +764,7 @@ class McpHttpExchange {
      * @private
      * @type {string}
      */
-    self._endpoint = builder.getEndpoint().get();
+    self._endpoint = builder.getEndpoint().getValue();
     /**
      * Frozen headers sent with every request.
      *
@@ -887,7 +888,7 @@ class McpHttpExchange {
     const id = self._lastId;
     const body = makeJsonRpcRequest(id, method, params);
     const onAbort = onCancel.getIsPresent() ?
-      makeOptionalOf((reason) => onCancel.get()(id, reason)) : makeEmpty();
+      makeOptionalOf((reason) => onCancel.getValue()(id, reason)) : makeEmpty();
     const response = await self.post("POST", body, method, signal, extraHeaders, onAbort);
 
     const message = new JsonRpcResponseParser(response, id).getMessage();
@@ -1032,7 +1033,7 @@ class McpHttpExchange {
     } else {
       return self._timer.set(
         () => controller.abort(self._makeTimeoutError(label)),
-        self._requestTimeout.get() * 1000,
+        self._requestTimeout.getValue() * 1000,
       );
     }
   }
@@ -1046,7 +1047,7 @@ class McpHttpExchange {
    */
   _makeTimeoutError(label) {
     const self = this;
-    const seconds = self._requestTimeout.get();
+    const seconds = self._requestTimeout.getValue();
     return makeTimeoutAbortError(`MCP request ${label} timed out after ${seconds} seconds.`);
   }
 }

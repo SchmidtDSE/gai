@@ -309,7 +309,7 @@ function buildLoopGuardsTests() {
       assert.throws(() => builder.setStopOnFailedTurns(2, "yes"), /Auto checkpoint/);
       assert.strictEqual(builder.getStopOnFailedTurns().getIsPresent(), false);
       builder.setStopOnFailedTurns(2, true);
-      const stop = builder.getStopOnFailedTurns().get();
+      const stop = builder.getStopOnFailedTurns().getValue();
       assert.strictEqual(stop.getCount(), 2);
       assert.true(stop.getShouldAutoCheckpoint());
       builder.disableStopOnFailedTurns();
@@ -323,7 +323,7 @@ function buildLoopGuardsTests() {
       assert.throws(() => builder.setMessageOnAllToolFails(42), /Message on all tool fails/);
       assert.strictEqual(builder.getMessageOnAllToolFails().getIsPresent(), false);
       builder.setMessageOnAllToolFails("Try something else.");
-      assert.strictEqual(builder.getMessageOnAllToolFails().get(), "Try something else.");
+      assert.strictEqual(builder.getMessageOnAllToolFails().getValue(), "Try something else.");
       builder.disableMessageOnAllToolFails();
       assert.strictEqual(builder.getMessageOnAllToolFails().getIsPresent(), false);
     });

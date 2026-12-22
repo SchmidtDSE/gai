@@ -124,7 +124,7 @@ function buildAgentCallbackTests() {
       assert.strictEqual(await getRejection(turn.getCompleteLog()), error);
       await tick();
       assert.deepEqual(events, ["thinkingStart", "thinkingEnd", "error"]);
-      assert.strictEqual(turn.getError().get(), error);
+      assert.strictEqual(turn.getError().getValue(), error);
       assert.notOk(turn.isCancelled());
     });
 

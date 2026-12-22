@@ -160,13 +160,13 @@ function buildInterfaceTests() {
       const client = await makeStatelessClient(mock);
       assert.strictEqual(client.getSessionId, undefined);
       assert.strictEqual(client.getEndpoint(), ENDPOINT);
-      assert.strictEqual(client.getProtocolVersion().get(), STATELESS_PROTOCOL_VERSION);
+      assert.strictEqual(client.getProtocolVersion().getValue(), STATELESS_PROTOCOL_VERSION);
 
       const builder = new McpClientBuilder();
       builder.setEndpoint(ENDPOINT);
       builder.setProtocolVersion("2026-07-28");
       const fresh = builder.build();
-      assert.strictEqual(fresh.getProtocolVersion().get(), "2026-07-28");
+      assert.strictEqual(fresh.getProtocolVersion().getValue(), "2026-07-28");
       assert.false(fresh.getIsConnected());
     });
 
@@ -647,7 +647,7 @@ function buildAnnotationTests() {
       };
       walker.walk(schema, [], true, 0);
       assert.deepEqual(walker.getHeaders().map((x) => x.getName()), ["A"]);
-      assert.ok(walker.getProblem().get().includes("the name is used more than once."));
+      assert.ok(walker.getProblem().getValue().includes("the name is used more than once."));
     });
 
     QUnit.test("getToolHeaders gives immutable results and paths", function (assert) {
@@ -722,7 +722,7 @@ function buildMismatchTests() {
       const client = await makeStatelessClient(mock);
       await client.listTools();
       const error = await getRejection(client.callTool("t", {}));
-      assert.strictEqual(error.getCode().get(), -32020);
+      assert.strictEqual(error.getCode().getValue(), -32020);
       assert.deepEqual(getKeys(mock), ["tools/list", "tools/call", "tools/list"]);
     });
 
@@ -731,7 +731,7 @@ function buildMismatchTests() {
       const mock = makeAnnotatedMock(schema, {"tools/call": mismatch});
       const client = await makeStatelessClient(mock);
       const error = await getRejection(client.callTool("t", {value: "x"}));
-      assert.strictEqual(error.getCode().get(), -32020);
+      assert.strictEqual(error.getCode().getValue(), -32020);
       assert.deepEqual(getKeys(mock), ["tools/call", "tools/list", "tools/call"]);
     });
 
@@ -744,7 +744,7 @@ function buildMismatchTests() {
       });
       const client = await makeStatelessClient(mock);
       const error = await getRejection(client.callTool("t", {}));
-      assert.strictEqual(error.getCode().get(), -32020);
+      assert.strictEqual(error.getCode().getValue(), -32020);
       assert.deepEqual(getKeys(mock), ["tools/call", "tools/list"]);
     });
 
@@ -882,7 +882,7 @@ function buildResultTests() {
       });
       const client = await makeStatelessClient(mock);
       const error = await getRejection(client.callTool("t", {}));
-      assert.strictEqual(error.getCode().get(), -32602);
+      assert.strictEqual(error.getCode().getValue(), -32602);
       assert.deepEqual(error.getData(), {a: 1});
     });
 
@@ -1135,7 +1135,7 @@ function buildHttpErrorTests() {
       const data = {supported: ["2025-11-25", "2026-07-28"], requested: "2099-01-01"};
       const error = await failWith(400, rpc(-32022, "Unsupported protocol version.", data));
       assert.true(error instanceof McpError);
-      assert.strictEqual(error.getCode().get(), -32022);
+      assert.strictEqual(error.getCode().getValue(), -32022);
       assert.deepEqual(error.getData(), data);
       assert.true(Object.isFrozen(error.getData()));
       assert.strictEqual(
@@ -1146,17 +1146,17 @@ function buildHttpErrorTests() {
 
     QUnit.test("other codes surface with their code", async function (assert) {
       const missing = await failWith(400, rpc(-32021, "Needs roots.", {requiredCapabilities: {}}));
-      assert.strictEqual(missing.getCode().get(), -32021);
+      assert.strictEqual(missing.getCode().getValue(), -32021);
       assert.strictEqual(missing.message, "Needs roots. This client declares no capabilities.");
       assert.strictEqual(
-        (await failWith(400, rpc(-32020, "Mismatch."))).getCode().get(),
+        (await failWith(400, rpc(-32020, "Mismatch."))).getCode().getValue(),
         -32020,
       );
       const notFound = await failWith(404, rpc(-32601, "Method not found."));
-      assert.strictEqual(notFound.getCode().get(), -32601);
+      assert.strictEqual(notFound.getCode().getValue(), -32601);
       assert.strictEqual(notFound.message, "Method not found.");
       const noId = await failWith(400, JSON.stringify({error: {code: -32602, message: "Bad."}}));
-      assert.strictEqual(noId.getCode().get(), -32602);
+      assert.strictEqual(noId.getCode().getValue(), -32602);
       const noSupported = await failWith(400, rpc(-32022, "Nope.", {supported: "x"}));
       assert.strictEqual(noSupported.message, "Nope.");
     });
@@ -1206,7 +1206,7 @@ function buildHttpErrorTests() {
       });
       const client = await makeStatelessClient(mock);
       const error = await getRejection(client.listTools());
-      assert.strictEqual(error.getCode().get(), -32022);
+      assert.strictEqual(error.getCode().getValue(), -32022);
       assert.true(error.message.endsWith("Supported versions: 2025-11-25."));
     });
   });

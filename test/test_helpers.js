@@ -151,10 +151,10 @@ function makeMockModel(replies) {
       conversations.push({
         messages: JSON.parse(JSON.stringify(messages)),
         tools: tools,
-        toolChoice: toolChoice.getOrDefault(null),
+        toolChoice: toolChoice.getValueOrDefault(null),
         onRetry: onRetry,
       });
-      toolChoices.push(toolChoice.getOrDefault(null));
+      toolChoices.push(toolChoice.getValueOrDefault(null));
       const users = messages.filter((x) => x.role === "user");
       const message = users[users.length - 1].content;
       calls.push(message);
@@ -210,7 +210,7 @@ function makeMockModel(replies) {
           await Promise.resolve();
           retryCount += 1;
           if (onRetry.getIsPresent()) {
-            onRetry.get()(prompt);
+            onRetry.getValue()(prompt);
           }
         }
         if (reply.hold) {

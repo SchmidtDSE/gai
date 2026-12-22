@@ -63,8 +63,8 @@ function buildAgentOptionsTests() {
       assert.strictEqual(builder.getTurnMaxTools().getIsPresent(), false);
 
       builder.setTurnMaxTools(3);
-      assert.strictEqual(builder.getTurnMaxTools().get(), 3);
-      assert.strictEqual(builder.build().getTurnMaxTools().get(), 3);
+      assert.strictEqual(builder.getTurnMaxTools().getValue(), 3);
+      assert.strictEqual(builder.build().getTurnMaxTools().getValue(), 3);
       builder.clearTurnMaxTools();
       assert.strictEqual(builder.getTurnMaxTools().getIsPresent(), false);
       assert.strictEqual(builder.build().getTurnMaxTools().getIsPresent(), false);
@@ -161,7 +161,7 @@ function buildAgentOptionsTests() {
       builder.addTool(makeKalkerTool());
 
       assert.strictEqual(agent.getOnResponse(), original);
-      assert.strictEqual(agent.getTurnMaxTools().get(), 2);
+      assert.strictEqual(agent.getTurnMaxTools().getValue(), 2);
       assert.strictEqual(agent.getToolChoice(), "none");
       assert.strictEqual(agent.getAutoApprove(), false);
       assert.deepEqual(agent.getTools(), []);

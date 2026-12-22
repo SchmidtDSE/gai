@@ -726,7 +726,7 @@ class Model {
     if (!self._systemPrompt.getIsPresent()) {
       return messages;
     } else {
-      return [{role: "system", content: self._systemPrompt.get()}, ...messages];
+      return [{role: "system", content: self._systemPrompt.getValue()}, ...messages];
     }
   }
 
@@ -844,7 +844,7 @@ class Model {
       timerId = timer.set(() => {
         timedOut = true;
         controller.abort();
-      }, self._responseTimeout.get() * 1000);
+      }, self._responseTimeout.getValue() * 1000);
     }
 
     try {
@@ -856,7 +856,7 @@ class Model {
         throw makeAbortError();
       }
       if (timedOut) {
-        throw makeTimeoutError(self._responseTimeout.get());
+        throw makeTimeoutError(self._responseTimeout.getValue());
       }
       throw error;
     } finally {
@@ -1528,7 +1528,7 @@ class ModelBuilder {
     if (!strategy.getIsPresent()) {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
     }
-    self._reasoningType = strategy.get().getName();
+    self._reasoningType = strategy.getValue().getName();
   }
 
   /**
@@ -1641,7 +1641,7 @@ class ModelBuilder {
   getHistory() {
     const self = this;
     return self._historySeed.getIsPresent() ?
-      historyManager.copyMessages(self._historySeed.get()) : [];
+      historyManager.copyMessages(self._historySeed.getValue()) : [];
   }
 
   /**

@@ -336,14 +336,14 @@ class Tool {
      * @private
      * @type {string}
      */
-    self._name = builder.getName().get();
+    self._name = builder.getName().getValue();
     /**
      * Description shown to the model.
      *
      * @private
      * @type {string}
      */
-    self._description = builder.getDescription().get();
+    self._description = builder.getDescription().getValue();
     /**
      * Frozen JSON schema of the arguments.
      *
@@ -357,7 +357,7 @@ class Tool {
      * @private
      * @type {function(Object, AbortSignal): *}
      */
-    self._execute = builder.getExecute().get();
+    self._execute = builder.getExecute().getValue();
     /**
      * Function turning a failure into text.
      *
@@ -606,7 +606,7 @@ class Tool {
     if (timeoutMaybe.getIsPresent()) {
       return self._timer.set(
         () => controller.abort(self._makeTimeoutError()),
-        timeoutMaybe.get() * 1000,
+        timeoutMaybe.getValue() * 1000,
       );
     } else {
       return null;
@@ -621,7 +621,7 @@ class Tool {
    */
   _makeTimeoutError() {
     const self = this;
-    const seconds = self._executeTimeout.get();
+    const seconds = self._executeTimeout.getValue();
     return makeTimeoutAbortError(`Tool ${self._name} timed out after ${seconds} seconds.`);
   }
 
@@ -1239,7 +1239,7 @@ class ToolPropertyBuilder {
    */
   _raiseError(reason) {
     const self = this;
-    throw new Error(`Property ${self._name.get()} is not valid. ${reason}`);
+    throw new Error(`Property ${self._name.getValue()} is not valid. ${reason}`);
   }
 
   /**
@@ -1249,7 +1249,7 @@ class ToolPropertyBuilder {
    */
   _validateValues() {
     const self = this;
-    const type = self._type.get();
+    const type = self._type.getValue();
     const isScalarType = PROPERTY_TYPES.includes(type);
     const valuesMaybe = self._enumValues;
     const defaultMaybe = self._defaultValue;
@@ -1258,13 +1258,14 @@ class ToolPropertyBuilder {
 
     if (hasValues && !isScalarType) {
       self._raiseError("Enum values are only allowed for scalar types.");
-    } else if (hasValues && !valuesMaybe.get().every((x) => isValueOfType(x, type))) {
+    } else if (hasValues && !valuesMaybe.getValue().every((x) => isValueOfType(x, type))) {
       self._raiseError(`Enum values must all be of type ${type}.`);
     } else if (hasDefault && !isScalarType) {
       self._raiseError("A default value is only allowed for scalar types.");
-    } else if (hasDefault && !isValueOfType(defaultMaybe.get(), type)) {
+    } else if (hasDefault && !isValueOfType(defaultMaybe.getValue(), type)) {
       self._raiseError(`Default value must be of type ${type}.`);
-    } else if (hasValues && hasDefault && !valuesMaybe.get().includes(defaultMaybe.get())) {
+    } else if (hasValues && hasDefault &&
+        !valuesMaybe.getValue().includes(defaultMaybe.getValue())) {
       self._raiseError("Default value must be one of the enum values.");
     }
   }
@@ -1276,7 +1277,7 @@ class ToolPropertyBuilder {
    */
   _validateShape() {
     const self = this;
-    const type = self._type.get();
+    const type = self._type.getValue();
     const hasItems = self._itemsType.getIsPresent() || self._itemsParams.getIsPresent();
     const hasObjectParams = self._objectParams.getIsPresent();
 
@@ -1314,21 +1315,21 @@ class ToolProperty {
      * @private
      * @type {string}
      */
-    self._name = builder.getName().get();
+    self._name = builder.getName().getValue();
     /**
      * JSON schema type.
      *
      * @private
      * @type {string}
      */
-    self._type = builder.getType().get();
+    self._type = builder.getType().getValue();
     /**
      * Description for the model.
      *
      * @private
      * @type {string}
      */
-    self._description = builder.getDescription().get();
+    self._description = builder.getDescription().getValue();
     /**
      * True if the model must provide it.
      *
@@ -1925,11 +1926,11 @@ class ToolRequestAndCall {
   constructor(request, call) {
     const self = this;
     const isOptional = request !== null && typeof request === "object" &&
-      typeof request.getIsPresent === "function" && typeof request.get === "function";
+      typeof request.getIsPresent === "function" && typeof request.getValue === "function";
     if (!isOptional) {
       throw new Error("Request must be an Optional of ToolRequest.");
     }
-    if (request.getIsPresent() && !(request.get() instanceof ToolRequest)) {
+    if (request.getIsPresent() && !(request.getValue() instanceof ToolRequest)) {
       throw new Error("Request must be an Optional of ToolRequest.");
     }
     if (!isObject(call) || typeof call.getCall !== "function") {

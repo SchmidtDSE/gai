@@ -54,7 +54,7 @@ function buildReasoningLevelTests() {
       const {model, transport} = makeConfigured((builder) => {
         builder.setReasoningLevel("high");
       });
-      assert.strictEqual(model.getReasoningSettings().getValue().get(), "high");
+      assert.strictEqual(model.getReasoningSettings().getValue().getValue(), "high");
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.deepEqual(body.reasoning, {effort: "high"});
@@ -119,7 +119,7 @@ function buildReasoningLevelTests() {
       const builder = new ModelBuilder();
       ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
         builder.setReasoningLevel(level);
-        assert.strictEqual(builder.getReasoningSettings().getValue().get(), level);
+        assert.strictEqual(builder.getReasoningSettings().getValue().getValue(), level);
       });
     });
 

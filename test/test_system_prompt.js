@@ -45,7 +45,7 @@ function buildSystemPromptTests() {
       const sent = JSON.parse(transport.calls[0].message);
       assert.deepEqual(sent.messages.map((x) => x.role), ["system", "user"]);
       assert.strictEqual(sent.messages[0].content, "You are terse.");
-      assert.strictEqual(model.getSystemPrompt().get(), "You are terse.");
+      assert.strictEqual(model.getSystemPrompt().getValue(), "You are terse.");
     });
 
     QUnit.test("the system prompt is sent on every agent round", async function (assert) {
@@ -100,13 +100,13 @@ function buildSystemPromptTests() {
       const builder = new ModelBuilder();
       assert.strictEqual(builder.getSystemPrompt().getIsPresent(), false);
       builder.setSystemPrompt("Be brief.");
-      assert.strictEqual(builder.getSystemPrompt().get(), "Be brief.");
+      assert.strictEqual(builder.getSystemPrompt().getValue(), "Be brief.");
       const model = builder.build();
-      assert.strictEqual(model.getSystemPrompt().get(), "Be brief.");
+      assert.strictEqual(model.getSystemPrompt().getValue(), "Be brief.");
       builder.clearSystemPrompt();
       assert.strictEqual(builder.getSystemPrompt().getIsPresent(), false);
       assert.strictEqual(
-        model.getSystemPrompt().get(),
+        model.getSystemPrompt().getValue(),
         "Be brief.",
         "built models keep their own copy",
       );

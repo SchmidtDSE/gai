@@ -214,7 +214,7 @@ function buildBuilderTests() {
 
     QUnit.test("request timeout defaults to 300 and can be set and cleared", function (assert) {
       const builder = new McpClientBuilder();
-      assert.strictEqual(builder.getRequestTimeout().get(), 300);
+      assert.strictEqual(builder.getRequestTimeout().getValue(), 300);
       [0, -1, 1.5, "5", null].forEach((x) => {
         assert.throws(
           () => builder.setRequestTimeout(x),
@@ -222,7 +222,7 @@ function buildBuilderTests() {
         );
       });
       builder.setRequestTimeout(7);
-      assert.strictEqual(builder.getRequestTimeout().get(), 7);
+      assert.strictEqual(builder.getRequestTimeout().getValue(), 7);
       builder.clearRequestTimeout();
       assert.strictEqual(builder.getRequestTimeout().getIsPresent(), false);
     });
@@ -259,7 +259,7 @@ function buildBuilderTests() {
       assert.strictEqual(client.getEndpoint(), ENDPOINT);
       assert.deepEqual(client.getHeaders(), {A: "1"});
       assert.strictEqual(client.getTransportStrategy(), mock);
-      assert.strictEqual(client.getRequestTimeout().get(), 9);
+      assert.strictEqual(client.getRequestTimeout().getValue(), 9);
       assert.strictEqual(client.getIsConnected(), false);
       assert.strictEqual(client.getSessionId().getIsPresent(), false);
       assert.strictEqual(client.getProtocolVersion().getIsPresent(), false);
@@ -285,7 +285,7 @@ function buildProtocolVersionTests() {
       const client = makeClient(mock, (b) => b.setProtocolVersion("2025-11-25"));
       assert.strictEqual(client.getProtocolVersion().getIsPresent(), false);
       await client.connect();
-      assert.strictEqual(client.getProtocolVersion().get(), "2025-11-25");
+      assert.strictEqual(client.getProtocolVersion().getValue(), "2025-11-25");
       assert.strictEqual(await client.callTool("query", {}), "ok");
       assert.deepEqual(getKeys(mock), ["initialize", "notifications/initialized", "tools/call"]);
     });
@@ -297,7 +297,7 @@ function buildProtocolVersionTests() {
       const mock = makeServerMock({"tools/call": () => makeToolResult("ok")});
       const client = makeClient(mock, (b) => b.setProtocolVersion("2026-07-28"));
       assert.strictEqual(client.getSessionId, undefined);
-      assert.strictEqual(client.getProtocolVersion().get(), "2026-07-28");
+      assert.strictEqual(client.getProtocolVersion().getValue(), "2026-07-28");
       await client.connect();
       assert.strictEqual(await client.callTool("query", {}), "ok");
       assert.deepEqual(getKeys(mock), ["tools/call"]);
@@ -465,8 +465,8 @@ function buildConnectTests() {
       await client.connect();
 
       assert.true(client.getIsConnected());
-      assert.strictEqual(client.getSessionId().get(), "session-1");
-      assert.strictEqual(client.getProtocolVersion().get(), "2025-11-25");
+      assert.strictEqual(client.getSessionId().getValue(), "session-1");
+      assert.strictEqual(client.getProtocolVersion().getValue(), "2025-11-25");
       assert.deepEqual(getKeys(mock), ["initialize", "notifications/initialized"]);
 
       const init = mock.calls[0];
@@ -553,7 +553,7 @@ function buildConnectTests() {
     QUnit.test("an older supported protocol version is accepted", async function (assert) {
       const mock = makeMcpMock({"initialize": makeInitializeReply("s", "2025-03-26")});
       const client = await makeConnectedClient(mock);
-      assert.strictEqual(client.getProtocolVersion().get(), "2025-03-26");
+      assert.strictEqual(client.getProtocolVersion().getValue(), "2025-03-26");
       assert.strictEqual(mock.calls[1].headers["MCP-Protocol-Version"], "2025-03-26");
     });
 
@@ -684,7 +684,7 @@ function buildCallToolTests() {
       const error = await getRejection(client.callTool("t", {}));
       assert.ok(error instanceof McpError);
       assert.strictEqual(error.message, "bad");
-      assert.strictEqual(error.getCode().get(), -32602);
+      assert.strictEqual(error.getCode().getValue(), -32602);
       assert.deepEqual(error.getData(), {x: 1});
       assert.ok(Object.isFrozen(error.getData()));
       assert.ok(Object.isFrozen(error));
@@ -841,7 +841,7 @@ function buildSessionTests() {
       });
       const client = await makeConnectedClient(mock);
       assert.strictEqual(await client.callTool("t", {}), "after session-2");
-      assert.strictEqual(client.getSessionId().get(), "session-2");
+      assert.strictEqual(client.getSessionId().getValue(), "session-2");
       assert.deepEqual(getKeys(mock), [
         "initialize",
         "notifications/initialized",

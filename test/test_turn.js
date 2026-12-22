@@ -72,7 +72,7 @@ function buildTurnTests() {
       state.addRetry();
       state.addRetry();
       state.setCheckpoint();
-      assert.strictEqual(turn.getError().get(), error);
+      assert.strictEqual(turn.getError().getValue(), error);
       assert.strictEqual(turn.getRetryCount(), 2);
       assert.ok(turn.isCheckpoint());
     });
@@ -89,9 +89,9 @@ function buildTurnTests() {
       state.setConversation(messages);
       messages[0].content = "changed";
       assert.ok(turn.isResumable());
-      const copy = turn.getConversation().get();
+      const copy = turn.getConversation().getValue();
       copy[0].content = "edited";
-      assert.deepEqual(turn.getConversation().get(), [{role: "user", content: "hi"}]);
+      assert.deepEqual(turn.getConversation().getValue(), [{role: "user", content: "hi"}]);
     });
 
     QUnit.test("cancel aborts the signal, the prompt and pending requests", function (

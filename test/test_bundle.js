@@ -153,7 +153,7 @@ function buildBundleTests(label, api) {
       const client = clientBuilder.build();
 
       await client.connect();
-      assert.strictEqual(client.getProtocolVersion().get(), "2026-07-28");
+      assert.strictEqual(client.getProtocolVersion().getValue(), "2026-07-28");
       assert.deepEqual((await client.listTools()).map((x) => x.getName()), ["query"]);
       assert.strictEqual(await client.callTool("query", {}), "1 row");
       assert.deepEqual(mock.calls.map((x) => x.key), ["tools/list", "tools/call"]);

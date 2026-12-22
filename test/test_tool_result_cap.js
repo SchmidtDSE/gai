@@ -190,10 +190,10 @@ function buildToolResultCapTests() {
       assert.throws(() => builder.setMaxToolResultChars(-1), /Max tool result chars/);
       assert.strictEqual(builder.getMaxToolResultChars().getIsPresent(), false);
       builder.setMaxToolResultChars(100);
-      assert.strictEqual(builder.getMaxToolResultChars().get(), 100);
+      assert.strictEqual(builder.getMaxToolResultChars().getValue(), 100);
       builder.setModel(makeScriptedModel([async () => replyBody("x")]));
       const agent = builder.build();
-      assert.strictEqual(agent.getMaxToolResultChars().get(), 100);
+      assert.strictEqual(agent.getMaxToolResultChars().getValue(), 100);
       builder.clearMaxToolResultChars();
       assert.strictEqual(builder.getMaxToolResultChars().getIsPresent(), false);
     });

@@ -128,32 +128,32 @@ function buildRequestBody(model, messages, tools, toolChoice) {
 
   const temperature = model.getTemperature();
   if (temperature.getIsPresent()) {
-    body.temperature = temperature.get();
+    body.temperature = temperature.getValue();
   }
   const topP = model.getTopP();
   if (topP.getIsPresent()) {
-    body.top_p = topP.get();
+    body.top_p = topP.getValue();
   }
 
   if (tools.length > 0) {
     body.tools = tools;
   }
   if (toolChoice.getIsPresent()) {
-    body.tool_choice = toolChoice.get();
+    body.tool_choice = toolChoice.getValue();
   }
   const seed = model.getSeed();
   if (seed.getIsPresent()) {
-    body.seed = seed.get();
+    body.seed = seed.getValue();
   }
   const maxTokens = model.getMaxTokens();
   if (maxTokens.getIsPresent()) {
-    body.max_tokens = maxTokens.get();
+    body.max_tokens = maxTokens.getValue();
   }
 
   const reasoningSettings = model.getReasoningSettings();
   if (!reasoningSettings.getIsOmitted()) {
     const strategy = findReasoningStrategy(model.getReasoningType());
-    const withReasoning = strategy.get().apply(body, reasoningSettings.getValue().get());
+    const withReasoning = strategy.getValue().apply(body, reasoningSettings.getValue().getValue());
     return JSON.stringify(withReasoning);
   }
 
@@ -390,7 +390,8 @@ function parseResponse(body) {
   const text = getStringOrDefault(rawContent, "");
   const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
-  const parts = (structured.getIsPresent() ? [structured.get()] : []).concat(extracted.thoughts);
+  const structuredParts = structured.getIsPresent() ? [structured.getValue()] : [];
+  const parts = structuredParts.concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? makeEmpty() : makeOptionalOf(parts.join("\n\n"));
 
   const rawFinish = choices[0].finish_reason;

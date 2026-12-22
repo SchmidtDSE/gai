@@ -173,7 +173,7 @@ class ConversationTrimmer {
     this._cut = 0;
     this._seenRoundStart = false;
     this._state = STATE_TRIMMING;
-    if (!maxMessages.getIsPresent() || messages.length <= maxMessages.get()) {
+    if (!maxMessages.getIsPresent() || messages.length <= maxMessages.getValue()) {
       this._state = STATE_DONE;
     }
   }
@@ -228,7 +228,7 @@ class ConversationTrimmer {
    */
   _processRoundStart(index) {
     const remaining = this._messages.length - index;
-    if (remaining <= this._maxMessages.get()) {
+    if (remaining <= this._maxMessages.getValue()) {
       this._cut = index;
       this._seenRoundStart = true;
       return;
@@ -632,9 +632,9 @@ class HistoryManager {
    * @return {Optional<Object>} The assistant message, or empty when there is nothing to record.
    */
   buildAssistantMessage(content, toolCalls, reasoning, includeReasoning) {
-    const text = getStringOrDefault(content.getOrDefault(""), "");
-    const think = getStringOrDefault(reasoning.getOrDefault(""), "");
-    const hasText = content.getIsPresent() && typeof content.get() === "string";
+    const text = getStringOrDefault(content.getValueOrDefault(""), "");
+    const think = getStringOrDefault(reasoning.getValueOrDefault(""), "");
+    const hasText = content.getIsPresent() && typeof content.getValue() === "string";
     const calls = Array.isArray(toolCalls) ? toolCalls : [];
     if (!hasText && calls.length === 0) {
       return makeEmpty();

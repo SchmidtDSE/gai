@@ -229,8 +229,8 @@ function buildModelTests() {
         const response = await strategy.sendWithResponse("https://example.com", "{}", "POST", {});
         assert.ok(response instanceof TransportResponse);
         assert.strictEqual(response.getStatus(), 200);
-        assert.strictEqual(response.getHeader("mcp-session-id").get(), "abc");
-        assert.strictEqual(response.getHeader("MCP-SESSION-ID").get(), "abc");
+        assert.strictEqual(response.getHeader("mcp-session-id").getValue(), "abc");
+        assert.strictEqual(response.getHeader("MCP-SESSION-ID").getValue(), "abc");
         assert.strictEqual(response.getHeader("missing").getIsPresent(), false);
         assert.strictEqual(response.getBody(), "ok body");
       } finally {
@@ -302,7 +302,7 @@ function buildModelTests() {
       const response = new TransportResponse(201, headers, "b");
       headers["X-A"] = "2";
       headers["X-B"] = "3";
-      assert.strictEqual(response.getHeader("x-a").get(), "1");
+      assert.strictEqual(response.getHeader("x-a").getValue(), "1");
       assert.strictEqual(response.getHeader("x-b").getIsPresent(), false);
       assert.strictEqual(response.getHeader("constructor").getIsPresent(), false);
       assert.strictEqual(response.getStatus(), 201);

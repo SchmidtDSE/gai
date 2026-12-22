@@ -174,7 +174,7 @@ function buildHistoryTests() {
     QUnit.test("clearMaxHistoryMessages removes the cap", function (assert) {
       const builder = new ModelBuilder();
       builder.setMaxHistoryMessages(2);
-      assert.strictEqual(builder.getMaxHistoryMessages().get(), 2);
+      assert.strictEqual(builder.getMaxHistoryMessages().getValue(), 2);
       builder.clearMaxHistoryMessages();
       assert.strictEqual(builder.getMaxHistoryMessages().getIsPresent(), false);
       const model = builder.build();
@@ -185,7 +185,7 @@ function buildHistoryTests() {
       const model = makeScriptedModel([replyBody("A")], (builder) => {
         builder.setMaxHistoryMessages(7);
       }).model;
-      assert.strictEqual(model.getMaxHistoryMessages().get(), 7);
+      assert.strictEqual(model.getMaxHistoryMessages().getValue(), 7);
       assert.strictEqual(makeScriptedModel([replyBody("A")]).model
         .getMaxHistoryMessages().getIsPresent(), false);
       assert.throws(() => new ModelBuilder().setMaxHistoryMessages(0), /Max history messages/);

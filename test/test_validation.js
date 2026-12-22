@@ -146,7 +146,7 @@ function buildValidationTests() {
       assert.notOk(invalid.getIsValid());
       assert.strictEqual(invalid.getValue(), null);
       assert.ok(invalid.getErrorMessage().getIsPresent());
-      assert.strictEqual(typeof invalid.getErrorMessage().get(), "string");
+      assert.strictEqual(typeof invalid.getErrorMessage().getValue(), "string");
       assert.notOk(tryParseJson(undefined).getIsValid());
     });
 

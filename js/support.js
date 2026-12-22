@@ -11,7 +11,7 @@
  * Optional wrapper for a value which may be absent.
  *
  * @example
- * makeOptionalOf(1).get();  // 1
+ * makeOptionalOf(1).getValue();  // 1
  * makeEmpty().getIsPresent();  // false
  *
  * @template T
@@ -81,7 +81,7 @@ class Optional {
    * @return {*} The value.
    * @throws {Error} If no value is present.
    */
-  get() {
+  getValue() {
     const self = this;
     if (self._empty) {
       throw new Error("Optional is empty.");
@@ -93,13 +93,13 @@ class Optional {
    * Get the wrapped value, or a default when the optional is empty.
    *
    * @example
-   * makeEmpty().getOrDefault("fallback");  // "fallback"
-   * makeOptionalOf("x").getOrDefault("fallback");  // "x"
+   * makeEmpty().getValueOrDefault("fallback");  // "fallback"
+   * makeOptionalOf("x").getValueOrDefault("fallback");  // "x"
    *
    * @param {*} defaultValue What to return when no value is present.
    * @return {*} The value, or defaultValue.
    */
-  getOrDefault(defaultValue) {
+  getValueOrDefault(defaultValue) {
     const self = this;
     if (self._empty) {
       return defaultValue;
@@ -113,17 +113,17 @@ class Optional {
    * The callback is only called when the optional is empty.
    *
    * @example
-   * makeEmpty().getOrDo(() => "fallback");  // "fallback"
-   * makeOptionalOf("x").getOrDo(() => "fallback");  // "x"
+   * makeEmpty().getValueOrDo(() => "fallback");  // "fallback"
+   * makeOptionalOf("x").getValueOrDo(() => "fallback");  // "x"
    *
    * @param {function(): *} callback Computes the fallback.
    * @return {*} The value, or the result of callback.
    * @throws {Error} If callback is not a function.
    */
-  getOrDo(callback) {
+  getValueOrDo(callback) {
     const self = this;
     if (typeof callback !== "function") {
-      throw new Error("getOrDo requires a function.");
+      throw new Error("getValueOrDo requires a function.");
     }
     if (self._empty) {
       return callback();

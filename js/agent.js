@@ -440,7 +440,7 @@ function makeWrapUpMessage(count) {
 function getResponseToolCalls(response) {
   const promptMaybe = response.getPrompt();
   if (promptMaybe.getIsPresent()) {
-    return promptMaybe.get().getToolCalls();
+    return promptMaybe.getValue().getToolCalls();
   } else {
     return [];
   }
@@ -457,7 +457,7 @@ function getResponseToolCalls(response) {
 function getResponseReasoning(response) {
   const promptMaybe = response.getPrompt();
   if (promptMaybe.getIsPresent()) {
-    return promptMaybe.get().getReasoning();
+    return promptMaybe.getValue().getReasoning();
   } else {
     return makeEmpty();
   }
@@ -719,7 +719,7 @@ class AgentTurnResponse {
      * @private
      * @type {RoundPlan}
      */
-    self._plan = builder.getPlan().get();
+    self._plan = builder.getPlan().getValue();
     Object.freeze(self);
   }
 
@@ -1053,7 +1053,7 @@ class RoundProcessor {
   _getFinishReason() {
     const promptMaybe = this._modelResponse.getPrompt();
     if (promptMaybe.getIsPresent()) {
-      const prompt = promptMaybe.get();
+      const prompt = promptMaybe.getValue();
       return prompt.getFinishReason();
     } else {
       return makeEmpty();
@@ -1076,7 +1076,7 @@ class RoundProcessor {
    */
   _processParseResponse() {
     const finishReasonMaybe = this._getFinishReason();
-    if (finishReasonMaybe.getIsPresent() && finishReasonMaybe.get() === "length") {
+    if (finishReasonMaybe.getIsPresent() && finishReasonMaybe.getValue() === "length") {
       return STATE_TRUNCATED;
     } else {
       return STATE_CONFORMANT_RESPONSE;
@@ -1100,7 +1100,8 @@ class RoundProcessor {
       this._response = builder.build();
       return STATE_DONE;
     } else {
-      builder.setContent(this._modelResponse.getContent().getOrDefault("") + LENGTH_LIMIT_NOTE);
+      const note = this._modelResponse.getContent().getValueOrDefault("") + LENGTH_LIMIT_NOTE;
+      builder.setContent(note);
       this._modelResponse = builder.build();
       return STATE_TOOLS_PENDING;
     }
@@ -1125,7 +1126,7 @@ class RoundProcessor {
       const toolCalls = this._getToolCalls();
       this._agent._recordModelOutput(this._state, this._turn, this._modelResponse);
       if (toolCalls.length > 0 && !this._plan.isFinal()) {
-        const content = this._modelResponse.getContent().getOrDefault("");
+        const content = this._modelResponse.getContent().getValueOrDefault("");
         await this._agent._runToolCalls(
           this._state,
           this._turn,
@@ -1363,7 +1364,7 @@ class Agent {
      * @private
      * @type {Model}
      */
-    self._model = builder.getModel().get();
+    self._model = builder.getModel().getValue();
     /**
      * Tools offered to the model.
      *
@@ -1698,7 +1699,7 @@ class Agent {
     const self = this;
     const state = new TurnState();
     const turn = new Turn(chatIdCounter.getNextChatId(), message, state);
-    const seed = history.getOrDo(() => self._model.getHistory());
+    const seed = history.getValueOrDo(() => self._model.getHistory());
     const messages = [...seed, {role: "user", content: message}];
 
     Promise.resolve()
@@ -1820,7 +1821,7 @@ class Agent {
     if (state.isCancelled()) {
       return responseBuilder.build();
     } else if (self._getShouldStopNow(state)) {
-      const numFailedTurns = self._stopOnFailedTurns.get().getCount();
+      const numFailedTurns = self._stopOnFailedTurns.getValue().getCount();
       const newError = makeStopOnFailedTurnsError(numFailedTurns);
       responseBuilder.setError(newError);
       return responseBuilder.build();
@@ -1941,7 +1942,7 @@ class Agent {
     } else {
       return [
         STOP_ON_FAIL_WRAP_UP_START,
-        self._stopOnFailedTurns.get().getCount(),
+        self._stopOnFailedTurns.getValue().getCount(),
         STOP_ON_FAIL_WRAP_UP_END,
       ].join(" ");
     }
@@ -1956,7 +1957,7 @@ class Agent {
    * @return {boolean} True if the stop policy is configured and its streak has been reached.
    */
   _getWasStopRequested(stop, state) {
-    return stop.getIsPresent() && state.getFailedRounds() >= stop.get().getCount();
+    return stop.getIsPresent() && state.getFailedRounds() >= stop.getValue().getCount();
   }
 
   /**
@@ -1976,7 +1977,7 @@ class Agent {
     const limitReached = self._getIsLimitReached(state);
     if (!stopRequested) {
       return false;
-    } else if (stop.get().getShouldAutoCheckpoint()) {
+    } else if (stop.getValue().getShouldAutoCheckpoint()) {
       return false;
     } else if (limitReached) {
       return false;
@@ -1997,7 +1998,7 @@ class Agent {
    */
   _recordModelOutput(state, turn, modelResponse) {
     const self = this;
-    const content = modelResponse.getContent().getOrDefault("");
+    const content = modelResponse.getContent().getValueOrDefault("");
 
     getResponseReasoning(modelResponse).doIfPresent((reasoning) => {
       state.addResponse(new TurnResponse(TurnResponseType.REASONING, reasoning));
@@ -2024,7 +2025,7 @@ class Agent {
    */
   _resolveState(state, turn, messages, responseMaybe) {
     const self = this;
-    const response = responseMaybe.get();
+    const response = responseMaybe.getValue();
     const diagnostics = new AgentStateDiagnostics(state, response);
     if (diagnostics.getStateTurnContinues()) {
       return self._resolveStateTurnContinues(state, turn, response);
@@ -2181,7 +2182,7 @@ class Agent {
   _getIsLimitReached(state) {
     const self = this;
     const maxMaybe = self._turnMaxTools;
-    return maxMaybe.getIsPresent() && state.getToolCallCount() >= maxMaybe.get();
+    return maxMaybe.getIsPresent() && state.getToolCallCount() >= maxMaybe.getValue();
   }
 
   /**
@@ -2222,7 +2223,7 @@ class Agent {
     const isCheckpoint = response.getPlan().isFinal();
     if (isCheckpoint) {
       state.setCheckpoint();
-      const summary = {role: "assistant", content: response.getContent().getOrDefault("")};
+      const summary = {role: "assistant", content: response.getContent().getValueOrDefault("")};
       state.setConversation([...messages, summary]);
     }
     state.resolve();
@@ -2260,11 +2261,11 @@ class Agent {
   _generateStopError(stop, state) {
     const self = this;
     if (self._getWasStopRequested(stop, state) && !self._getIsLimitReached(state)) {
-      return makeStopOnFailedTurnsError(stop.get().getCount());
+      return makeStopOnFailedTurnsError(stop.getValue().getCount());
     } else {
       return new Error([
         AGENT_STOP_LIMIT_ERROR_START,
-        self._turnMaxTools.get(),
+        self._turnMaxTools.getValue(),
         AGENT_STOP_LIMIT_ERROR_END,
       ].join(" "));
     }
@@ -2296,7 +2297,7 @@ class Agent {
    */
   _rejectWithError(state, turn, errorMaybe) {
     const self = this;
-    const error = errorMaybe.get();
+    const error = errorMaybe.getValue();
     state.setError(error);
     state.reject(error);
     self._callbacks.error(turn);
@@ -2354,7 +2355,7 @@ class Agent {
     const requestMaybe = pair.getRequest();
     const requestPresent = requestMaybe.getIsPresent();
     if (requestPresent) {
-      return requestMaybe.get().getStatus() === ToolRequestStatus.DENIED;
+      return requestMaybe.getValue().getStatus() === ToolRequestStatus.DENIED;
     } else {
       return false;
     }
@@ -2405,7 +2406,7 @@ class Agent {
     const self = this;
     const maxMaybe = self._turnMaxTools;
     if (maxMaybe.getIsPresent()) {
-      return Math.max(0, maxMaybe.get() - state.getToolCallCount());
+      return Math.max(0, maxMaybe.getValue() - state.getToolCallCount());
     } else {
       return Infinity;
     }
@@ -2468,7 +2469,7 @@ class Agent {
     const self = this;
     const live = pairs.map((x) => x.getRequest())
       .filter((x) => x.getIsPresent())
-      .map((x) => x.get());
+      .map((x) => x.getValue());
     live.forEach((x) => self._callbacks.toolProposal(turn, x));
     await Promise.all(live.map((x) => x._getDecision()));
     live.forEach((x) => state.clearPending(x));
@@ -2484,7 +2485,7 @@ class Agent {
   _logDenied(state, denied) {
     const self = this;
     denied.forEach((x) => {
-      const text = makeBuiltInError(self._getDeniedText(x.getRequest().get()));
+      const text = makeBuiltInError(self._getDeniedText(x.getRequest().getValue()));
       const entry = self._makeEntry(x.getCall(), text, true);
       state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
     });
@@ -2559,7 +2560,7 @@ class Agent {
     const streak = state.recordRoundOutcome(allFailed);
     const isStreakStart = self._getStreakStart(streak);
     if (allFailed && isStreakStart && self._messageOnAllToolFails.getIsPresent()) {
-      const nudge = {role: "user", content: self._messageOnAllToolFails.get()};
+      const nudge = {role: "user", content: self._messageOnAllToolFails.getValue()};
       messages.push(nudge);
       state.addInjectedMessage(nudge);
     }
@@ -2609,12 +2610,12 @@ class Agent {
   async _answerCall(turn, prepared, request, signal) {
     const self = this;
     if (prepared.getError().getIsPresent()) {
-      return self._makeEntry(prepared, makeBuiltInError(prepared.getError().get()), true);
+      return self._makeEntry(prepared, makeBuiltInError(prepared.getError().getValue()), true);
     } else if (!request.getIsPresent()) {
       return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
     } else {
-      self._callbacks.toolExecuting(turn, request.get());
-      const result = await prepared.getTool().get().run(prepared.getArguments(), signal);
+      self._callbacks.toolExecuting(turn, request.getValue());
+      const result = await prepared.getTool().getValue().run(prepared.getArguments(), signal);
       return self._makeEntry(prepared, result.getText(), result.getIsError());
     }
   }
@@ -2656,7 +2657,7 @@ class Agent {
     if (!maxMaybe.getIsPresent()) {
       return text;
     }
-    const max = maxMaybe.get();
+    const max = maxMaybe.getValue();
     const points = [...text];
     if (points.length <= max) {
       return text;
@@ -2693,7 +2694,7 @@ class Agent {
     const isParsed = parsedResult.getIsValid();
     const isArgsObject = isPlainObject(value);
     const errorMessage = parsedResult.getErrorMessage();
-    const reason = errorMessage.getOrDefault("expected a JSON object");
+    const reason = errorMessage.getValueOrDefault("expected a JSON object");
     const loggedArguments = isParsed ? value : raw;
 
     const available = self._tools.map((x) => x.getName()).join(", ");

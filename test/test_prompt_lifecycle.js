@@ -79,7 +79,7 @@ function buildPromptLifecycleTests() {
       await tick();
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Reasoning", "Response"]);
       assert.ok(prompts.every((x) => x === prompt));
-      assert.strictEqual(prompt.getReasoning().get(), "why");
+      assert.strictEqual(prompt.getReasoning().getValue(), "why");
       assert.strictEqual(prompt.getError().getIsPresent(), false);
       assert.strictEqual(prompt.getRetryCount(), 0);
       assert.false(prompt.isCancelled());
@@ -119,7 +119,7 @@ function buildPromptLifecycleTests() {
       await tick();
       assert.strictEqual(error.status, 400);
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Error"]);
-      assert.strictEqual(prompt.getError().get(), error);
+      assert.strictEqual(prompt.getError().getValue(), error);
       assert.strictEqual(mock.calls.length, 1);
     });
 
@@ -131,7 +131,7 @@ function buildPromptLifecycleTests() {
         recordEvents(b, events, []);
         b.setOnRetry((prompt) => {
           events.push("Retry");
-          retryInfo.push([prompt.getError().get().status, prompt.getRetryCount()]);
+          retryInfo.push([prompt.getError().getValue().status, prompt.getRetryCount()]);
         });
       });
       const prompt = model.sendMessage("hi");

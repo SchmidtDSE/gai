@@ -132,7 +132,7 @@ function buildToolRequestTests() {
       const request = makeRequest();
       const call = {getCall: () => null};
       const pair = new ToolRequestAndCall(makeOptionalOf(request), call);
-      assert.strictEqual(pair.getRequest().get(), request);
+      assert.strictEqual(pair.getRequest().getValue(), request);
       assert.strictEqual(pair.getCall(), call);
       assert.ok(Object.isFrozen(pair));
     });

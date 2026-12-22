@@ -450,7 +450,7 @@ function buildAgentTests() {
       assert.strictEqual(executed, 3);
       assert.strictEqual(settler.getRounds(), 3);
       assert.ok(settler.getSettled());
-      assert.strictEqual(settler.getLatestResponse().get(), outcome);
+      assert.strictEqual(settler.getLatestResponse().getValue(), outcome);
       assert.deepEqual(seen.map((x) => x[0]), [1, 2, 3]);
     });
   });
@@ -583,7 +583,7 @@ function buildAgentTests() {
       const error = await getRejection(turn.getCompleteLog());
 
       assert.strictEqual(error.message, "Agent stopped after 2 tool calls without a final answer.");
-      assert.strictEqual(turn.getError().get(), error);
+      assert.strictEqual(turn.getError().getValue(), error);
       assert.deepEqual(
         turn.getResponses().map((x) => x.getType()),
         ["toolCall", "toolCall", "chat"],
@@ -759,7 +759,7 @@ function buildAgentTests() {
       const turn = makeAgent(model).send("hi");
       const error = await getRejection(turn.getCompleteLog());
       assert.strictEqual(error.message, "The model call failed without an error.");
-      assert.strictEqual(turn.getError().get(), error);
+      assert.strictEqual(turn.getError().getValue(), error);
     });
 
     QUnit.test("the agent passes the signal of the turn to execute", async function (assert) {

@@ -344,7 +344,7 @@ class McpStatelessClient {
   async _recoverFromCallError(error, name, args, headers, signal) {
     const self = this;
     if (error instanceof McpError && error.getCode().getIsPresent() &&
-        error.getCode().get() === HEADER_MISMATCH_CODE) {
+        error.getCode().getValue() === HEADER_MISMATCH_CODE) {
       return await self._repeatAfterMismatch(name, args, headers, error, signal);
     } else {
       throw error;
@@ -468,7 +468,7 @@ class McpStatelessClient {
             `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
         );
       } else if (text.getIsPresent()) {
-        headers[x.getHeaderName()] = encodeHeaderValue(text.get());
+        headers[x.getHeaderName()] = encodeHeaderValue(text.getValue());
       }
     });
     return headers;
@@ -502,8 +502,8 @@ class McpStatelessClient {
       if (!found.getProblem().getIsPresent()) {
         toolHeaders.set(x.getName(), found);
       } else {
-        rejected.set(x.getName(), found.getProblem().get());
-        console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem().get()}`);
+        rejected.set(x.getName(), found.getProblem().getValue());
+        console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem().getValue()}`);
       }
       return !found.getProblem().getIsPresent();
     });
@@ -621,7 +621,7 @@ class McpStatelessClient {
         );
       }
       responses = !requests.getIsPresent() ? null :
-        await self._resolveInputRequests(requests.get(), signal);
+        await self._resolveInputRequests(requests.getValue(), signal);
     }
     throw new McpError(
       `Server asked for input more than ${MAX_INPUT_RETRIES} times for tool "${name}"; giving up.`,

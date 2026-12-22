@@ -139,8 +139,8 @@ function buildToolParamsTests() {
         },
         required: ["p"],
       });
-      assert.deepEqual(property.getEnumValues().get(), ["meters", "feet"]);
-      assert.strictEqual(property.getDefaultValue().get(), "meters");
+      assert.deepEqual(property.getEnumValues().getValue(), ["meters", "feet"]);
+      assert.strictEqual(property.getDefaultValue().getValue(), "meters");
     });
 
     QUnit.test("numeric and boolean enums and defaults", function (assert) {
@@ -161,7 +161,7 @@ function buildToolParamsTests() {
         description: "Desc.",
         items: {type: "string"},
       });
-      assert.strictEqual(property.getItemsType().get(), "string");
+      assert.strictEqual(property.getItemsType().getValue(), "string");
       assert.strictEqual(property.getItemsParams().getIsPresent(), false);
     });
 
@@ -290,7 +290,7 @@ function buildToolParamsTests() {
       const builder = new ToolPropertyBuilder();
       builder.setEnumValues(values);
       values.push("y");
-      assert.deepEqual(builder.getEnumValues().get(), ["x"]);
+      assert.deepEqual(builder.getEnumValues().getValue(), ["x"]);
     });
 
     QUnit.test("duplicate names across addProperty and addToolProperty", function (assert) {

@@ -60,7 +60,7 @@ function buildAgentResumeTests() {
       const {turn} = await makeCheckpoint();
       assert.ok(turn.isCheckpoint());
       assert.ok(turn.isResumable());
-      const saved = turn.getConversation().get();
+      const saved = turn.getConversation().getValue();
       assert.deepEqual(
         saved.map((x) => x.role),
         ["user", "assistant", "tool", "assistant", "tool", "assistant"],
@@ -98,10 +98,10 @@ function buildAgentResumeTests() {
 
     QUnit.test("getConversation returns an independent copy", async function (assert) {
       const {turn, agent, model} = await makeCheckpoint([{content: "Next."}]);
-      const first = turn.getConversation().get();
+      const first = turn.getConversation().getValue();
       first[0].content = "changed";
       first.push({role: "user", content: "extra"});
-      const second = turn.getConversation().get();
+      const second = turn.getConversation().getValue();
       assert.notStrictEqual(first, second);
       assert.strictEqual(second.length, 6);
       assert.strictEqual(second[0].content, "first");
@@ -112,7 +112,7 @@ function buildAgentResumeTests() {
 
     QUnit.test("resume sends the saved conversation plus the new message", async function (assert) {
       const {turn, agent, model} = await makeCheckpoint([{content: "Next."}]);
-      const saved = turn.getConversation().get();
+      const saved = turn.getConversation().getValue();
       const resumed = agent.resume(turn, "go on");
       const log = await resumed.getCompleteLog();
 
@@ -187,7 +187,7 @@ function buildAgentResumeTests() {
       assert.strictEqual(a[a.length - 1].content, "one");
       assert.strictEqual(b[b.length - 1].content, "two");
       assert.strictEqual(a.length, b.length);
-      assert.strictEqual(turn.getConversation().get().length, 6);
+      assert.strictEqual(turn.getConversation().getValue().length, 6);
     });
 
     QUnit.test("callbacks, approval and cancel work in a resumed turn", async function (assert) {
@@ -240,7 +240,7 @@ function buildAgentResumeTests() {
       assert.notOk(turn.isCheckpoint());
       assert.ok(turn.isResumable());
       assert.notOk(events.includes("checkpoint"));
-      const saved = turn.getConversation().get();
+      const saved = turn.getConversation().getValue();
       assert.deepEqual(
         saved.map((x) => x.role),
         ["user", "assistant", "tool", "assistant", "tool"],
@@ -271,7 +271,7 @@ function buildAgentResumeTests() {
       assert.ok(turn.isResumable());
       assert.strictEqual(model.conversations.length, 1);
       assert.notOk(events.includes("checkpoint"));
-      const saved = turn.getConversation().get();
+      const saved = turn.getConversation().getValue();
       assert.deepEqual(saved.map((x) => x.role), ["user", "assistant", "tool"]);
 
       await agent.resume(turn, "go on").getCompleteLog();

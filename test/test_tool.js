@@ -158,7 +158,7 @@ function buildToolTests() {
       const builder = new ToolBuilder();
       ["calculate", "run_query", "a-b", "A1", "x".repeat(64)].forEach((name) => {
         builder.setName(name);
-        assert.strictEqual(builder.getName().get(), name);
+        assert.strictEqual(builder.getName().getValue(), name);
       });
       ["", " ", "has space", "dot.name", "x".repeat(65), null, 5].forEach((name) => {
         assert.throws(() => builder.setName(name), /Name/, `rejects ${name}`);
@@ -396,11 +396,11 @@ function buildToolTests() {
         assert.throws(() => builder.setExecuteTimeout(x), /positive integer/);
       });
       builder.setExecuteTimeout(5);
-      assert.strictEqual(builder.getExecuteTimeout().get(), 5);
+      assert.strictEqual(builder.getExecuteTimeout().getValue(), 5);
       const tool = builder.build();
       builder.clearExecuteTimeout();
       assert.strictEqual(builder.getExecuteTimeout().getIsPresent(), false);
-      assert.strictEqual(tool.getExecuteTimeout().get(), 5);
+      assert.strictEqual(tool.getExecuteTimeout().getValue(), 5);
     });
 
     QUnit.test("a timeout aborts the signal and fails the call", async function (assert) {
@@ -483,7 +483,7 @@ function buildToolTests() {
       const onError = () => "x";
       builder.setOnError(onError);
       builder.setOnError(() => "y");
-      assert.strictEqual(builder.getName().get(), "two");
+      assert.strictEqual(builder.getName().getValue(), "two");
       assert.notStrictEqual(builder.getOnError(), onError);
     });
   });

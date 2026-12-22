@@ -282,13 +282,13 @@ function buildRequestTests() {
 
     QUnit.test("reasoning_content field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "", reasoning_content: "rc"}));
-      assert.strictEqual(parsed.getReasoning().get(), "rc");
+      assert.strictEqual(parsed.getReasoning().getValue(), "rc");
     });
 
     QUnit.test("reasoning_details", function (assert) {
       const details = [{text: "one"}, {type: "encrypted"}, {text: "two"}];
       const parsed = parseResponse(makeBody("hi", {reasoning_details: details}));
-      assert.strictEqual(parsed.getReasoning().get(), "one\n\ntwo");
+      assert.strictEqual(parsed.getReasoning().getValue(), "one\n\ntwo");
     });
 
     QUnit.test("think blocks are stripped", function (assert) {

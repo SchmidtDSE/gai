@@ -353,7 +353,7 @@ class McpSessionClient {
 
     const inFlight = self._session.getConnectPromise();
     if (inFlight.getIsPresent()) {
-      await inFlight.get();
+      await inFlight.getValue();
       return;
     }
 
@@ -587,7 +587,7 @@ class McpSessionClient {
       if (self._getIsSessionGone(e, method, sessionId)) {
         const current = self._session.getSessionId();
         if (sessionId.getIsPresent() && current.getIsPresent() &&
-            current.get() === sessionId.get()) {
+            current.getValue() === sessionId.getValue()) {
           self._session.reset();
         }
         await self.connect(signal);
@@ -660,10 +660,10 @@ class McpSessionClient {
     const self = this;
     const headers = {};
     if (self._session.getSessionId().getIsPresent()) {
-      headers["Mcp-Session-Id"] = self._session.getSessionId().get();
+      headers["Mcp-Session-Id"] = self._session.getSessionId().getValue();
     }
     if (self._session.getProtocolVersion().getIsPresent()) {
-      headers["MCP-Protocol-Version"] = self._session.getProtocolVersion().get();
+      headers["MCP-Protocol-Version"] = self._session.getProtocolVersion().getValue();
     }
     return headers;
   }
