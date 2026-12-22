@@ -747,6 +747,21 @@ function buildAgentTests() {
       }
     });
 
+    QUnit.test("a model call rejecting with nothing fails the turn", async function (assert) {
+      const nothing = null;
+      const prompt = {
+        getCompleteResponse: () => Promise.reject(nothing),
+        getReasoning: () => makeEmpty(),
+        getToolCalls: () => [],
+        cancel: () => {},
+      };
+      const model = {...makeHistorySurface(), _sendConversation: () => prompt};
+      const turn = makeAgent(model).send("hi");
+      const error = await getRejection(turn.getCompleteLog());
+      assert.strictEqual(error.message, "The model call failed without an error.");
+      assert.strictEqual(turn.getError().get(), error);
+    });
+
     QUnit.test("the agent passes the signal of the turn to execute", async function (assert) {
       const signals = [];
       const builder = new ToolBuilder();

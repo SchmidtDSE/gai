@@ -500,7 +500,7 @@ class JsonParseResult {
    *
    * @param {boolean} isValid True if the text parsed.
    * @param {*} value The parsed value or null if the text did not parse.
-   * @param {string|null} errorMessage Why parsing failed or null if it parsed.
+   * @param {Optional<string>} errorMessage Why parsing failed, empty if it parsed.
    */
   constructor(isValid, value, errorMessage) {
     const self = this;
@@ -524,8 +524,7 @@ class JsonParseResult {
      * @private
      * @type {Optional<string>}
      */
-    self._errorMessage = errorMessage === null || errorMessage === undefined ?
-      makeEmpty() : makeOptionalOf(errorMessage);
+    self._errorMessage = errorMessage;
     Object.freeze(self);
   }
 
@@ -575,9 +574,9 @@ class JsonParseResult {
  */
 function tryParseJson(text) {
   try {
-    return new JsonParseResult(true, JSON.parse(text), null);
+    return new JsonParseResult(true, JSON.parse(text), makeEmpty());
   } catch (e) {
-    return new JsonParseResult(false, null, e.message);
+    return new JsonParseResult(false, null, makeOptionalOf(e.message));
   }
 }
 

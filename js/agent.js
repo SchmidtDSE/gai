@@ -1648,7 +1648,7 @@ class Agent {
   send(message) {
     const self = this;
     requireNonEmptyString(message, "Message");
-    return self._start(message, null);
+    return self._start(message, makeEmpty());
   }
 
   /**
@@ -1682,7 +1682,7 @@ class Agent {
     if (!saved.getIsPresent()) {
       throw new Error("Turn is not a checkpoint and cannot be resumed.");
     }
-    return self._start(message, saved.get());
+    return self._start(message, saved);
   }
 
   /**
@@ -1690,16 +1690,15 @@ class Agent {
    *
    * @private
    * @param {string} message The user message, already validated.
-   * @param {Array<Object>|null} history Messages which come before the user message, or null to
-   *     seed from the model's history.
+   * @param {Optional<Array<Object>>} history Messages which come before the user message, empty
+   *     to seed from the model's history.
    * @return {Turn} The new turn.
    */
   _start(message, history) {
     const self = this;
     const state = new TurnState();
     const turn = new Turn(chatIdCounter.getNextChatId(), message, state);
-    const historyGiven = history !== null;
-    const seed = historyGiven ? history : self._model.getHistory();
+    const seed = history.getOrDo(() => self._model.getHistory());
     const messages = [...seed, {role: "user", content: message}];
 
     Promise.resolve()
@@ -1879,7 +1878,7 @@ class Agent {
         toSend,
         self._toolDefinitions,
         plan.getToolChoice(),
-        () => self._onModelRetry(state, turn),
+        makeOptionalOf(() => self._onModelRetry(state, turn)),
       );
       responseBuilder.setPrompt(prompt);
       state.setActivePrompt(prompt);

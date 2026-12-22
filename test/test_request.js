@@ -269,12 +269,15 @@ function buildRequestTests() {
 
   QUnit.module("Response parsing", function () {
     QUnit.test("no reasoning", function (assert) {
-      assert.deepEqual(parseResponse(makeBody("hi")), new ParsedResponse("hi", null, []));
+      const expected = new ParsedResponse("hi", makeEmpty(), [], makeEmpty());
+      assert.deepEqual(parseResponse(makeBody("hi")), expected);
     });
 
     QUnit.test("reasoning field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "because"}));
-      assert.deepEqual(parsed, new ParsedResponse("hi", "because", []));
+      const reasoning = makeOptionalOf("because");
+      const expected = new ParsedResponse("hi", reasoning, [], makeEmpty());
+      assert.deepEqual(parsed, expected);
     });
 
     QUnit.test("reasoning_content field", function (assert) {
@@ -290,12 +293,16 @@ function buildRequestTests() {
 
     QUnit.test("think blocks are stripped", function (assert) {
       const parsed = parseResponse(makeBody("<think>plan\nit</think>\n\nAnswer"));
-      assert.deepEqual(parsed, new ParsedResponse("Answer", "plan\nit", []));
+      const reasoning = makeOptionalOf("plan\nit");
+      const expected = new ParsedResponse("Answer", reasoning, [], makeEmpty());
+      assert.deepEqual(parsed, expected);
     });
 
     QUnit.test("structured and think reasoning are joined", function (assert) {
       const parsed = parseResponse(makeBody("<think>b</think>Ans", {reasoning: "a"}));
-      assert.deepEqual(parsed, new ParsedResponse("Ans", "a\n\nb", []));
+      const reasoning = makeOptionalOf("a\n\nb");
+      const expected = new ParsedResponse("Ans", reasoning, [], makeEmpty());
+      assert.deepEqual(parsed, expected);
     });
 
     QUnit.test("sparse tool calls are kept without failing the response", function (assert) {

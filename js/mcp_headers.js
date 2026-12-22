@@ -181,7 +181,7 @@ class McpToolHeaders {
    * Create a result.
    *
    * @param {Array<McpToolHeader>} headers The annotated arguments, copied.
-   * @param {string|null} problem Why the annotations are invalid, or null if they are valid.
+   * @param {Optional<string>} problem Why the annotations are invalid, empty if they are valid.
    */
   constructor(headers, problem) {
     const self = this;
@@ -198,8 +198,7 @@ class McpToolHeaders {
      * @private
      * @type {Optional<string>}
      */
-    self._problem = problem === null || problem === undefined ?
-      makeEmpty() : makeOptionalOf(problem);
+    self._problem = problem;
     Object.freeze(self);
   }
 
@@ -413,9 +412,9 @@ function getToolHeaders(inputSchema) {
   const walker = new SchemaWalker();
   walker.walk(inputSchema, [], true, 0);
   if (!walker.getProblem().getIsPresent()) {
-    return new McpToolHeaders(walker.getHeaders(), null);
+    return new McpToolHeaders(walker.getHeaders(), makeEmpty());
   } else {
-    return new McpToolHeaders([], walker.getProblem().get());
+    return new McpToolHeaders([], walker.getProblem());
   }
 }
 

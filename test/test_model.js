@@ -404,9 +404,14 @@ function buildModelTests() {
     QUnit.test("_sendConversation validates onRetry", function (assert) {
       const model = new ModelBuilder().build();
       const messages = [{role: "user", content: "x"}];
-      assert.throws(() => model._sendConversation(messages, [], makeEmpty(), "x"), /onRetry/);
-      assert.ok(model._sendConversation(messages, [], makeEmpty(), null) !== null);
-      assert.ok(model._sendConversation(messages, [], makeEmpty(), () => {}) !== null);
+      const notFunction = makeOptionalOf("x");
+      assert.throws(
+        () => model._sendConversation(messages, [], makeEmpty(), notFunction),
+        /onRetry/,
+      );
+      assert.ok(model._sendConversation(messages, [], makeEmpty()) !== null);
+      const onRetry = makeOptionalOf(() => {});
+      assert.ok(model._sendConversation(messages, [], makeEmpty(), onRetry) !== null);
     });
   });
 }

@@ -209,8 +209,8 @@ function makeMockModel(replies) {
         for (let i = 0; i < (reply.retries || 0); i++) {
           await Promise.resolve();
           retryCount += 1;
-          if (onRetry) {
-            onRetry(prompt);
+          if (onRetry.getIsPresent()) {
+            onRetry.get()(prompt);
           }
         }
         if (reply.hold) {

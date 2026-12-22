@@ -196,9 +196,9 @@ class ParsedResponse {
    * Create a parsed response.
    *
    * @param {string} content Response text without think blocks.
-   * @param {string|null} reasoning Reasoning text or null if there was none.
+   * @param {Optional<string>} reasoning Reasoning text, empty if there is none.
    * @param {Array<ToolCall>} toolCalls Tool calls requested by the model, possibly empty.
-   * @param {string|null} [finishReason] Provider finish reason, or null if absent.
+   * @param {Optional<string>} finishReason Provider finish reason, empty if absent.
    */
   constructor(content, reasoning, toolCalls, finishReason) {
     const self = this;
@@ -215,8 +215,7 @@ class ParsedResponse {
      * @private
      * @type {Optional<string>}
      */
-    self._reasoning = reasoning === null || reasoning === undefined ?
-      makeEmpty() : makeOptionalOf(reasoning);
+    self._reasoning = reasoning;
     /**
      * Tool calls requested by the model.
      *
@@ -230,8 +229,7 @@ class ParsedResponse {
      * @private
      * @type {Optional<string>}
      */
-    self._finishReason = finishReason === null || finishReason === undefined ?
-      makeEmpty() : makeOptionalOf(finishReason);
+    self._finishReason = finishReason;
     Object.freeze(self);
   }
 
@@ -393,10 +391,10 @@ function parseResponse(body) {
   const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
   const parts = (structured.getIsPresent() ? [structured.get()] : []).concat(extracted.thoughts);
-  const reasoning = parts.length === 0 ? null : parts.join("\n\n");
+  const reasoning = parts.length === 0 ? makeEmpty() : makeOptionalOf(parts.join("\n\n"));
 
   const rawFinish = choices[0].finish_reason;
-  const finishReason = typeof rawFinish === "string" ? rawFinish : null;
+  const finishReason = typeof rawFinish === "string" ? makeOptionalOf(rawFinish) : makeEmpty();
   return new ParsedResponse(extracted.content, reasoning, toolCalls, finishReason);
 }
 

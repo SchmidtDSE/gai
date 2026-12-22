@@ -101,7 +101,7 @@ function readResultType(result) {
   if (type === undefined || type === "complete" || type === "input_required") {
     return type === undefined ? "complete" : type;
   } else {
-    throw new McpError(`Server sent an unknown result type "${String(type)}".`, null, null);
+    throw new McpError(`Server sent an unknown result type "${String(type)}".`);
   }
 }
 
@@ -489,7 +489,7 @@ class McpStatelessClient {
       const params = cursor === null ? {_meta: meta} : {cursor: cursor, _meta: meta};
       const result = (await self._request("tools/list", params, signal, headers)).getResult();
       if (readResultType(result) !== "complete") {
-        throw new McpError("Server answered tools/list with input_required.", null, null);
+        throw new McpError("Server answered tools/list with input_required.");
       }
       return result;
     });
@@ -668,7 +668,7 @@ class McpStatelessClient {
   async _request(method, params, signal, headers) {
     const self = this;
     try {
-      return await self._exchange.request(method, params, signal, headers, null);
+      return await self._exchange.request(method, params, signal, headers, makeEmpty());
     } catch (e) {
       throw self._translateHttpError(e);
     }

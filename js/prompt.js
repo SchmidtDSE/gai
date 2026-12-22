@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
+import {Optional, assertGiven, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * Source of chat identifiers which are unique within this page.
@@ -160,12 +160,21 @@ class PromptState {
   /**
    * Set the reasoning text.
    *
-   * @param {string|null} reasoning Reasoning, or null/undefined for none.
+   * @param {string} reasoning The value.
+   * @throws {Error} If reasoning is null or undefined. Use setNoReasoning for none.
    */
   setReasoning(reasoning) {
     const self = this;
-    self._reasoning = reasoning === null || reasoning === undefined ?
-      makeEmpty() : makeOptionalOf(reasoning);
+    assertGiven(reasoning, "Reasoning");
+    self._reasoning = makeOptionalOf(reasoning);
+  }
+
+  /**
+   * Record that there is no reasoning.
+   */
+  setNoReasoning() {
+    const self = this;
+    self._reasoning = makeEmpty();
   }
 
   /**
@@ -181,12 +190,21 @@ class PromptState {
   /**
    * Set the latest error.
    *
-   * @param {Error|null} error Error, or null/undefined for none.
+   * @param {Error} error The value.
+   * @throws {Error} If error is null or undefined. Use setNoError for none.
    */
   setError(error) {
     const self = this;
-    self._error = error === null || error === undefined ?
-      makeEmpty() : makeOptionalOf(error);
+    assertGiven(error, "Error");
+    self._error = makeOptionalOf(error);
+  }
+
+  /**
+   * Clear the latest error.
+   */
+  setNoError() {
+    const self = this;
+    self._error = makeEmpty();
   }
 
   /**
@@ -222,12 +240,21 @@ class PromptState {
   /**
    * Set the finish reason reported by the provider.
    *
-   * @param {string|null} finishReason The finish reason, or null/undefined when absent.
+   * @param {string} finishReason The value.
+   * @throws {Error} If finishReason is null or undefined. Use setNoFinishReason for none.
    */
   setFinishReason(finishReason) {
     const self = this;
-    self._finishReason = finishReason === null || finishReason === undefined ?
-      makeEmpty() : makeOptionalOf(finishReason);
+    assertGiven(finishReason, "FinishReason");
+    self._finishReason = makeOptionalOf(finishReason);
+  }
+
+  /**
+   * Record that the provider reported no finish reason.
+   */
+  setNoFinishReason() {
+    const self = this;
+    self._finishReason = makeEmpty();
   }
 
   /**

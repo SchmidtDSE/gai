@@ -572,7 +572,7 @@ class McpReply {
 function readCallResult(result, isAnyStructuredAllowed) {
   const text = getResultText(result, isAnyStructuredAllowed);
   if (isObject(result) && result.isError === true) {
-    throw new McpError(text, null, null);
+    throw new McpError(text);
   } else {
     return text;
   }
@@ -645,7 +645,7 @@ class ToolEnumerator {
     do {
       self._pages += 1;
       if (self._pages > MAX_TOOL_PAGES) {
-        throw new McpError(`Server listed more than ${MAX_TOOL_PAGES} pages of tools.`, null, null);
+        throw new McpError(`Server listed more than ${MAX_TOOL_PAGES} pages of tools.`);
       }
       self._readPage(await self._fetchPage(self._cursor));
     } while (self._cursor !== null);
@@ -669,7 +669,7 @@ class ToolEnumerator {
     getArrayOrDefault(safeResult.tools, []).forEach((x) => {
       const entry = isObject(x) ? x : {};
       if (typeof entry.name !== "string" || entry.name.trim() === "") {
-        throw new McpError("Server listed a tool without a name.", null, null);
+        throw new McpError("Server listed a tool without a name.");
       } else {
         self._definitions.push(
           new McpToolDefinition(entry.name, entry.description, entry.inputSchema),
@@ -741,7 +741,7 @@ async function buildMcpTools(client, names) {
  *
  * @example
  * const exchange = new McpHttpExchange(builder, ["accept", "content-type"]);
- * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+ * const reply = await exchange.request("tools/list", {}, signal, {}, makeEmpty());
   *
   * @private
  */
@@ -869,15 +869,15 @@ class McpHttpExchange {
    * Send a request and read its response.
    *
    * @example
-   * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+   * const reply = await exchange.request("tools/list", {}, signal, {}, makeEmpty());
    *
    * @param {string} method The JSON-RPC method.
    * @param {Object|undefined} params The parameters.
    * @param {AbortSignal|undefined} signal Optional signal which cancels the request.
    * @param {Object<string, string>} extraHeaders Headers of the client which replace builder
    *     headers of the same name.
-   * @param {?function(number, string): void} onCancel Called with the request id and the reason
-   *     if a timeout or cancel stops the request, or null to do nothing.
+   * @param {Optional<function(number, string): void>} onCancel Called with the request id and
+   *     the reason if a timeout or cancel stops the request, empty to do nothing.
    * @return {Promise<McpReply>} The reply.
    * @throws {McpError} If the response holds a JSON-RPC error.
    */
@@ -886,7 +886,8 @@ class McpHttpExchange {
     self._lastId += 1;
     const id = self._lastId;
     const body = makeJsonRpcRequest(id, method, params);
-    const onAbort = onCancel === null ? null : (reason) => onCancel(id, reason);
+    const onAbort = onCancel.getIsPresent() ?
+      makeOptionalOf((reason) => onCancel.get()(id, reason)) : makeEmpty();
     const response = await self.post("POST", body, method, signal, extraHeaders, onAbort);
 
     const message = new JsonRpcResponseParser(response, id).getMessage();
@@ -914,7 +915,7 @@ class McpHttpExchange {
   async notify(method, params, signal, extraHeaders) {
     const self = this;
     const body = makeJsonRpcNotification(method, params);
-    await self.post("POST", body, method, signal, extraHeaders, null);
+    await self.post("POST", body, method, signal, extraHeaders, makeEmpty());
   }
 
   /**
@@ -924,15 +925,15 @@ class McpHttpExchange {
    * AbortError and a timeout with a TimeoutError.
    *
    * @example
-   * await exchange.post("DELETE", "", "disconnect", undefined, {}, null);
+   * await exchange.post("DELETE", "", "disconnect", undefined, {}, makeEmpty());
    *
    * @param {string} httpMethod The HTTP method like POST.
    * @param {string} body The request body.
    * @param {string} label What the request is, for the timeout message.
    * @param {AbortSignal|undefined} signal Optional signal which cancels the request.
    * @param {Object<string, string>} extraHeaders Headers of the client.
-   * @param {?function(string): void} onAbort Called with the reason if a timeout or cancel stops
-   *     the request, or null to do nothing.
+   * @param {Optional<function(string): void>} onAbort Called with the reason if a timeout or
+   *     cancel stops the request, empty to do nothing.
    * @return {Promise<TransportResponse>} The response.
    */
   async post(httpMethod, body, label, signal, extraHeaders, onAbort) {
@@ -966,8 +967,8 @@ class McpHttpExchange {
       return await raceAbort(Promise.resolve(sent), controller.signal);
     } catch (e) {
       const error = ownSignal.getAborted() ? ownSignal.getReason() : e;
-      if (ownSignal.getAborted() && onAbort !== null) {
-        onAbort(error.message);
+      if (ownSignal.getAborted()) {
+        onAbort.doIfPresent((x) => x(error.message));
       }
       throw error;
     } finally {

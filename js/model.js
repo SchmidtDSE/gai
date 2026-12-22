@@ -26,7 +26,6 @@ import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   DEFAULT_TIMER,
   TOOL_CHOICES,
-  getIfNoneOrDefault,
   getStringOrDefault,
   makeAbortError,
   raceAbort,
@@ -680,11 +679,11 @@ class Model {
    * @param {Array<Object>} tools OpenAI tool definitions, possibly empty.
    * @param {Optional<string>} toolChoice Tool choice (auto, required or none), empty to leave it
    *     to the provider. Must be empty if there are no tools.
-   * @param {function(Prompt): void} [onRetry] Called right after this model's own onRetry
-   *     when a transient failure is about to be retried, or null for none.
+   * @param {Optional<function(Prompt): void>} [onRetry] Called right after this model's own
+   *     onRetry when a transient failure is about to be retried, empty (default) for none.
    * @return {Prompt} Prompt whose getToolCalls lists any requested tools once resolved.
    */
-  _sendConversation(messages, tools, toolChoice, onRetry) {
+  _sendConversation(messages, tools, toolChoice, onRetry = makeEmpty()) {
     const self = this;
     requireArray(messages, "Messages");
     requireArray(tools, "Tools");
@@ -695,10 +694,7 @@ class Model {
     if (toolChoice.getIsPresent() && tools.length === 0) {
       throw new Error("Tool choice must be empty when there are no tools.");
     }
-    const safeOnRetry = getIfNoneOrDefault(onRetry, null);
-    if (safeOnRetry !== null) {
-      requireFunction(safeOnRetry, "onRetry");
-    }
+    onRetry.doIfPresent((x) => requireFunction(x, "onRetry"));
 
     const userText = self._getLastUserText(messages);
 
@@ -709,7 +705,7 @@ class Model {
     const body = buildRequestBody(self, outgoing, tools, toolChoice);
 
     Promise.resolve()
-      .then(() => self._run(state, prompt, body, safeOnRetry))
+      .then(() => self._run(state, prompt, body, onRetry))
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
@@ -762,7 +758,7 @@ class Model {
    * @param {PromptState} state State to update and settle.
    * @param {Prompt} prompt Prompt passed to callbacks.
    * @param {string} body JSON request body.
-   * @param {function(Prompt): void} [onRetry] Extra callback for a retry or null.
+   * @param {Optional<function(Prompt): void>} onRetry Extra callback for a retry, possibly empty.
    */
   async _run(state, prompt, body, onRetry) {
     const self = this;
@@ -796,9 +792,7 @@ class Model {
       state.setError(outcome.error);
       state.incrementRetryCount();
       self._fire(self._onRetry, prompt);
-      if (onRetry !== null) {
-        fireCallback(onRetry, prompt);
-      }
+      onRetry.doIfPresent((x) => fireCallback(x, prompt));
       outcome = await attempt();
     }
 
@@ -812,7 +806,7 @@ class Model {
       self._fire(self._onError, prompt);
     } else {
       const parsed = outcome.result;
-      state.setError(null);
+      state.setNoError();
       parsed.getReasoning().doIfPresent((x) => state.setReasoning(x));
       state.setToolCalls(parsed.getToolCalls());
       parsed.getFinishReason().doIfPresent((x) => state.setFinishReason(x));

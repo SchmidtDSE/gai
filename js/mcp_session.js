@@ -19,7 +19,7 @@ import {
   isPlainObject,
   requireNonEmptyString,
 } from "./validation.js";
-import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
+import {Optional, assertGiven, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * The protocol revision this client asks for.
@@ -132,23 +132,41 @@ class McpSession {
   /**
    * Set the session id.
    *
-   * @param {string|null} sessionId The id or null for none.
+   * @param {string} sessionId The value.
+   * @throws {Error} If sessionId is null or undefined. Use setNoSessionId for none.
    */
   setSessionId(sessionId) {
     const self = this;
-    self._sessionId = sessionId === null || sessionId === undefined ?
-      makeEmpty() : makeOptionalOf(sessionId);
+    assertGiven(sessionId, "SessionId");
+    self._sessionId = makeOptionalOf(sessionId);
   }
 
   /**
-   * Set the protocol version.
+   * Record that there is no session id.
+   */
+  setNoSessionId() {
+    const self = this;
+    self._sessionId = makeEmpty();
+  }
+
+  /**
+   * Set the negotiated protocol version.
    *
-   * @param {string|null} protocolVersion The negotiated version or null for none.
+   * @param {string} protocolVersion The value.
+   * @throws {Error} If protocolVersion is null or undefined. Use setNoProtocolVersion for none.
    */
   setProtocolVersion(protocolVersion) {
     const self = this;
-    self._protocolVersion = protocolVersion === null || protocolVersion === undefined ?
-      makeEmpty() : makeOptionalOf(protocolVersion);
+    assertGiven(protocolVersion, "ProtocolVersion");
+    self._protocolVersion = makeOptionalOf(protocolVersion);
+  }
+
+  /**
+   * Record that no protocol version is negotiated.
+   */
+  setNoProtocolVersion() {
+    const self = this;
+    self._protocolVersion = makeEmpty();
   }
 
   /**
@@ -164,12 +182,21 @@ class McpSession {
   /**
    * Set the handshake in progress.
    *
-   * @param {Promise<void>|null} connectPromise The attempt or null for none.
+   * @param {Promise<void>} connectPromise The value.
+   * @throws {Error} If connectPromise is null or undefined. Use setNoConnectPromise for none.
    */
   setConnectPromise(connectPromise) {
     const self = this;
-    self._connectPromise = connectPromise === null || connectPromise === undefined ?
-      makeEmpty() : makeOptionalOf(connectPromise);
+    assertGiven(connectPromise, "ConnectPromise");
+    self._connectPromise = makeOptionalOf(connectPromise);
+  }
+
+  /**
+   * Record that no handshake is in progress.
+   */
+  setNoConnectPromise() {
+    const self = this;
+    self._connectPromise = makeEmpty();
   }
 
   /**
@@ -177,8 +204,8 @@ class McpSession {
    */
   reset() {
     const self = this;
-    self._sessionId = makeEmpty();
-    self._protocolVersion = makeEmpty();
+    self.setNoSessionId();
+    self.setNoProtocolVersion();
     self._connected = false;
   }
 }
@@ -435,7 +462,14 @@ class McpSessionClient {
     const self = this;
     if (self._session.getSessionId().getIsPresent()) {
       try {
-        await self._exchange.post("DELETE", "", "disconnect", undefined, self._makeHeaders(), null);
+        await self._exchange.post(
+          "DELETE",
+          "",
+          "disconnect",
+          undefined,
+          self._makeHeaders(),
+          makeEmpty(),
+        );
       } catch (e) {
         // Ending a session is best effort and a server may refuse it.
       }
@@ -455,7 +489,7 @@ class McpSessionClient {
     try {
       await self._handshake(signal);
     } finally {
-      self._session.setConnectPromise(null);
+      self._session.setNoConnectPromise();
     }
   }
 
@@ -479,8 +513,11 @@ class McpSessionClient {
     try {
       const reply = await self._request("initialize", params, signal, false);
       const version = self._getSupportedVersion(reply.getResult());
-      const sessionId = reply.getResponse().getHeader("mcp-session-id");
-      session.setSessionId(getStringOrDefault(sessionId.getOrDefault(""), null, false));
+      reply.getResponse().getHeader("mcp-session-id").doIfPresent((x) => {
+        if (getStringOrDefault(x, "", false) !== "") {
+          session.setSessionId(x);
+        }
+      });
       session.setProtocolVersion(version);
       await self._exchange.notify(
         "notifications/initialized",
@@ -593,7 +630,8 @@ class McpSessionClient {
    */
   async _send(method, params, signal, isCancellable) {
     const self = this;
-    const onCancel = isCancellable ? (id, reason) => self._sendCancelled(id, reason) : null;
+    const onCancel = isCancellable ?
+      makeOptionalOf((id, reason) => self._sendCancelled(id, reason)) : makeEmpty();
     return await self._exchange.request(method, params, signal, self._makeHeaders(), onCancel);
   }
 
