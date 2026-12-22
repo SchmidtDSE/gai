@@ -39,7 +39,6 @@ import {
   requireOneOf,
   requirePositiveInteger,
   requireResponseStrategy,
-  unwrapOptional,
 } from "./validation.js";
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 

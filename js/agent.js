@@ -9,7 +9,6 @@ import {chatIdCounter} from "./prompt.js";
 import {fireCallback} from "./request.js";
 import {ToolRequest, ToolRequestAndCall, ToolRequestState, ToolRequestStatus} from "./tool.js";
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
-import {unwrapOptional} from "./validation.js";
 import {Turn, TurnState, TurnResponse, TurnResponseType} from "./turn.js";
 import {historyManager} from "./history.js";
 import {
@@ -494,9 +493,8 @@ class RoundPlan {
      * @private
      * @type {Optional<string>}
      */
-    const unwrappedToolChoice = unwrapOptional(toolChoice);
-    self._toolChoice = unwrappedToolChoice === undefined || unwrappedToolChoice === null ?
-      makeEmpty() : makeOptionalOf(unwrappedToolChoice);
+    self._toolChoice = toolChoice === null || toolChoice === undefined ?
+      makeEmpty() : makeOptionalOf(toolChoice);
     /**
      * True for the wrap-up round.
      *
@@ -815,9 +813,8 @@ class AgentTurnResponseBuilder {
    */
   setPrompt(prompt) {
     const self = this;
-    const unwrappedPrompt = unwrapOptional(prompt);
-    self._prompt = unwrappedPrompt === undefined || unwrappedPrompt === null ?
-      makeEmpty() : makeOptionalOf(unwrappedPrompt);
+    self._prompt = prompt === null || prompt === undefined ?
+      makeEmpty() : makeOptionalOf(prompt);
   }
 
   /**
@@ -827,9 +824,8 @@ class AgentTurnResponseBuilder {
    */
   setContent(content) {
     const self = this;
-    const unwrappedContent = unwrapOptional(content);
-    self._content = unwrappedContent === undefined || unwrappedContent === null ?
-      makeEmpty() : makeOptionalOf(unwrappedContent);
+    self._content = content === null || content === undefined ?
+      makeEmpty() : makeOptionalOf(content);
   }
 
   /**
@@ -839,9 +835,8 @@ class AgentTurnResponseBuilder {
    */
   setError(error) {
     const self = this;
-    const unwrappedError = unwrapOptional(error);
-    self._error = unwrappedError === undefined || unwrappedError === null ?
-      makeEmpty() : makeOptionalOf(unwrappedError);
+    self._error = error === null || error === undefined ?
+      makeEmpty() : makeOptionalOf(error);
   }
 
   /**
@@ -971,9 +966,9 @@ class RoundProcessor {
   _settleWithModelResponse() {
     const builder = new AgentTurnResponseBuilder();
     builder.setPlan(this._plan);
-    builder.setPrompt(this._modelResponse.getPrompt());
-    builder.setContent(this._modelResponse.getContent());
-    builder.setError(this._modelResponse.getError());
+    builder.setPrompt(this._modelResponse.getPrompt().getOrDefault(null));
+    builder.setContent(this._modelResponse.getContent().getOrDefault(null));
+    builder.setError(this._modelResponse.getError().getOrDefault(null));
     this._response = builder.build();
     return STATE_DONE;
   }
@@ -984,9 +979,9 @@ class RoundProcessor {
    * @return {number} The next state.
    */
   _processParseResponse() {
-    const prompt = unwrapOptional(this._modelResponse.getPrompt());
+    const prompt = this._modelResponse.getPrompt().getOrDefault(undefined);
     const finishReason =
-      prompt === undefined ? undefined : unwrapOptional(prompt.getFinishReason());
+      prompt === undefined ? undefined : prompt.getFinishReason().getOrDefault(undefined);
     if (finishReason === "length") {
       return STATE_TRUNCATED;
     } else {
@@ -1003,7 +998,7 @@ class RoundProcessor {
    * @return {number} The next state.
    */
   _processTruncated() {
-    const prompt = unwrapOptional(this._modelResponse.getPrompt());
+    const prompt = this._modelResponse.getPrompt().getOrDefault(undefined);
     const toolCalls = prompt === undefined ? [] : prompt.getToolCalls();
     if (toolCalls.length > 0) {
       const builder = new AgentTurnResponseBuilder();
@@ -1016,7 +1011,7 @@ class RoundProcessor {
       const marked = new AgentTurnResponseBuilder();
       marked.setPlan(this._plan);
       marked.setPrompt(prompt);
-      marked.setContent(unwrapOptional(this._modelResponse.getContent()) + LENGTH_LIMIT_NOTE);
+      marked.setContent(this._modelResponse.getContent().getOrDefault("") + LENGTH_LIMIT_NOTE);
       this._modelResponse = marked.build();
       return STATE_TOOLS_PENDING;
     }
@@ -1038,11 +1033,11 @@ class RoundProcessor {
    */
   async _processToolsPending() {
     if (!this._modelResponse.getError().isPresent() && !this._state.isCancelled()) {
-      const prompt = unwrapOptional(this._modelResponse.getPrompt());
+      const prompt = this._modelResponse.getPrompt().getOrDefault(undefined);
       const toolCalls = prompt === undefined ? [] : prompt.getToolCalls();
       this._agent._recordModelOutput(this._state, this._turn, this._modelResponse);
       if (toolCalls.length > 0 && !this._plan.isFinal()) {
-        const content = unwrapOptional(this._modelResponse.getContent()) || "";
+        const content = this._modelResponse.getContent().getOrDefault("");
         await this._agent._runToolCalls(
           this._state,
           this._turn,
@@ -1063,9 +1058,9 @@ class RoundProcessor {
   _processResponseBuild() {
     const builder = new AgentTurnResponseBuilder();
     builder.setPlan(this._plan);
-    builder.setPrompt(this._modelResponse.getPrompt());
-    builder.setContent(this._modelResponse.getContent());
-    builder.setError(this._modelResponse.getError());
+    builder.setPrompt(this._modelResponse.getPrompt().getOrDefault(null));
+    builder.setContent(this._modelResponse.getContent().getOrDefault(null));
+    builder.setError(this._modelResponse.getError().getOrDefault(null));
     this._response = builder.build();
     return STATE_DONE;
   }
@@ -1575,7 +1570,7 @@ class Agent {
     const settler = new TurnSettler(
       () => self._executeTurn(state, turn, messages, settler.getRounds()),
       () => self._resolveState(state, turn, messages,
-        unwrapOptional(settler.getLatestResponse())),
+        settler.getLatestResponse().getOrDefault(undefined)),
     );
     await settler.settle();
   }
@@ -1626,7 +1621,7 @@ class Agent {
   _chooseToolChoice(isFinal, round) {
     const self = this;
     if (self._toolDefinitions.length === 0) {
-      return makeEmpty();
+      return null;
     } else if (isFinal) {
       return AgentToolChoice.NONE;
     } else if (self._toolChoice === AgentToolChoice.REQUIRED && round > 1) {
@@ -1658,7 +1653,7 @@ class Agent {
     if (state.isCancelled()) {
       return responseBuilder.build();
     } else if (self._getShouldStopNow(state)) {
-      const numFailedTurns = unwrapOptional(self._stopOnFailedTurns).getCount();
+      const numFailedTurns = self._stopOnFailedTurns.get().getCount();
       const newError = makeStopOnFailedTurnsError(numFailedTurns);
       responseBuilder.setError(newError);
       return responseBuilder.build();
@@ -1715,7 +1710,7 @@ class Agent {
       const prompt = self._model._sendConversation(
         toSend,
         self._toolDefinitions,
-        unwrapOptional(plan.getToolChoice()) ?? null,
+        plan.getToolChoice().getOrDefault(null),
         () => self._onModelRetry(state, turn),
       );
       responseBuilder.setPrompt(prompt);
@@ -1779,7 +1774,7 @@ class Agent {
     } else {
       return [
         STOP_ON_FAIL_WRAP_UP_START,
-        unwrapOptional(self._stopOnFailedTurns).getCount(),
+        self._stopOnFailedTurns.get().getCount(),
         STOP_ON_FAIL_WRAP_UP_END,
       ].join(" ");
     }
@@ -1795,12 +1790,7 @@ class Agent {
    * @return {boolean} True if the stop policy is configured and its streak has been reached.
    */
   _getWasStopRequested(stop, state) {
-    const policy = unwrapOptional(stop);
-    if (policy === undefined || policy === null) {
-      return false;
-    } else {
-      return state.getFailedRounds() >= policy.getCount();
-    }
+    return stop.isPresent() && state.getFailedRounds() >= stop.get().getCount();
   }
 
   /**
@@ -1815,12 +1805,12 @@ class Agent {
    */
   _getShouldStopNow(state) {
     const self = this;
-    const stop = unwrapOptional(self._stopOnFailedTurns);
+    const stop = self._stopOnFailedTurns;
     const stopRequested = self._getWasStopRequested(stop, state);
     const limitReached = self._getIsLimitReached(state);
     if (!stopRequested) {
       return false;
-    } else if (unwrapOptional(stop).getShouldAutoCheckpoint()) {
+    } else if (stop.get().getShouldAutoCheckpoint()) {
       return false;
     } else if (limitReached) {
       return false;
@@ -1841,8 +1831,8 @@ class Agent {
    */
   _recordModelOutput(state, turn, modelResponse) {
     const self = this;
-    const prompt = unwrapOptional(modelResponse.getPrompt());
-    const content = unwrapOptional(modelResponse.getContent()) || "";
+    const prompt = modelResponse.getPrompt().getOrDefault(undefined);
+    const content = modelResponse.getContent().getOrDefault("");
 
     const reasoning = prompt === undefined ? makeEmpty() : prompt.getReasoning();
     if (reasoning.isPresent()) {
@@ -1868,7 +1858,7 @@ class Agent {
    */
   _resolveState(state, turn, messages, response) {
     const self = this;
-    const prompt = unwrapOptional(response.getPrompt());
+    const prompt = response.getPrompt().getOrDefault(undefined);
     const hasToolCalls = prompt !== undefined && prompt.getToolCalls().length > 0;
     const isCancelled = state.isCancelled();
     const hasError = response.getError().isPresent();
@@ -2014,7 +2004,7 @@ class Agent {
    */
   _resolveStateErrored(state, turn, response) {
     const self = this;
-    self._rejectWithError(state, turn, unwrapOptional(response.getError()));
+    self._rejectWithError(state, turn, response.getError().getOrDefault(undefined));
     return true;
   }
 
@@ -2027,7 +2017,7 @@ class Agent {
    */
   _getIsLimitReached(state) {
     const self = this;
-    const max = unwrapOptional(self._turnMaxTools);
+    const max = self._turnMaxTools.getOrDefault(undefined);
     return max !== undefined && state.getToolCallCount() >= max;
   }
 
@@ -2070,7 +2060,7 @@ class Agent {
     if (isCheckpoint) {
       state.setCheckpoint();
       state.setConversation([...messages,
-        {role: "assistant", content: unwrapOptional(response.getContent()) || ""}]);
+        {role: "assistant", content: response.getContent().getOrDefault("")}]);
     }
     state.resolve();
     self._callbacks.response(turn);
@@ -2107,13 +2097,12 @@ class Agent {
    */
   _generateStopError(stop, state) {
     const self = this;
-    const policy = unwrapOptional(stop);
-    if (self._getWasStopRequested(policy, state) && !self._getIsLimitReached(state)) {
-      return makeStopOnFailedTurnsError(policy.getCount());
+    if (self._getWasStopRequested(stop, state) && !self._getIsLimitReached(state)) {
+      return makeStopOnFailedTurnsError(stop.get().getCount());
     } else {
       return new Error([
         AGENT_STOP_LIMIT_ERROR_START,
-        unwrapOptional(self._turnMaxTools),
+        self._turnMaxTools.getOrDefault(undefined),
         AGENT_STOP_LIMIT_ERROR_END,
       ].join(" "));
     }
@@ -2245,7 +2234,7 @@ class Agent {
    */
   _getRemainingCalls(state) {
     const self = this;
-    const max = unwrapOptional(self._turnMaxTools);
+    const max = self._turnMaxTools.getOrDefault(undefined);
     if (max === undefined) {
       return Infinity;
     } else {
@@ -2493,7 +2482,7 @@ class Agent {
    */
   _truncateToolResult(text) {
     const self = this;
-    const max = unwrapOptional(self._maxToolResultChars);
+    const max = self._maxToolResultChars.getOrDefault(undefined);
     if (max === undefined) {
       return text;
     }

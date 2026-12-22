@@ -18,7 +18,6 @@ import {
   isObject,
   isPlainObject,
   requireNonEmptyString,
-  unwrapOptional,
 } from "./validation.js";
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
 
@@ -137,9 +136,8 @@ class McpSession {
    */
   setSessionId(sessionId) {
     const self = this;
-    const unwrappedSessionId = unwrapOptional(sessionId);
-    self._sessionId = unwrappedSessionId === undefined || unwrappedSessionId === null ?
-      makeEmpty() : makeOptionalOf(unwrappedSessionId);
+    self._sessionId = sessionId === null || sessionId === undefined ?
+      makeEmpty() : makeOptionalOf(sessionId);
   }
 
   /**
@@ -149,10 +147,8 @@ class McpSession {
    */
   setProtocolVersion(protocolVersion) {
     const self = this;
-    const unwrappedProtocolVersion = unwrapOptional(protocolVersion);
-    self._protocolVersion =
-      unwrappedProtocolVersion === undefined || unwrappedProtocolVersion === null ?
-        makeEmpty() : makeOptionalOf(unwrappedProtocolVersion);
+    self._protocolVersion = protocolVersion === null || protocolVersion === undefined ?
+      makeEmpty() : makeOptionalOf(protocolVersion);
   }
 
   /**
@@ -172,10 +168,8 @@ class McpSession {
    */
   setConnectPromise(connectPromise) {
     const self = this;
-    const unwrappedConnectPromise = unwrapOptional(connectPromise);
-    self._connectPromise =
-      unwrappedConnectPromise === undefined || unwrappedConnectPromise === null ?
-        makeEmpty() : makeOptionalOf(unwrappedConnectPromise);
+    self._connectPromise = connectPromise === null || connectPromise === undefined ?
+      makeEmpty() : makeOptionalOf(connectPromise);
   }
 
   /**
@@ -330,12 +324,15 @@ class McpSessionClient {
       return;
     }
 
-    let attempt = self._session.getConnectPromise();
-    if (!attempt.isPresent()) {
-      attempt = makeOptionalOf(self._connectOnce(signal));
-      self._session.setConnectPromise(attempt);
+    const inFlight = self._session.getConnectPromise();
+    if (inFlight.isPresent()) {
+      await inFlight.get();
+      return;
     }
-    await attempt.get();
+
+    const attempt = self._connectOnce(signal);
+    self._session.setConnectPromise(attempt);
+    await attempt;
   }
 
   /**
@@ -483,7 +480,7 @@ class McpSessionClient {
       const reply = await self._request("initialize", params, signal, false);
       const version = self._getSupportedVersion(reply.getResult());
       const sessionId = reply.getResponse().getHeader("mcp-session-id");
-      session.setSessionId(getStringOrDefault(sessionId, null, false));
+      session.setSessionId(getStringOrDefault(sessionId.getOrDefault(undefined), null, false));
       session.setProtocolVersion(version);
       await self._exchange.notify(
         "notifications/initialized",

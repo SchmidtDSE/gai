@@ -209,7 +209,7 @@ class JsonRpcResponseParser {
   getMessage() {
     const self = this;
     const contentType = getStringOrDefault(
-      self._response.getHeader("content-type"),
+      self._response.getHeader("content-type").getOrDefault(undefined),
       "",
     ).toLowerCase();
     const body = self._response.getBody();
