@@ -98,6 +98,8 @@ The test lint prints a harmless warning that the downloaded `test/qunit.min.js` 
 
 Each file is an ES module with a header comment including `@license BSD, see LICENSE.md.`, and uses JSDoc. Style is 2-space indent, double quotes, 100 character lines, trailing commas.
 
+Prefer [`Optional`](https://schmidtdse.github.io/gai/jsdoc/Optional.html) (from `js/support.js`) over nullable values for anything that can be unset: getters return `Optional`, builders store `Optional`s and `clear*` methods set an empty one. Construct optionals with `makeOptionalOf(value)` (throws on null/undefined) and `makeEmpty()`; check `getIsPresent()`, unwrap with `getValue()`, or use `getValueOrDefault(defaultValue)` / `getValueOrDo(callback)` for fallbacks. Users of Gai should only meet `Optional` when reading a value from a getter: public setters, constructors and callbacks take plain values and wrap them. Internal methods pass `Optional`s through rather than unwrapping them with `getValueOrDefault(null)` or `getValueOrDefault(undefined)`; use `getIsPresent()`, `doIfPresent(callback)`, `doIfAbsent(callback)` or `doIf(ifPresent, ifAbsent)` instead. Note `doIf` returns the result of the chosen callback. Internal setters reject null and undefined with `assertGiven` and offer `setNo*` methods for absence. Null is still fine for raw JSON, wire formats and sentinel arguments.
+
 <br>
 
 ## Workflow

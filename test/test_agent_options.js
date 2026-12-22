@@ -44,11 +44,11 @@ function buildAgentOptionsTests() {
   QUnit.module("Agent options", function () {
     QUnit.test("defaults", function (assert) {
       const builder = makeBuilder();
-      assert.strictEqual(builder.getTurnMaxTools(), null);
+      assert.strictEqual(builder.getTurnMaxTools().getIsPresent(), false);
       assert.strictEqual(builder.getToolChoice(), "auto");
       assert.strictEqual(builder.getAutoApprove(), true);
       const agent = builder.build();
-      assert.strictEqual(agent.getTurnMaxTools(), null);
+      assert.strictEqual(agent.getTurnMaxTools().getIsPresent(), false);
       assert.strictEqual(agent.getToolChoice(), "auto");
       assert.strictEqual(agent.getAutoApprove(), true);
     });
@@ -60,14 +60,14 @@ function buildAgentOptionsTests() {
       assert.throws(() => builder.setTurnMaxTools(-1), /positive integer/);
       assert.throws(() => builder.setTurnMaxTools("3"), /positive integer/);
       assert.throws(() => builder.setTurnMaxTools(null), /positive integer/);
-      assert.strictEqual(builder.getTurnMaxTools(), null);
+      assert.strictEqual(builder.getTurnMaxTools().getIsPresent(), false);
 
       builder.setTurnMaxTools(3);
-      assert.strictEqual(builder.getTurnMaxTools(), 3);
-      assert.strictEqual(builder.build().getTurnMaxTools(), 3);
+      assert.strictEqual(builder.getTurnMaxTools().getValue(), 3);
+      assert.strictEqual(builder.build().getTurnMaxTools().getValue(), 3);
       builder.clearTurnMaxTools();
-      assert.strictEqual(builder.getTurnMaxTools(), null);
-      assert.strictEqual(builder.build().getTurnMaxTools(), null);
+      assert.strictEqual(builder.getTurnMaxTools().getIsPresent(), false);
+      assert.strictEqual(builder.build().getTurnMaxTools().getIsPresent(), false);
     });
 
     QUnit.test("setToolChoice validates exact lowercase values", function (assert) {
@@ -161,7 +161,7 @@ function buildAgentOptionsTests() {
       builder.addTool(makeKalkerTool());
 
       assert.strictEqual(agent.getOnResponse(), original);
-      assert.strictEqual(agent.getTurnMaxTools(), 2);
+      assert.strictEqual(agent.getTurnMaxTools().getValue(), 2);
       assert.strictEqual(agent.getToolChoice(), "none");
       assert.strictEqual(agent.getAutoApprove(), false);
       assert.deepEqual(agent.getTools(), []);

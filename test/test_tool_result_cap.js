@@ -76,7 +76,7 @@ function buildToolResultCapTests() {
       const toolCall = log.find((x) => x.getType() === "toolCall");
       const payload = JSON.parse(toolCall.getPayload());
       assert.strictEqual(payload.result, long);
-      assert.strictEqual(agent.getMaxToolResultChars(), null);
+      assert.strictEqual(agent.getMaxToolResultChars().getIsPresent(), false);
     });
 
     QUnit.test("a long result is truncated with a marker", async function (assert) {
@@ -188,14 +188,14 @@ function buildToolResultCapTests() {
       assert.throws(() => builder.setMaxToolResultChars(1.5), /Max tool result chars/);
       assert.throws(() => builder.setMaxToolResultChars("10"), /Max tool result chars/);
       assert.throws(() => builder.setMaxToolResultChars(-1), /Max tool result chars/);
-      assert.strictEqual(builder.getMaxToolResultChars(), null);
+      assert.strictEqual(builder.getMaxToolResultChars().getIsPresent(), false);
       builder.setMaxToolResultChars(100);
-      assert.strictEqual(builder.getMaxToolResultChars(), 100);
+      assert.strictEqual(builder.getMaxToolResultChars().getValue(), 100);
       builder.setModel(makeScriptedModel([async () => replyBody("x")]));
       const agent = builder.build();
-      assert.strictEqual(agent.getMaxToolResultChars(), 100);
+      assert.strictEqual(agent.getMaxToolResultChars().getValue(), 100);
       builder.clearMaxToolResultChars();
-      assert.strictEqual(builder.getMaxToolResultChars(), null);
+      assert.strictEqual(builder.getMaxToolResultChars().getIsPresent(), false);
     });
   });
 }

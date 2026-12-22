@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ModelBuilder} from "gai";
+import {ModelBuilder, makeEmpty, makeOptionalOf} from "gai";
 import {
   buildRequestBody,
   GAI_VERSION,
@@ -189,7 +189,8 @@ function buildRequestTests() {
       const model = builder.build();
       const headers = buildRequestHeaders(model, "https://example.com");
       assert.deepEqual(headers, {"Content-Type": "application/json"});
-      assert.ok(buildRequestBody(model, [{role: "user", content: "x"}], [], null).length > 0);
+      const messages = [{role: "user", content: "x"}];
+      assert.ok(buildRequestBody(model, messages, [], makeEmpty()).length > 0);
     });
   });
 
@@ -198,7 +199,8 @@ function buildRequestTests() {
     const tools = [{type: "function", function: {name: "t"}}];
 
     QUnit.test("tools and tool_choice are omitted when not given", function (assert) {
-      const body = JSON.parse(buildRequestBody(makeModel(makeMock("x")), messages, [], null));
+      const model = makeModel(makeMock("x"));
+      const body = JSON.parse(buildRequestBody(model, messages, [], makeEmpty()));
       assert.notOk("tools" in body);
       assert.notOk("tool_choice" in body);
       assert.deepEqual(body.messages, messages);
@@ -206,7 +208,7 @@ function buildRequestTests() {
 
     QUnit.test("tools and tool_choice are sent when given", function (assert) {
       const model = makeModel(makeMock("x"));
-      const body = JSON.parse(buildRequestBody(model, messages, tools, "auto"));
+      const body = JSON.parse(buildRequestBody(model, messages, tools, makeOptionalOf("auto")));
       assert.deepEqual(body.tools, tools);
       assert.strictEqual(body.tool_choice, "auto");
     });
@@ -220,7 +222,7 @@ function buildRequestTests() {
         {role: "assistant", content: null, tool_calls: []},
         {role: "tool", tool_call_id: "c", content: "r"},
       ];
-      const body = JSON.parse(buildRequestBody(model, conversation, [], null));
+      const body = JSON.parse(buildRequestBody(model, conversation, [], makeEmpty()));
       assert.deepEqual(body.messages[0].content, [
         {type: "text", text: "hi", cache_control: {type: "ephemeral"}},
       ]);
@@ -261,39 +263,46 @@ function buildRequestTests() {
       assert.throws(() => builder.setReasoningType("anthropic"));
       assert.throws(() => builder.setReasoningType(""));
       assert.throws(() => builder.setReasoningType(5));
-      assert.strictEqual(findReasoningStrategy(null), null);
+      assert.strictEqual(findReasoningStrategy(null).getIsPresent(), false);
     });
   });
 
   QUnit.module("Response parsing", function () {
     QUnit.test("no reasoning", function (assert) {
-      assert.deepEqual(parseResponse(makeBody("hi")), new ParsedResponse("hi", null, []));
+      const expected = new ParsedResponse("hi", makeEmpty(), [], makeEmpty());
+      assert.deepEqual(parseResponse(makeBody("hi")), expected);
     });
 
     QUnit.test("reasoning field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "because"}));
-      assert.deepEqual(parsed, new ParsedResponse("hi", "because", []));
+      const reasoning = makeOptionalOf("because");
+      const expected = new ParsedResponse("hi", reasoning, [], makeEmpty());
+      assert.deepEqual(parsed, expected);
     });
 
     QUnit.test("reasoning_content field", function (assert) {
       const parsed = parseResponse(makeBody("hi", {reasoning: "", reasoning_content: "rc"}));
-      assert.strictEqual(parsed.getReasoning(), "rc");
+      assert.strictEqual(parsed.getReasoning().getValue(), "rc");
     });
 
     QUnit.test("reasoning_details", function (assert) {
       const details = [{text: "one"}, {type: "encrypted"}, {text: "two"}];
       const parsed = parseResponse(makeBody("hi", {reasoning_details: details}));
-      assert.strictEqual(parsed.getReasoning(), "one\n\ntwo");
+      assert.strictEqual(parsed.getReasoning().getValue(), "one\n\ntwo");
     });
 
     QUnit.test("think blocks are stripped", function (assert) {
       const parsed = parseResponse(makeBody("<think>plan\nit</think>\n\nAnswer"));
-      assert.deepEqual(parsed, new ParsedResponse("Answer", "plan\nit", []));
+      const reasoning = makeOptionalOf("plan\nit");
+      const expected = new ParsedResponse("Answer", reasoning, [], makeEmpty());
+      assert.deepEqual(parsed, expected);
     });
 
     QUnit.test("structured and think reasoning are joined", function (assert) {
       const parsed = parseResponse(makeBody("<think>b</think>Ans", {reasoning: "a"}));
-      assert.deepEqual(parsed, new ParsedResponse("Ans", "a\n\nb", []));
+      const reasoning = makeOptionalOf("a\n\nb");
+      const expected = new ParsedResponse("Ans", reasoning, [], makeEmpty());
+      assert.deepEqual(parsed, expected);
     });
 
     QUnit.test("sparse tool calls are kept without failing the response", function (assert) {

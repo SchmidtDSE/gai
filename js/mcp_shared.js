@@ -6,6 +6,7 @@
  */
 
 import {ToolAbortSignal, ToolBuilder, toAbortSignalView} from "./tool.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   deepFreezeJsonCopy,
   getArrayOrDefault,
@@ -27,6 +28,13 @@ import {
  * @private
  */
 const EMPTY_RESULT_TEXT = "The tool returned no content.";
+
+/**
+ * Message for text which cannot be parsed as JSON.
+ *
+ * @private
+ */
+const NOT_VALID_JSON_ERROR_START = "was not valid JSON:";
 
 /**
  * Make the JSON text of a JSON-RPC request.
@@ -208,24 +216,37 @@ class JsonRpcResponseParser {
   getMessage() {
     const self = this;
     const contentType = getStringOrDefault(
-      self._response.getHeader("content-type"),
+      self._response.getHeader("content-type").getValueOrDefault(""),
       "",
     ).toLowerCase();
     const body = self._response.getBody();
+    const message = self._parseMessage(contentType, body);
+    return message.doIf(
+      (parsed) => parsed,
+      () => {
+        throw new Error(`MCP response held no response to request ${self._id}.`);
+      },
+    );
+  }
 
-    let message = null;
+  /**
+   * Parse the message out of the body, expecting the given content type.
+   *
+   * @private
+   * @param {string} contentType Lower-cased content type of the response.
+   * @param {string} body The body.
+   * @return {Optional<Object>} The message, or empty if there is no response to the request.
+   * @throws {Error} If the content type is unsupported, the body is not valid JSON or there is
+   *     no response with that id.
+   */
+  _parseMessage(contentType, body) {
+    const self = this;
     if (contentType.includes("application/json")) {
-      message = self._readJson(body);
+      return self._readJson(body);
     } else if (contentType.includes("text/event-stream")) {
-      message = self._readEventStream(body);
+      return self._readEventStream(body);
     } else {
       throw new Error(`MCP response had an unsupported content type: ${contentType}`);
-    }
-
-    if (message === null) {
-      throw new Error(`MCP response held no response to request ${self._id}.`);
-    } else {
-      return message;
     }
   }
 
@@ -237,12 +258,12 @@ class JsonRpcResponseParser {
    *
    * @private
    * @param {string} body The body.
-   * @return {Object|null} The message or null if the body is not a response to the request.
+   * @return {Optional<Object>} The message or null if the body is not a response to the request.
    */
   _readJson(body) {
     const self = this;
     const parsed = self._parseText(body, "response");
-    return self._getIsResponseTo(parsed) ? parsed : null;
+    return self._getIsResponseTo(parsed) ? makeOptionalOf(parsed) : makeEmpty();
   }
 
   /**
@@ -253,7 +274,7 @@ class JsonRpcResponseParser {
    *
    * @private
    * @param {string} body The body.
-   * @return {Object|null} The last event which is a response to the request or null if none is.
+   * @return {Optional<Object>} The last event which is a response to the request, or empty.
    */
   _readEventStream(body) {
     const self = this;
@@ -261,7 +282,7 @@ class JsonRpcResponseParser {
       .getEventData()
       .map((x) => self._parseText(x, "event"))
       .filter((x) => self._getIsResponseTo(x));
-    return matches.length > 0 ? matches[matches.length - 1] : null;
+    return matches.length > 0 ? makeOptionalOf(matches[matches.length - 1]) : makeEmpty();
   }
 
   /**
@@ -279,7 +300,8 @@ class JsonRpcResponseParser {
   _parseText(text, description) {
     const parsed = tryParseJson(text);
     if (!parsed.getIsValid()) {
-      throw new Error(`MCP ${description} was not valid JSON: ${parsed.getErrorMessage()}`);
+      const detail = parsed.getErrorMessage().getValue();
+      throw new Error([`MCP ${description}`, NOT_VALID_JSON_ERROR_START, detail].join(" "));
     } else {
       return parsed.getValue();
     }
@@ -375,7 +397,7 @@ const EMPTY_SCHEMA = deepFreezeJsonCopy({type: "object", properties: {}}, "Schem
  * try {
  *   await client.callTool("query", {});
  * } catch (e) {
- *   e.getCode();  // JSON-RPC code or null
+ *   e.getCode();  // Optional of the JSON-RPC code, or empty
  * }
  */
 class McpError extends Error {
@@ -394,9 +416,9 @@ class McpError extends Error {
      * The JSON-RPC error code or null.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._code = Number.isInteger(code) ? code : null;
+    self._code = Number.isInteger(code) ? makeOptionalOf(code) : makeEmpty();
     /**
      * Deep frozen data from the server or null.
      *
@@ -410,7 +432,7 @@ class McpError extends Error {
   /**
    * Get the JSON-RPC error code.
    *
-   * @return {number|null} The code or null if the error did not come with one.
+   * @return {Optional<number>} The code or null if the error did not come with one.
    */
   getCode() {
     const self = this;
@@ -571,7 +593,7 @@ class McpReply {
 function readCallResult(result, isAnyStructuredAllowed) {
   const text = getResultText(result, isAnyStructuredAllowed);
   if (isObject(result) && result.isError === true) {
-    throw new McpError(text, null, null);
+    throw new McpError(text);
   } else {
     return text;
   }
@@ -608,7 +630,7 @@ class ToolEnumerator {
      * Cursor of the next page or null for the first or after the last.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._cursor = null;
     /**
@@ -644,7 +666,7 @@ class ToolEnumerator {
     do {
       self._pages += 1;
       if (self._pages > MAX_TOOL_PAGES) {
-        throw new McpError(`Server listed more than ${MAX_TOOL_PAGES} pages of tools.`, null, null);
+        throw new McpError(`Server listed more than ${MAX_TOOL_PAGES} pages of tools.`);
       }
       self._readPage(await self._fetchPage(self._cursor));
     } while (self._cursor !== null);
@@ -668,7 +690,7 @@ class ToolEnumerator {
     getArrayOrDefault(safeResult.tools, []).forEach((x) => {
       const entry = isObject(x) ? x : {};
       if (typeof entry.name !== "string" || entry.name.trim() === "") {
-        throw new McpError("Server listed a tool without a name.", null, null);
+        throw new McpError("Server listed a tool without a name.");
       } else {
         self._definitions.push(
           new McpToolDefinition(entry.name, entry.description, entry.inputSchema),
@@ -740,7 +762,7 @@ async function buildMcpTools(client, names) {
  *
  * @example
  * const exchange = new McpHttpExchange(builder, ["accept", "content-type"]);
- * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+ * const reply = await exchange.request("tools/list", {}, signal, {}, makeEmpty());
   *
   * @private
  */
@@ -762,7 +784,7 @@ class McpHttpExchange {
      * @private
      * @type {string}
      */
-    self._endpoint = builder.getEndpoint();
+    self._endpoint = builder.getEndpoint().getValue();
     /**
      * Frozen headers sent with every request.
      *
@@ -781,7 +803,7 @@ class McpHttpExchange {
      * Seconds a request may take or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._requestTimeout = builder.getRequestTimeout();
     /**
@@ -847,7 +869,7 @@ class McpHttpExchange {
   /**
    * Get the request timeout.
    *
-   * @return {number|null} Seconds a request may take or null for no limit.
+   * @return {Optional<number>} Seconds a request may take or null for no limit.
    */
   getRequestTimeout() {
     const self = this;
@@ -868,15 +890,15 @@ class McpHttpExchange {
    * Send a request and read its response.
    *
    * @example
-   * const reply = await exchange.request("tools/list", {}, signal, {}, null);
+   * const reply = await exchange.request("tools/list", {}, signal, {}, makeEmpty());
    *
    * @param {string} method The JSON-RPC method.
    * @param {Object|undefined} params The parameters.
    * @param {AbortSignal|undefined} signal Optional signal which cancels the request.
    * @param {Object<string, string>} extraHeaders Headers of the client which replace builder
    *     headers of the same name.
-   * @param {?function(number, string): void} onCancel Called with the request id and the reason
-   *     if a timeout or cancel stops the request, or null to do nothing.
+   * @param {Optional<function(number, string): void>} onCancel Called with the request id and
+   *     the reason if a timeout or cancel stops the request, empty to do nothing.
    * @return {Promise<McpReply>} The reply.
    * @throws {McpError} If the response holds a JSON-RPC error.
    */
@@ -885,7 +907,7 @@ class McpHttpExchange {
     self._lastId += 1;
     const id = self._lastId;
     const body = makeJsonRpcRequest(id, method, params);
-    const onAbort = onCancel === null ? null : (reason) => onCancel(id, reason);
+    const onAbort = self._buildOnAbort(onCancel, id);
     const response = await self.post("POST", body, method, signal, extraHeaders, onAbort);
 
     const message = new JsonRpcResponseParser(response, id).getMessage();
@@ -896,6 +918,22 @@ class McpHttpExchange {
     } else {
       return new McpReply(message.result, response);
     }
+  }
+
+  /**
+   * Build the onAbort callback for a request id, or empty when there is no cancel handler.
+   *
+   * @private
+   * @param {Optional<function(number, string): void>} onCancel Called with the request id and
+   *     the reason if a timeout or cancel stops the request, empty to do nothing.
+   * @param {number} id The request id to report to the handler.
+   * @return {Optional<function(string): void>} The callback, or empty.
+   */
+  _buildOnAbort(onCancel, id) {
+    return onCancel.doIf(
+      (handler) => makeOptionalOf((reason) => handler(id, reason)),
+      () => makeEmpty(),
+    );
   }
 
   /**
@@ -913,7 +951,7 @@ class McpHttpExchange {
   async notify(method, params, signal, extraHeaders) {
     const self = this;
     const body = makeJsonRpcNotification(method, params);
-    await self.post("POST", body, method, signal, extraHeaders, null);
+    await self.post("POST", body, method, signal, extraHeaders, makeEmpty());
   }
 
   /**
@@ -923,15 +961,15 @@ class McpHttpExchange {
    * AbortError and a timeout with a TimeoutError.
    *
    * @example
-   * await exchange.post("DELETE", "", "disconnect", undefined, {}, null);
+   * await exchange.post("DELETE", "", "disconnect", undefined, {}, makeEmpty());
    *
    * @param {string} httpMethod The HTTP method like POST.
    * @param {string} body The request body.
    * @param {string} label What the request is, for the timeout message.
    * @param {AbortSignal|undefined} signal Optional signal which cancels the request.
    * @param {Object<string, string>} extraHeaders Headers of the client.
-   * @param {?function(string): void} onAbort Called with the reason if a timeout or cancel stops
-   *     the request, or null to do nothing.
+   * @param {Optional<function(string): void>} onAbort Called with the reason if a timeout or
+   *     cancel stops the request, empty to do nothing.
    * @return {Promise<TransportResponse>} The response.
    */
   async post(httpMethod, body, label, signal, extraHeaders, onAbort) {
@@ -965,8 +1003,8 @@ class McpHttpExchange {
       return await raceAbort(Promise.resolve(sent), controller.signal);
     } catch (e) {
       const error = ownSignal.getAborted() ? ownSignal.getReason() : e;
-      if (ownSignal.getAborted() && onAbort !== null) {
-        onAbort(error.message);
+      if (ownSignal.getAborted()) {
+        onAbort.doIfPresent((x) => x(error.message));
       }
       throw error;
     } finally {
@@ -1025,12 +1063,12 @@ class McpHttpExchange {
    */
   _startTimer(controller, label) {
     const self = this;
-    if (self._requestTimeout === null) {
+    if (!self._requestTimeout.getIsPresent()) {
       return null;
     } else {
       return self._timer.set(
         () => controller.abort(self._makeTimeoutError(label)),
-        self._requestTimeout * 1000,
+        self._requestTimeout.getValue() * 1000,
       );
     }
   }
@@ -1044,7 +1082,7 @@ class McpHttpExchange {
    */
   _makeTimeoutError(label) {
     const self = this;
-    const seconds = self._requestTimeout;
+    const seconds = self._requestTimeout.getValue();
     return makeTimeoutAbortError(`MCP request ${label} timed out after ${seconds} seconds.`);
   }
 }

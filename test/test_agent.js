@@ -5,6 +5,7 @@
  */
 
 import {Agent, AgentBuilder, ToolBuilder, TurnResponseType} from "gai";
+import {Optional, makeEmpty, makeOptionalOf} from "../js/support.js";
 import {AgentTurnResponseBuilder, RoundPlan, TurnSettler} from "../js/agent.js";
 import {
   makeAsk,
@@ -442,14 +443,14 @@ function buildAgentTests() {
       );
 
       assert.strictEqual(settler.getRounds(), 0);
-      assert.strictEqual(settler.getLatestResponse(), null);
+      assert.strictEqual(settler.getLatestResponse().getIsPresent(), false);
       assert.notOk(settler.getSettled());
       await settler.settle();
 
       assert.strictEqual(executed, 3);
       assert.strictEqual(settler.getRounds(), 3);
       assert.ok(settler.getSettled());
-      assert.strictEqual(settler.getLatestResponse(), outcome);
+      assert.strictEqual(settler.getLatestResponse().getValue(), outcome);
       assert.deepEqual(seen.map((x) => x[0]), [1, 2, 3]);
     });
   });
@@ -582,7 +583,7 @@ function buildAgentTests() {
       const error = await getRejection(turn.getCompleteLog());
 
       assert.strictEqual(error.message, "Agent stopped after 2 tool calls without a final answer.");
-      assert.strictEqual(turn.getError(), error);
+      assert.strictEqual(turn.getError().getValue(), error);
       assert.deepEqual(
         turn.getResponses().map((x) => x.getType()),
         ["toolCall", "toolCall", "chat"],
@@ -724,7 +725,7 @@ function buildAgentTests() {
       let reads = 0;
       const brokenPrompt = {
         getCompleteResponse: async () => "text",
-        getReasoning: () => null,
+        getReasoning: () => makeEmpty(),
         getToolCalls: () => {
           reads += 1;
           if (reads > 1) {
@@ -732,7 +733,7 @@ function buildAgentTests() {
           }
           return [];
         },
-        getFinishReason: () => "stop",
+        getFinishReason: () => makeOptionalOf("stop"),
         cancel: () => {},
       };
       const model = {...makeHistorySurface(), _sendConversation: () => brokenPrompt};
@@ -744,6 +745,21 @@ function buildAgentTests() {
       } finally {
         console.error = original;
       }
+    });
+
+    QUnit.test("a model call rejecting with nothing fails the turn", async function (assert) {
+      const nothing = null;
+      const prompt = {
+        getCompleteResponse: () => Promise.reject(nothing),
+        getReasoning: () => makeEmpty(),
+        getToolCalls: () => [],
+        cancel: () => {},
+      };
+      const model = {...makeHistorySurface(), _sendConversation: () => prompt};
+      const turn = makeAgent(model).send("hi");
+      const error = await getRejection(turn.getCompleteLog());
+      assert.strictEqual(error.message, "The model call failed without an error.");
+      assert.strictEqual(turn.getError().getValue(), error);
     });
 
     QUnit.test("the agent passes the signal of the turn to execute", async function (assert) {
@@ -789,7 +805,7 @@ function buildAgentTests() {
       );
       assert.strictEqual(log[log.length - 1].getPayload(), "recovered");
       assert.notOk(turn.isCancelled());
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().getIsPresent(), false);
     });
   });
 }

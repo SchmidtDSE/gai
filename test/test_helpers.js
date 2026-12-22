@@ -12,6 +12,7 @@ import {
   ToolObjectParamsBuilder,
   TransportResponse,
 } from "gai";
+import {Optional, makeEmpty, makeOptionalOf} from "../js/support.js";
 
 /**
  * Create a canned OpenAI style response body.
@@ -150,10 +151,10 @@ function makeMockModel(replies) {
       conversations.push({
         messages: JSON.parse(JSON.stringify(messages)),
         tools: tools,
-        toolChoice: toolChoice,
+        toolChoice: toolChoice.getValueOrDefault(null),
         onRetry: onRetry,
       });
-      toolChoices.push(toolChoice);
+      toolChoices.push(toolChoice.getValueOrDefault(null));
       const users = messages.filter((x) => x.role === "user");
       const message = users[users.length - 1].content;
       calls.push(message);
@@ -162,9 +163,9 @@ function makeMockModel(replies) {
       const failed = reply instanceof Error;
       const getReasoning = () => {
         if (failed || !reply.reasoning) {
-          return null;
+          return makeEmpty();
         } else {
-          return reply.reasoning;
+          return makeOptionalOf(reply.reasoning);
         }
       };
       const getToolCalls = () => {
@@ -179,7 +180,8 @@ function makeMockModel(replies) {
         }
       };
       const getContent = () => reply.content === undefined ? "" : reply.content;
-      const getFinishReason = () => reply.finishReason === undefined ? "stop" : reply.finishReason;
+      const getFinishReason = () =>
+        makeOptionalOf(reply.finishReason === undefined ? "stop" : reply.finishReason);
 
       let cancelled = false;
       let retryCount = 0;
@@ -190,7 +192,7 @@ function makeMockModel(replies) {
         getCompleteResponse: () => promise,
         getReasoning: getReasoning,
         getToolCalls: getToolCalls,
-        getError: () => failed ? reply : null,
+        getError: () => failed ? makeOptionalOf(reply) : makeEmpty(),
         getRetryCount: () => retryCount,
         getFinishReason: getFinishReason,
         isCancelled: () => cancelled,
@@ -207,8 +209,8 @@ function makeMockModel(replies) {
         for (let i = 0; i < (reply.retries || 0); i++) {
           await Promise.resolve();
           retryCount += 1;
-          if (onRetry) {
-            onRetry(prompt);
+          if (onRetry.getIsPresent()) {
+            onRetry.getValue()(prompt);
           }
         }
         if (reply.hold) {
@@ -227,7 +229,8 @@ function makeMockModel(replies) {
       promise.catch(() => {});
       return prompt;
     },
-    sendMessage: (message) => model._sendConversation([{role: "user", content: message}], [], null),
+    sendMessage: (message) =>
+      model._sendConversation([{role: "user", content: message}], [], makeEmpty()),
   };
   return model;
 }

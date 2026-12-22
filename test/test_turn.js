@@ -60,7 +60,7 @@ function buildTurnTests() {
       const turn = new Turn(1, "hi", new TurnState());
       assert.notOk(turn.isCancelled());
       assert.notOk(turn.isCheckpoint());
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().getIsPresent(), false);
       assert.strictEqual(turn.getRetryCount(), 0);
     });
 
@@ -72,7 +72,7 @@ function buildTurnTests() {
       state.addRetry();
       state.addRetry();
       state.setCheckpoint();
-      assert.strictEqual(turn.getError(), error);
+      assert.strictEqual(turn.getError().getValue(), error);
       assert.strictEqual(turn.getRetryCount(), 2);
       assert.ok(turn.isCheckpoint());
     });
@@ -82,16 +82,16 @@ function buildTurnTests() {
     ) {
       const state = new TurnState();
       const turn = new Turn(1, "hi", state);
-      assert.strictEqual(turn.getConversation(), null);
+      assert.strictEqual(turn.getConversation().getIsPresent(), false);
       assert.notOk(turn.isResumable());
 
       const messages = [{role: "user", content: "hi"}];
       state.setConversation(messages);
       messages[0].content = "changed";
       assert.ok(turn.isResumable());
-      const copy = turn.getConversation();
+      const copy = turn.getConversation().getValue();
       copy[0].content = "edited";
-      assert.deepEqual(turn.getConversation(), [{role: "user", content: "hi"}]);
+      assert.deepEqual(turn.getConversation().getValue(), [{role: "user", content: "hi"}]);
     });
 
     QUnit.test("cancel aborts the signal, the prompt and pending requests", function (

@@ -79,8 +79,8 @@ function buildPromptLifecycleTests() {
       await tick();
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Reasoning", "Response"]);
       assert.ok(prompts.every((x) => x === prompt));
-      assert.strictEqual(prompt.getReasoning(), "why");
-      assert.strictEqual(prompt.getError(), null);
+      assert.strictEqual(prompt.getReasoning().getValue(), "why");
+      assert.strictEqual(prompt.getError().getIsPresent(), false);
       assert.strictEqual(prompt.getRetryCount(), 0);
       assert.false(prompt.isCancelled());
     });
@@ -92,7 +92,7 @@ function buildPromptLifecycleTests() {
       await prompt.getCompleteResponse();
       await tick();
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Response"]);
-      assert.strictEqual(prompt.getReasoning(), null);
+      assert.strictEqual(prompt.getReasoning().getIsPresent(), false);
     });
 
     QUnit.test("response promise already resolved in onResponse", async function (assert) {
@@ -119,7 +119,7 @@ function buildPromptLifecycleTests() {
       await tick();
       assert.strictEqual(error.status, 400);
       assert.deepEqual(events, ["ThinkingStart", "ThinkingEnd", "Error"]);
-      assert.strictEqual(prompt.getError(), error);
+      assert.strictEqual(prompt.getError().getValue(), error);
       assert.strictEqual(mock.calls.length, 1);
     });
 
@@ -131,7 +131,7 @@ function buildPromptLifecycleTests() {
         recordEvents(b, events, []);
         b.setOnRetry((prompt) => {
           events.push("Retry");
-          retryInfo.push([prompt.getError().status, prompt.getRetryCount()]);
+          retryInfo.push([prompt.getError().getValue().status, prompt.getRetryCount()]);
         });
       });
       const prompt = model.sendMessage("hi");
@@ -139,7 +139,7 @@ function buildPromptLifecycleTests() {
       await tick();
       assert.deepEqual(events, ["ThinkingStart", "Retry", "ThinkingEnd", "Response"]);
       assert.deepEqual(retryInfo, [[503, 1]]);
-      assert.strictEqual(prompt.getError(), null);
+      assert.strictEqual(prompt.getError().getIsPresent(), false);
       assert.strictEqual(prompt.getRetryCount(), 1);
       assert.strictEqual(mock.calls.length, 2);
     });

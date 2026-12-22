@@ -4,6 +4,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
+
 /**
  * Check that a value is a non-empty string.
  *
@@ -498,7 +500,7 @@ class JsonParseResult {
    *
    * @param {boolean} isValid True if the text parsed.
    * @param {*} value The parsed value or null if the text did not parse.
-   * @param {string|null} errorMessage Why parsing failed or null if it parsed.
+   * @param {Optional<string>} errorMessage Why parsing failed, empty if it parsed.
    */
   constructor(isValid, value, errorMessage) {
     const self = this;
@@ -517,10 +519,10 @@ class JsonParseResult {
      */
     self._value = value;
     /**
-     * Why parsing failed or null.
+     * Why parsing failed.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._errorMessage = errorMessage;
     Object.freeze(self);
@@ -549,7 +551,7 @@ class JsonParseResult {
   /**
    * Get why parsing failed.
    *
-   * @return {string|null} The parser message or null if the text was valid JSON.
+   * @return {Optional<string>} The parser message, or empty if the text was valid JSON.
    */
   getErrorMessage() {
     const self = this;
@@ -572,9 +574,9 @@ class JsonParseResult {
  */
 function tryParseJson(text) {
   try {
-    return new JsonParseResult(true, JSON.parse(text), null);
+    return new JsonParseResult(true, JSON.parse(text), makeEmpty());
   } catch (e) {
-    return new JsonParseResult(false, null, e.message);
+    return new JsonParseResult(false, null, makeOptionalOf(e.message));
   }
 }
 
@@ -912,6 +914,7 @@ function raceAbort(promise, signal) {
 
 export {
   AgentToolChoice,
+
   DEFAULT_TIMER,
   JsonParseResult,
   TOOL_CHOICES,

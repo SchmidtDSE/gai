@@ -40,6 +40,7 @@ import {
   requirePositiveInteger,
   requireResponseStrategy,
 } from "./validation.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 
 /**
  * The interface of a client for one MCP server, which McpClientBuilder.build returns. It is a
@@ -57,8 +58,9 @@ import {
  * @property {function(Array<string>=): Promise<Array<Tool>>} buildTools Make Tools for the server
  *     tools, optionally only some by name.
  * @property {function(): boolean} getIsConnected True once connect has finished.
- * @property {function(): string|null} getProtocolVersion The revision in use: the stateful client
- *     returns null until its handshake has finished, the stateless one always its revision.
+ * @property {function(): Optional<string>} getProtocolVersion The revision in use: the stateful
+ *     client returns empty until its handshake has finished, the stateless one always its
+ *     revision.
  * @property {function(): string} getEndpoint URL of the MCP endpoint.
  *
  * @example
@@ -104,9 +106,9 @@ class McpClientBuilder {
      * URL of the MCP endpoint or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._endpoint = null;
+    self._endpoint = makeEmpty();
     /**
      * Frozen headers sent with every request.
      *
@@ -125,9 +127,9 @@ class McpClientBuilder {
      * Seconds a request may take or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._requestTimeout = DEFAULT_REQUEST_TIMEOUT_SECONDS;
+    self._requestTimeout = makeOptionalOf(DEFAULT_REQUEST_TIMEOUT_SECONDS);
     /**
      * Timer hooks used for request timeouts.
      *
@@ -147,7 +149,7 @@ class McpClientBuilder {
   /**
    * Get the endpoint.
    *
-   * @return {string|null} URL of the MCP endpoint or null if not set.
+   * @return {Optional<string>} URL of the MCP endpoint or null if not set.
    */
   getEndpoint() {
     const self = this;
@@ -177,7 +179,7 @@ class McpClientBuilder {
   /**
    * Get the request timeout.
    *
-   * @return {number|null} Seconds a request may take or null for no limit.
+   * @return {Optional<number>} Seconds a request may take or null for no limit.
    */
   getRequestTimeout() {
     const self = this;
@@ -215,7 +217,7 @@ class McpClientBuilder {
   setEndpoint(endpoint) {
     const self = this;
     requireHttpUrl(endpoint, "Endpoint");
-    self._endpoint = endpoint;
+    self._endpoint = makeOptionalOf(endpoint);
   }
 
   /**
@@ -270,7 +272,7 @@ class McpClientBuilder {
   setRequestTimeout(timeoutSeconds) {
     const self = this;
     requirePositiveInteger(timeoutSeconds, "Request timeout");
-    self._requestTimeout = timeoutSeconds;
+    self._requestTimeout = makeOptionalOf(timeoutSeconds);
   }
 
   /**
@@ -278,7 +280,7 @@ class McpClientBuilder {
    */
   clearRequestTimeout() {
     const self = this;
-    self._requestTimeout = null;
+    self._requestTimeout = makeEmpty();
   }
 
   /**
@@ -300,7 +302,7 @@ class McpClientBuilder {
    */
   build() {
     const self = this;
-    if (self._endpoint === null) {
+    if (!self._endpoint.getIsPresent()) {
       throw new Error("Endpoint must be set.");
     }
     return CLIENT_FACTORIES[self._protocolVersion](self);

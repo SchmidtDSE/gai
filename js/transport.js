@@ -4,6 +4,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
+
 /**
  * Strategy for sending a request, allowing the network to be replaced in tests.
  *
@@ -37,7 +39,7 @@
  * @example
  * const response = new TransportResponse(200, {"Mcp-Session-Id": "abc"}, "{}");
  * response.getHeader("mcp-session-id");  // "abc"
- * response.getHeader("missing");  // null
+ * response.getHeader("missing").getIsPresent();  // false
  */
 class TransportResponse {
   /**
@@ -89,15 +91,15 @@ class TransportResponse {
    * Get one header.
    *
    * @param {string} name Header name, in any case.
-   * @return {string|null} The value or null if the header is absent.
+   * @return {Optional<string>} The value, or empty if the header is absent.
    */
   getHeader(name) {
     const self = this;
     const key = name.toLowerCase();
     if (Object.hasOwn(self._headers, key)) {
-      return self._headers[key];
+      return makeOptionalOf(self._headers[key]);
     } else {
-      return null;
+      return makeEmpty();
     }
   }
 

@@ -44,7 +44,7 @@ function buildReasoningLevelTests() {
     QUnit.test("defaults to omitted and omits reasoning from the body", async function (assert) {
       const {model, transport} = makeConfigured(() => {});
       assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
-      assert.strictEqual(model.getReasoningSettings().getValue(), null);
+      assert.strictEqual(model.getReasoningSettings().getValue().getIsPresent(), false);
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.notOk("reasoning" in body);
@@ -54,7 +54,7 @@ function buildReasoningLevelTests() {
       const {model, transport} = makeConfigured((builder) => {
         builder.setReasoningLevel("high");
       });
-      assert.strictEqual(model.getReasoningSettings().getValue(), "high");
+      assert.strictEqual(model.getReasoningSettings().getValue().getValue(), "high");
       await model.sendMessage("Hi").getCompleteResponse();
       const body = JSON.parse(transport.calls[0].message);
       assert.deepEqual(body.reasoning, {effort: "high"});
@@ -119,7 +119,7 @@ function buildReasoningLevelTests() {
       const builder = new ModelBuilder();
       ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
         builder.setReasoningLevel(level);
-        assert.strictEqual(builder.getReasoningSettings().getValue(), level);
+        assert.strictEqual(builder.getReasoningSettings().getValue().getValue(), level);
       });
     });
 

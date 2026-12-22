@@ -98,7 +98,7 @@ function buildAgentApprovalTests() {
       });
       assert.strictEqual(requests[0].getStatus(), "denied");
       assert.strictEqual(requests[0].getReason(), "");
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().getIsPresent(), false);
     });
 
     QUnit.test("deny with a reason puts it in the log", async function (assert) {

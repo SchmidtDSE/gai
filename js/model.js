@@ -22,10 +22,10 @@ import {
   parseResponse,
 } from "./request.js";
 import {historyManager} from "./history.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   DEFAULT_TIMER,
   TOOL_CHOICES,
-  getIfNoneOrDefault,
   getStringOrDefault,
   makeAbortError,
   raceAbort,
@@ -78,6 +78,13 @@ const MAX_SESSION_ID = 2147483647;
  * @private
  */
 const UINT32_RANGE = 4294967296;
+
+/**
+ * Message for a tool choice sent with no tools to choose from.
+ *
+ * @private
+ */
+const TOOL_CHOICE_WITHOUT_TOOLS_ERROR = "Tool choice must be empty when there are no tools.";
 
 /**
  * Build the chat completions URL for an endpoint.
@@ -166,28 +173,28 @@ class Model {
      * Sampling temperature, or null when unset.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._temperature = builder.getTemperature();
     /**
      * Nucleus sampling probability, or null when unset.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._topP = builder.getTopP();
     /**
      * Seed or null if unset.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._seed = builder.getSeed();
     /**
      * Maximum tokens or null if unlimited.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._maxTokens = builder.getMaxTokens();
     /**
@@ -208,14 +215,14 @@ class Model {
      * Optional system prompt prepended to every request.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._systemPrompt = builder.getSystemPrompt();
     /**
      * Timeout in seconds or null if cleared.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._responseTimeout = builder.getResponseTimeout();
     /**
@@ -271,7 +278,7 @@ class Model {
      * Maximum number of messages kept in the history, or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._maxHistoryMessages = builder.getMaxHistoryMessages();
     /**
@@ -373,7 +380,7 @@ class Model {
   /**
    * Get the temperature.
    *
-   * @return {number|null} Sampling temperature, or null when unset.
+   * @return {Optional<number>} Sampling temperature, or null when unset.
    */
   getTemperature() {
     const self = this;
@@ -383,7 +390,7 @@ class Model {
   /**
    * Get the topP.
    *
-   * @return {number|null} Nucleus sampling probability, or null when unset.
+   * @return {Optional<number>} Nucleus sampling probability, or null when unset.
    */
   getTopP() {
     const self = this;
@@ -393,7 +400,7 @@ class Model {
   /**
    * Get the seed.
    *
-   * @return {number|null} Seed or null if unset.
+   * @return {Optional<number>} Seed or null if unset.
    */
   getSeed() {
     const self = this;
@@ -403,7 +410,7 @@ class Model {
   /**
    * Get the maxTokens.
    *
-   * @return {number|null} Maximum tokens or null if unlimited.
+   * @return {Optional<number>} Maximum tokens or null if unlimited.
    */
   getMaxTokens() {
     const self = this;
@@ -433,7 +440,7 @@ class Model {
   /**
    * Get the system prompt.
    *
-   * @return {string|null} The system prompt, or null when unset.
+   * @return {Optional<string>} The system prompt, or null when unset.
    */
   getSystemPrompt() {
     const self = this;
@@ -443,7 +450,7 @@ class Model {
   /**
    * Get the responseTimeout.
    *
-   * @return {number|null} Timeout in seconds or null if cleared.
+   * @return {Optional<number>} Timeout in seconds or null if cleared.
    */
   getResponseTimeout() {
     const self = this;
@@ -583,7 +590,7 @@ class Model {
   /**
    * Get the maximum number of messages kept in the history.
    *
-   * @return {number|null} The maximum, or null for no limit.
+   * @return {Optional<number>} The maximum, or null for no limit.
    */
   getMaxHistoryMessages() {
     const self = this;
@@ -636,18 +643,18 @@ class Model {
     const self = this;
     requireNonEmptyString(message, "Message");
     const outbound = self._constructOutboundMessage(message);
-    const prompt = self._sendConversation(outbound, [], null);
+    const prompt = self._sendConversation(outbound, [], makeEmpty());
     prompt.getCompleteResponse().then(
       (content) => {
-        const assistant = historyManager.buildAssistantMessage(
-          content,
+        const assistantMaybe = historyManager.buildAssistantMessage(
+          makeOptionalOf(content),
           prompt.getToolCalls(),
           prompt.getReasoning(),
           self.getHistoryIncludeReasoning(),
         );
-        historyManager.recordHistory(self, outbound, assistant, false);
+        historyManager.recordHistory(self, outbound, assistantMaybe, false);
       },
-      () => historyManager.recordHistory(self, outbound, null, true),
+      () => historyManager.recordHistory(self, outbound, makeEmpty(), true),
     );
     return prompt;
   }
@@ -673,33 +680,28 @@ class Model {
    *
    * @private
    * @example
-   * const prompt = model._sendConversation([{role: "user", content: "hi"}], [], null);
+   * const prompt = model._sendConversation([{role: "user", content: "hi"}], [], makeEmpty());
    *
    * @param {Array<Object>} messages Non-empty chat messages in OpenAI format.
    * @param {Array<Object>} tools OpenAI tool definitions, possibly empty.
-   * @param {string|null} toolChoice Tool choice (auto, required or none) or null to leave it to
-   *     the provider. Must be null if there are no tools.
-   * @param {function(Prompt): void} [onRetry] Called right after this model's own onRetry
-   *     when a transient failure is about to be retried, or null for none.
+   * @param {Optional<string>} toolChoice Tool choice (auto, required or none), empty to leave it
+   *     to the provider. Must be empty if there are no tools.
+   * @param {Optional<function(Prompt): void>} [onRetry] Called right after this model's own
+   *     onRetry when a transient failure is about to be retried, empty (default) for none.
    * @return {Prompt} Prompt whose getToolCalls lists any requested tools once resolved.
    */
-  _sendConversation(messages, tools, toolChoice, onRetry) {
+  _sendConversation(messages, tools, toolChoice, onRetry = makeEmpty()) {
     const self = this;
     requireArray(messages, "Messages");
     requireArray(tools, "Tools");
     if (messages.length === 0) {
       throw new Error("Messages must not be empty.");
     }
-    if (toolChoice !== null) {
-      requireOneOf(toolChoice, "Tool choice", TOOL_CHOICES);
+    toolChoice.doIfPresent((x) => requireOneOf(x, "Tool choice", TOOL_CHOICES));
+    if (toolChoice.getIsPresent() && tools.length === 0) {
+      throw new Error(TOOL_CHOICE_WITHOUT_TOOLS_ERROR);
     }
-    if (toolChoice !== null && tools.length === 0) {
-      throw new Error("Tool choice must be null when there are no tools.");
-    }
-    const safeOnRetry = getIfNoneOrDefault(onRetry, null);
-    if (safeOnRetry !== null) {
-      requireFunction(safeOnRetry, "onRetry");
-    }
+    onRetry.doIfPresent((x) => requireFunction(x, "onRetry"));
 
     const userText = self._getLastUserText(messages);
 
@@ -710,7 +712,7 @@ class Model {
     const body = buildRequestBody(self, outgoing, tools, toolChoice);
 
     Promise.resolve()
-      .then(() => self._run(state, prompt, body, safeOnRetry))
+      .then(() => self._run(state, prompt, body, onRetry))
       .catch((error) => console.error("Gai internal error", error));
 
     return prompt;
@@ -728,10 +730,10 @@ class Model {
    */
   _makeOutgoing(messages) {
     const self = this;
-    if (self._systemPrompt === null) {
+    if (!self._systemPrompt.getIsPresent()) {
       return messages;
     } else {
-      return [{role: "system", content: self._systemPrompt}, ...messages];
+      return [{role: "system", content: self._systemPrompt.getValue()}, ...messages];
     }
   }
 
@@ -763,7 +765,7 @@ class Model {
    * @param {PromptState} state State to update and settle.
    * @param {Prompt} prompt Prompt passed to callbacks.
    * @param {string} body JSON request body.
-   * @param {function(Prompt): void} [onRetry] Extra callback for a retry or null.
+   * @param {Optional<function(Prompt): void>} onRetry Extra callback for a retry, possibly empty.
    */
   async _run(state, prompt, body, onRetry) {
     const self = this;
@@ -797,9 +799,7 @@ class Model {
       state.setError(outcome.error);
       state.incrementRetryCount();
       self._fire(self._onRetry, prompt);
-      if (onRetry !== null) {
-        fireCallback(onRetry, prompt);
-      }
+      onRetry.doIfPresent((x) => fireCallback(x, prompt));
       outcome = await attempt();
     }
 
@@ -813,13 +813,11 @@ class Model {
       self._fire(self._onError, prompt);
     } else {
       const parsed = outcome.result;
-      state.setError(null);
-      state.setReasoning(parsed.getReasoning());
+      state.setNoError();
+      parsed.getReasoning().doIfPresent((x) => state.setReasoning(x));
       state.setToolCalls(parsed.getToolCalls());
-      state.setFinishReason(parsed.getFinishReason());
-      if (parsed.getReasoning() !== null) {
-        self._fire(self._onReasoning, prompt);
-      }
+      parsed.getFinishReason().doIfPresent((x) => state.setFinishReason(x));
+      parsed.getReasoning().doIfPresent(() => self._fire(self._onReasoning, prompt));
       state.resolve(parsed.getContent());
       self._fire(self._onResponse, prompt);
     }
@@ -847,11 +845,11 @@ class Model {
 
     let timedOut = false;
     let timerId = null;
-    if (self._responseTimeout !== null) {
+    if (self._responseTimeout.getIsPresent()) {
       timerId = timer.set(() => {
         timedOut = true;
         controller.abort();
-      }, self._responseTimeout * 1000);
+      }, self._responseTimeout.getValue() * 1000);
     }
 
     try {
@@ -863,7 +861,7 @@ class Model {
         throw makeAbortError();
       }
       if (timedOut) {
-        throw makeTimeoutError(self._responseTimeout);
+        throw makeTimeoutError(self._responseTimeout.getValue());
       }
       throw error;
     } finally {
@@ -932,30 +930,30 @@ class ModelBuilder {
      * Sampling temperature, or null when unset.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._temperature = null;
+    self._temperature = makeEmpty();
     /**
      * Nucleus sampling probability, or null when unset.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._topP = null;
+    self._topP = makeEmpty();
     /**
      * Seed or null if unset.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._seed = null;
+    self._seed = makeEmpty();
     /**
      * Maximum tokens or null if unlimited.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._maxTokens = 16000;
+    self._maxTokens = makeOptionalOf(16000);
     /**
      * How (or whether) the request asks the model to reason. Defaults to omitted.
      *
@@ -974,16 +972,16 @@ class ModelBuilder {
      * Optional system prompt sent with every request.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._systemPrompt = null;
+    self._systemPrompt = makeEmpty();
     /**
      * Timeout in seconds or null if cleared.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._responseTimeout = DEFAULT_TIMEOUT_SECONDS;
+    self._responseTimeout = makeOptionalOf(DEFAULT_TIMEOUT_SECONDS);
     /**
      * Frozen array of host suffixes.
      *
@@ -1030,16 +1028,16 @@ class ModelBuilder {
      * Maximum number of messages kept in the history, or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._maxHistoryMessages = null;
+    self._maxHistoryMessages = makeEmpty();
     /**
      * Conversation the built model starts with, or null to start empty.
      *
      * @private
-     * @type {Array<Object>|null}
+     * @type {Optional<Array<Object>>}
      */
-    self._historySeed = null;
+    self._historySeed = makeEmpty();
     /**
      * Timer hooks used for response timeouts.
      *
@@ -1094,7 +1092,7 @@ class ModelBuilder {
   /**
    * Get the current temperature.
    *
-   * @return {number|null} Sampling temperature, or null when unset.
+   * @return {Optional<number>} Sampling temperature, or null when unset.
    */
   getTemperature() {
     const self = this;
@@ -1104,7 +1102,7 @@ class ModelBuilder {
   /**
    * Get the current topP.
    *
-   * @return {number|null} Nucleus sampling probability, or null when unset.
+   * @return {Optional<number>} Nucleus sampling probability, or null when unset.
    */
   getTopP() {
     const self = this;
@@ -1114,7 +1112,7 @@ class ModelBuilder {
   /**
    * Get the current seed.
    *
-   * @return {number|null} Seed or null if unset.
+   * @return {Optional<number>} Seed or null if unset.
    */
   getSeed() {
     const self = this;
@@ -1124,7 +1122,7 @@ class ModelBuilder {
   /**
    * Get the current maxTokens.
    *
-   * @return {number|null} Maximum tokens or null if unlimited.
+   * @return {Optional<number>} Maximum tokens or null if unlimited.
    */
   getMaxTokens() {
     const self = this;
@@ -1154,7 +1152,7 @@ class ModelBuilder {
   /**
    * Get the current system prompt.
    *
-   * @return {string|null} The system prompt, or null when unset.
+   * @return {Optional<string>} The system prompt, or null when unset.
    */
   getSystemPrompt() {
     const self = this;
@@ -1164,7 +1162,7 @@ class ModelBuilder {
   /**
    * Get the current responseTimeout.
    *
-   * @return {number|null} Timeout in seconds or null if cleared.
+   * @return {Optional<number>} Timeout in seconds or null if cleared.
    */
   getResponseTimeout() {
     const self = this;
@@ -1244,7 +1242,7 @@ class ModelBuilder {
   /**
    * Get the maximum number of messages kept in the history.
    *
-   * @return {number|null} The maximum, or null for no limit.
+   * @return {Optional<number>} The maximum, or null for no limit.
    */
   getMaxHistoryMessages() {
     const self = this;
@@ -1363,7 +1361,7 @@ class ModelBuilder {
   setTemperature(temperature) {
     const self = this;
     requireFiniteInRange(temperature, "Temperature", 0, 2);
-    self._temperature = temperature;
+    self._temperature = makeOptionalOf(temperature);
   }
 
   /**
@@ -1371,7 +1369,7 @@ class ModelBuilder {
    */
   clearTemperature() {
     const self = this;
-    self._temperature = null;
+    self._temperature = makeEmpty();
   }
 
   /**
@@ -1382,7 +1380,7 @@ class ModelBuilder {
   setTopP(p) {
     const self = this;
     requireFiniteInRange(p, "Top P", 0, 1, true);
-    self._topP = p;
+    self._topP = makeOptionalOf(p);
   }
 
   /**
@@ -1390,7 +1388,7 @@ class ModelBuilder {
    */
   clearTopP() {
     const self = this;
-    self._topP = null;
+    self._topP = makeEmpty();
   }
 
   /**
@@ -1401,7 +1399,7 @@ class ModelBuilder {
   setSeed(seed) {
     const self = this;
     requireInteger(seed, "Seed");
-    self._seed = seed;
+    self._seed = makeOptionalOf(seed);
   }
 
   /**
@@ -1409,7 +1407,7 @@ class ModelBuilder {
    */
   clearSeed() {
     const self = this;
-    self._seed = null;
+    self._seed = makeEmpty();
   }
 
   /**
@@ -1420,7 +1418,7 @@ class ModelBuilder {
   setMaxTokens(maxTokens) {
     const self = this;
     requirePositiveInteger(maxTokens, "Max tokens");
-    self._maxTokens = maxTokens;
+    self._maxTokens = makeOptionalOf(maxTokens);
   }
 
   /**
@@ -1428,7 +1426,7 @@ class ModelBuilder {
    */
   clearMaxTokens() {
     const self = this;
-    self._maxTokens = null;
+    self._maxTokens = makeEmpty();
   }
 
   /**
@@ -1479,7 +1477,7 @@ class ModelBuilder {
   setSystemPrompt(prompt) {
     const self = this;
     requireNonEmptyString(prompt, "System prompt");
-    self._systemPrompt = prompt;
+    self._systemPrompt = makeOptionalOf(prompt);
   }
 
   /**
@@ -1487,7 +1485,7 @@ class ModelBuilder {
    */
   clearSystemPrompt() {
     const self = this;
-    self._systemPrompt = null;
+    self._systemPrompt = makeEmpty();
   }
 
   /**
@@ -1498,7 +1496,7 @@ class ModelBuilder {
   setResponseTimeout(timeoutSeconds) {
     const self = this;
     requirePositiveInteger(timeoutSeconds, "Response timeout");
-    self._responseTimeout = timeoutSeconds;
+    self._responseTimeout = makeOptionalOf(timeoutSeconds);
   }
 
   /**
@@ -1506,7 +1504,7 @@ class ModelBuilder {
    */
   clearResponseTimeout() {
     const self = this;
-    self._responseTimeout = null;
+    self._responseTimeout = makeEmpty();
   }
 
   /**
@@ -1532,10 +1530,10 @@ class ModelBuilder {
     const self = this;
     requireString(strategyName, "Reasoning type");
     const strategy = findReasoningStrategy(strategyName);
-    if (strategy === null) {
+    strategy.doIfAbsent(() => {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
-    }
-    self._reasoningType = strategy.getName();
+    });
+    self._reasoningType = strategy.getValue().getName();
   }
 
   /**
@@ -1606,7 +1604,7 @@ class ModelBuilder {
   setMaxHistoryMessages(maxMessages) {
     const self = this;
     requirePositiveInteger(maxMessages, "Max history messages");
-    self._maxHistoryMessages = maxMessages;
+    self._maxHistoryMessages = makeOptionalOf(maxMessages);
   }
 
   /**
@@ -1614,7 +1612,7 @@ class ModelBuilder {
    */
   clearMaxHistoryMessages() {
     const self = this;
-    self._maxHistoryMessages = null;
+    self._maxHistoryMessages = makeEmpty();
   }
 
   /**
@@ -1637,7 +1635,7 @@ class ModelBuilder {
     } catch (error) {
       throw new Error("History seed must be JSON-serializable.");
     }
-    self._historySeed = copy;
+    self._historySeed = makeOptionalOf(copy);
   }
 
   /**
@@ -1647,8 +1645,10 @@ class ModelBuilder {
    */
   getHistory() {
     const self = this;
-    const noHistorySeed = self._historySeed === null;
-    return noHistorySeed ? [] : historyManager.copyMessages(self._historySeed);
+    return self._historySeed.doIf(
+      (messages) => historyManager.copyMessages(messages),
+      () => [],
+    );
   }
 
   /**
@@ -1656,7 +1656,7 @@ class ModelBuilder {
    */
   clearHistory() {
     const self = this;
-    self._historySeed = null;
+    self._historySeed = makeEmpty();
   }
 
   /**

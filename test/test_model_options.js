@@ -29,14 +29,14 @@ function buildModelOptionsTests() {
   QUnit.module("Model options", function () {
     QUnit.test("defaults", function (assert) {
       const model = new ModelBuilder().build();
-      assert.strictEqual(model.getTemperature(), null);
-      assert.strictEqual(model.getTopP(), null);
-      assert.strictEqual(model.getSeed(), null);
-      assert.strictEqual(model.getMaxTokens(), 16000);
+      assert.strictEqual(model.getTemperature().getIsPresent(), false);
+      assert.strictEqual(model.getTopP().getIsPresent(), false);
+      assert.strictEqual(model.getSeed().getIsPresent(), false);
+      assert.strictEqual(model.getMaxTokens().getValue(), 16000);
       assert.strictEqual(model.getReasoningSettings().getIsOmitted(), true);
-      assert.strictEqual(model.getReasoningSettings().getValue(), null);
+      assert.strictEqual(model.getReasoningSettings().getValue().getIsPresent(), false);
       assert.strictEqual(model.getPromptCache(), false);
-      assert.strictEqual(model.getResponseTimeout(), 300);
+      assert.strictEqual(model.getResponseTimeout().getValue(), 300);
       assert.deepEqual(model.getClientHeaderHosts(), []);
       assert.strictEqual(model.getReasoningType(), "OpenRouter");
       assert.ok(Number.isInteger(model.getSessionId()) && model.getSessionId() > 0);
@@ -63,14 +63,14 @@ function buildModelOptionsTests() {
       builder.setOnError(callback);
       builder.setOnRetry(callback);
       const model = builder.build();
-      assert.strictEqual(model.getTemperature(), 1.5);
-      assert.strictEqual(model.getTopP(), 0.25);
-      assert.strictEqual(model.getSeed(), -3);
-      assert.strictEqual(model.getMaxTokens(), 10);
-      assert.strictEqual(model.getReasoningSettings().getValue(), "high");
+      assert.strictEqual(model.getTemperature().getValue(), 1.5);
+      assert.strictEqual(model.getTopP().getValue(), 0.25);
+      assert.strictEqual(model.getSeed().getValue(), -3);
+      assert.strictEqual(model.getMaxTokens().getValue(), 10);
+      assert.strictEqual(model.getReasoningSettings().getValue().getValue(), "high");
       assert.strictEqual(model.getReasoningSettings().getIsOmitted(), false);
       assert.strictEqual(model.getPromptCache(), true);
-      assert.strictEqual(model.getResponseTimeout(), 7);
+      assert.strictEqual(model.getResponseTimeout().getValue(), 7);
       assert.deepEqual(model.getClientHeaderHosts(), ["a.io"]);
       assert.strictEqual(model.getReasoningType(), "vLLM");
       assert.strictEqual(model.getSessionId(), 99);
@@ -89,8 +89,8 @@ function buildModelOptionsTests() {
       builder.clearTemperature();
       builder.clearTopP();
       const model = builder.build();
-      assert.strictEqual(model.getTemperature(), null);
-      assert.strictEqual(model.getTopP(), null);
+      assert.strictEqual(model.getTemperature().getIsPresent(), false);
+      assert.strictEqual(model.getTopP().getIsPresent(), false);
     });
 
     QUnit.test("reasoning level round trip", function (assert) {
@@ -98,14 +98,14 @@ function buildModelOptionsTests() {
       assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), true);
       builder.setReasoningLevel("high");
       assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), false);
-      assert.strictEqual(builder.getReasoningSettings().getValue(), "high");
+      assert.strictEqual(builder.getReasoningSettings().getValue().getValue(), "high");
       builder.omitReasoning();
       assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), true);
-      assert.strictEqual(builder.getReasoningSettings().getValue(), null);
+      assert.strictEqual(builder.getReasoningSettings().getValue().getIsPresent(), false);
       builder.setReasoningLevel("none");
       assert.strictEqual(builder.getReasoningSettings().getIsOmitted(), false);
-      assert.strictEqual(builder.getReasoningSettings().getValue(), "none");
-      assert.strictEqual(builder.build().getReasoningSettings().getValue(), "none");
+      assert.strictEqual(builder.getReasoningSettings().getValue().getValue(), "none");
+      assert.strictEqual(builder.build().getReasoningSettings().getValue().getValue(), "none");
     });
 
     QUnit.test("reasoning level validation", function (assert) {
@@ -114,7 +114,7 @@ function buildModelOptionsTests() {
         [...JUNK, "HIGH", "medium-ish", "", 3]);
       ["none", "minimal", "low", "medium", "high", "xhigh", "max"].forEach((level) => {
         builder.setReasoningLevel(level);
-        assert.strictEqual(builder.getReasoningSettings().getValue(), level);
+        assert.strictEqual(builder.getReasoningSettings().getValue().getValue(), level);
       });
     });
 
@@ -139,14 +139,14 @@ function buildModelOptionsTests() {
       assertAllThrow(assert, (x) => builder.setSeed(x), [...JUNK, 1.5, NaN]);
       builder.setSeed(5);
       builder.clearSeed();
-      assert.strictEqual(builder.build().getSeed(), null);
+      assert.strictEqual(builder.build().getSeed().getIsPresent(), false);
     });
 
     QUnit.test("max tokens validation and clear", function (assert) {
       const builder = new ModelBuilder();
       assertAllThrow(assert, (x) => builder.setMaxTokens(x), [...JUNK, 0, -1, 1.5, NaN]);
       builder.clearMaxTokens();
-      assert.strictEqual(builder.build().getMaxTokens(), null);
+      assert.strictEqual(builder.build().getMaxTokens().getIsPresent(), false);
     });
 
     QUnit.test("boolean flags validation", function (assert) {
@@ -158,7 +158,7 @@ function buildModelOptionsTests() {
       const builder = new ModelBuilder();
       assertAllThrow(assert, (x) => builder.setResponseTimeout(x), [...JUNK, 0, -5, 2.5, NaN]);
       builder.clearResponseTimeout();
-      assert.strictEqual(builder.build().getResponseTimeout(), null);
+      assert.strictEqual(builder.build().getResponseTimeout().getIsPresent(), false);
     });
 
     QUnit.test("client header hosts validation", function (assert) {
@@ -209,8 +209,8 @@ function buildModelOptionsTests() {
       builder.clearMaxTokens();
       hosts.push("b.io");
 
-      assert.strictEqual(model.getTemperature(), 0.5);
-      assert.strictEqual(model.getMaxTokens(), 16000);
+      assert.strictEqual(model.getTemperature().getValue(), 0.5);
+      assert.strictEqual(model.getMaxTokens().getValue(), 16000);
       assert.deepEqual(model.getClientHeaderHosts(), ["a.io"]);
       assert.ok(Object.isFrozen(model));
       assert.ok(Object.isFrozen(model.getClientHeaderHosts()));

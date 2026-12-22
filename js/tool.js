@@ -5,12 +5,12 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   DEFAULT_TIMER,
   deepFreezeJsonCopy,
   getStringOrDefault,
   hasAbortAccessors,
-  isObject,
   isScalar,
   isValueOfType,
   makeAbortError,
@@ -27,6 +27,18 @@ import {
   requireToolName,
   requireToolParams,
 } from "./validation.js";
+
+/**
+ * Error messages for the property value validation strategies.
+ *
+ * @private
+ */
+const ENUM_VALUES_REQUIRE_SCALAR_TYPE_ERROR = "Enum values are only allowed for scalar types.";
+const ENUM_VALUES_MATCH_TYPE_ERROR_START = "Enum values must all be of type";
+const DEFAULT_VALUE_REQUIRE_SCALAR_TYPE_ERROR = "A default value is only allowed for scalar types.";
+const DEFAULT_VALUE_MATCHES_TYPE_ERROR_START = "Default value must be of type";
+const DEFAULT_VALUE_IN_ENUM_ERROR = "Default value must be one of the enum values.";
+const PROPERTY_INVALID_ERROR_START = "is not valid.";
 
 /**
  * Immutable view of an abort signal with accessor methods.
@@ -335,14 +347,14 @@ class Tool {
      * @private
      * @type {string}
      */
-    self._name = builder.getName();
+    self._name = builder.getName().getValue();
     /**
      * Description shown to the model.
      *
      * @private
      * @type {string}
      */
-    self._description = builder.getDescription();
+    self._description = builder.getDescription().getValue();
     /**
      * Frozen JSON schema of the arguments.
      *
@@ -356,7 +368,7 @@ class Tool {
      * @private
      * @type {function(Object, AbortSignal): *}
      */
-    self._execute = builder.getExecute();
+    self._execute = builder.getExecute().getValue();
     /**
      * Function turning a failure into text.
      *
@@ -368,7 +380,7 @@ class Tool {
      * Seconds execute may take or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
     self._executeTimeout = builder.getExecuteTimeout();
     /**
@@ -434,7 +446,7 @@ class Tool {
   /**
    * Get the execute timeout.
    *
-   * @return {number|null} Seconds execute may take or null if there is no limit.
+   * @return {Optional<number>} Seconds execute may take or null if there is no limit.
    */
   getExecuteTimeout() {
     const self = this;
@@ -601,14 +613,14 @@ class Tool {
    */
   _startTimer(controller) {
     const self = this;
-    if (self._executeTimeout === null) {
-      return null;
-    } else {
-      return self._timer.set(
+    const timeoutMaybe = self._executeTimeout;
+    return timeoutMaybe.doIf(
+      (seconds) => self._timer.set(
         () => controller.abort(self._makeTimeoutError()),
-        self._executeTimeout * 1000,
-      );
-    }
+        seconds * 1000,
+      ),
+      () => null,
+    );
   }
 
   /**
@@ -619,7 +631,7 @@ class Tool {
    */
   _makeTimeoutError() {
     const self = this;
-    const seconds = self._executeTimeout;
+    const seconds = self._executeTimeout.getValue();
     return makeTimeoutAbortError(`Tool ${self._name} timed out after ${seconds} seconds.`);
   }
 
@@ -662,16 +674,16 @@ class ToolBuilder {
      * Tool name or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._name = null;
+    self._name = makeEmpty();
     /**
      * Description or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._description = null;
+    self._description = makeEmpty();
     /**
      * Frozen JSON schema of the arguments.
      *
@@ -683,9 +695,9 @@ class ToolBuilder {
      * Function which does the work or null.
      *
      * @private
-     * @type {function(Object, AbortSignal): *|null}
+     * @type {Optional<function(Object, AbortSignal): *>}
      */
-    self._execute = null;
+    self._execute = makeEmpty();
     /**
      * Function turning a failure into text.
      *
@@ -697,9 +709,9 @@ class ToolBuilder {
      * Seconds execute may take or null for no limit.
      *
      * @private
-     * @type {number|null}
+     * @type {Optional<number>}
      */
-    self._executeTimeout = null;
+    self._executeTimeout = makeEmpty();
     /**
      * Timer hooks used for the execute timeout.
      *
@@ -712,7 +724,7 @@ class ToolBuilder {
   /**
    * Get the name.
    *
-   * @return {string|null} Name or null if not set.
+   * @return {Optional<string>} Name or null if not set.
    */
   getName() {
     const self = this;
@@ -722,7 +734,7 @@ class ToolBuilder {
   /**
    * Get the description.
    *
-   * @return {string|null} Description or null if not set.
+   * @return {Optional<string>} Description or null if not set.
    */
   getDescription() {
     const self = this;
@@ -742,7 +754,7 @@ class ToolBuilder {
   /**
    * Get the execute function.
    *
-   * @return {function(Object, AbortSignal): *|null} Function or null if not set.
+   * @return {Optional<function(Object, AbortSignal): *>} Function or null if not set.
    */
   getExecute() {
     const self = this;
@@ -762,7 +774,7 @@ class ToolBuilder {
   /**
    * Get the execute timeout.
    *
-   * @return {number|null} Seconds execute may take or null if there is no limit.
+   * @return {Optional<number>} Seconds execute may take or null if there is no limit.
    */
   getExecuteTimeout() {
     const self = this;
@@ -787,7 +799,7 @@ class ToolBuilder {
   setName(name) {
     const self = this;
     requireToolName(name, "Name");
-    self._name = name;
+    self._name = makeOptionalOf(name);
   }
 
   /**
@@ -798,7 +810,7 @@ class ToolBuilder {
   setDescription(description) {
     const self = this;
     requireNonEmptyString(description, "Description");
-    self._description = description;
+    self._description = makeOptionalOf(description);
   }
 
   /**
@@ -832,7 +844,7 @@ class ToolBuilder {
   setExecute(execute) {
     const self = this;
     requireFunction(execute, "Execute");
-    self._execute = execute;
+    self._execute = makeOptionalOf(execute);
   }
 
   /**
@@ -855,7 +867,7 @@ class ToolBuilder {
   setExecuteTimeout(timeoutSeconds) {
     const self = this;
     requirePositiveInteger(timeoutSeconds, "Execute timeout");
-    self._executeTimeout = timeoutSeconds;
+    self._executeTimeout = makeOptionalOf(timeoutSeconds);
   }
 
   /**
@@ -863,7 +875,7 @@ class ToolBuilder {
    */
   clearExecuteTimeout() {
     const self = this;
-    self._executeTimeout = null;
+    self._executeTimeout = makeEmpty();
   }
 
   /**
@@ -884,13 +896,15 @@ class ToolBuilder {
    */
   build() {
     const self = this;
-    if (self._name === null) {
+    self._name.doIfAbsent(() => {
       throw new Error("Name must be set.");
-    } else if (self._description === null) {
+    });
+    self._description.doIfAbsent(() => {
       throw new Error("Description must be set.");
-    } else if (self._execute === null) {
+    });
+    self._execute.doIfAbsent(() => {
       throw new Error("Execute must be set.");
-    }
+    });
     return new Tool(self);
   }
 }
@@ -908,6 +922,296 @@ const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"])
  * @private
  */
 const ALL_PROPERTY_TYPES = Object.freeze([...PROPERTY_TYPES, "array", "object"]);
+
+/**
+ * Documentation-only interface implemented by the tool value validation strategies.
+ *
+ * Mirrors the docs-only interface pattern used for reasoning settings and transport
+ * strategies: a class implements the two methods and a frozen instance is held by
+ * VALUE_VALIDATION_STRATEGIES.
+ *
+ * @typedef {Object} ToolValidateValueStrategy
+ * @property {function(ToolValidateValueDiagnostics): boolean} getIsApplicable
+ *     True when the strategy applies to the given diagnostics.
+ * @property {function(ToolValidateValueDiagnostics): string} getErrorMessage
+ *     The error message to raise when the strategy applies.
+ */
+
+/**
+ * Immutable snapshot of what the value validation strategies inspect.
+ *
+ * @example
+ * const diagnostics = new ToolValidateValueDiagnostics("string", valuesMaybe, defaultMaybe);
+ * diagnostics.getIsScalarType();  // true
+ */
+class ToolValidateValueDiagnostics {
+  /**
+   * Create the diagnostics.
+   *
+   * @param {string} type The JSON schema type of the property.
+   * @param {Optional<Array<string|number|boolean>>} enumValues The enum values, or empty.
+   * @param {Optional<string|number|boolean>} defaultValue The default value, or empty.
+   */
+  constructor(type, enumValues, defaultValue) {
+    const self = this;
+    /**
+     * The JSON schema type of the property.
+     *
+     * @private
+     * @type {string}
+     */
+    self._type = type;
+    /**
+     * The enum values, or empty.
+     *
+     * @private
+     * @type {Optional<Array<string|number|boolean>>}
+     */
+    self._enumValues = enumValues;
+    /**
+     * The default value, or empty.
+     *
+     * @private
+     * @type {Optional<string|number|boolean>}
+     */
+    self._defaultValue = defaultValue;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the JSON schema type of the property.
+   *
+   * @return {string} The type.
+   */
+  getType() {
+    const self = this;
+    return self._type;
+  }
+
+  /**
+   * Get whether the type is scalar.
+   *
+   * @return {boolean} True for string, number, integer and boolean.
+   */
+  getIsScalarType() {
+    const self = this;
+    return PROPERTY_TYPES.includes(self._type);
+  }
+
+  /**
+   * Get whether enum values were set.
+   *
+   * @return {boolean} True when there are enum values.
+   */
+  getHasValues() {
+    const self = this;
+    return self._enumValues.getIsPresent();
+  }
+
+  /**
+   * Get the enum values.
+   *
+   * @return {Array<string|number|boolean>} The enum values.
+   * @throws {Error} If no enum values were set.
+   */
+  getValues() {
+    const self = this;
+    return self._enumValues.getValue();
+  }
+
+  /**
+   * Get whether a default value was set.
+   *
+   * @return {boolean} True when there is a default value.
+   */
+  getHasDefault() {
+    const self = this;
+    return self._defaultValue.getIsPresent();
+  }
+
+  /**
+   * Get the default value.
+   *
+   * @return {string|number|boolean} The default value.
+   * @throws {Error} If no default value was set.
+   */
+  getDefault() {
+    const self = this;
+    return self._defaultValue.getValue();
+  }
+}
+
+/**
+ * Strategy rejecting enum values on a non-scalar type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class EnumValuesRequireScalarType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when enum values are set on a non-scalar type.
+   */
+  getIsApplicable(diagnostics) {
+    return diagnostics.getHasValues() && !diagnostics.getIsScalarType();
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @return {string} The error message.
+   */
+  getErrorMessage() {
+    return ENUM_VALUES_REQUIRE_SCALAR_TYPE_ERROR;
+  }
+}
+
+/**
+ * Strategy rejecting enum values which do not fit the type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class EnumValuesMatchType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when an enum value does not fit the type.
+   */
+  getIsApplicable(diagnostics) {
+    const type = diagnostics.getType();
+    const hasValues = diagnostics.getHasValues();
+    if (hasValues) {
+      return !diagnostics.getValues().every((x) => isValueOfType(x, type));
+    } else {
+      return false;
+    }
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {string} The error message.
+   */
+  getErrorMessage(diagnostics) {
+    return [ENUM_VALUES_MATCH_TYPE_ERROR_START, diagnostics.getType() + "."].join(" ");
+  }
+}
+
+/**
+ * Strategy rejecting a default value on a non-scalar type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class DefaultValueRequiresScalarType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when a default value is set on a non-scalar type.
+   */
+  getIsApplicable(diagnostics) {
+    return diagnostics.getHasDefault() && !diagnostics.getIsScalarType();
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @return {string} The error message.
+   */
+  getErrorMessage() {
+    return DEFAULT_VALUE_REQUIRE_SCALAR_TYPE_ERROR;
+  }
+}
+
+/**
+ * Strategy rejecting a default value which does not fit the type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class DefaultValueMatchesType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when the default value does not fit the type.
+   */
+  getIsApplicable(diagnostics) {
+    const hasDefault = diagnostics.getHasDefault();
+    if (hasDefault) {
+      return !isValueOfType(diagnostics.getDefault(), diagnostics.getType());
+    } else {
+      return false;
+    }
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {string} The error message.
+   */
+  getErrorMessage(diagnostics) {
+    return [DEFAULT_VALUE_MATCHES_TYPE_ERROR_START, diagnostics.getType() + "."].join(" ");
+  }
+}
+
+/**
+ * Strategy rejecting a default value which is not one of the enum values.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class DefaultValueInEnumValues {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when the default value is not one of the enum values.
+   */
+  getIsApplicable(diagnostics) {
+    if (!diagnostics.getHasValues()) {
+      return false;
+    }
+    if (!diagnostics.getHasDefault()) {
+      return false;
+    }
+    return !diagnostics.getValues().includes(diagnostics.getDefault());
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @return {string} The error message.
+   */
+  getErrorMessage() {
+    return DEFAULT_VALUE_IN_ENUM_ERROR;
+  }
+}
+
+/**
+ * The value validation strategies, checked in order; the first which applies raises.
+ *
+ * @private
+ */
+const VALUE_VALIDATION_STRATEGIES = Object.freeze([
+  new EnumValuesRequireScalarType(),
+  new EnumValuesMatchType(),
+  new DefaultValueRequiresScalarType(),
+  new DefaultValueMatchesType(),
+  new DefaultValueInEnumValues(),
+]);
 
 /**
  * Builder for one property of a tool's arguments. Supports enums, defaults, arrays and nested
@@ -932,23 +1236,23 @@ class ToolPropertyBuilder {
      * Property name or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._name = null;
+    self._name = makeEmpty();
     /**
      * JSON schema type or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._type = null;
+    self._type = makeEmpty();
     /**
      * Description or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._description = null;
+    self._description = makeEmpty();
     /**
      * True if the model must provide it.
      *
@@ -960,43 +1264,43 @@ class ToolPropertyBuilder {
      * Allowed values or null if any.
      *
      * @private
-     * @type {Array<string|number|boolean>|null}
+     * @type {Optional<Array<string|number|boolean>>}
      */
-    self._enumValues = null;
+    self._enumValues = makeEmpty();
     /**
      * Default value or null if none.
      *
      * @private
-     * @type {string|number|boolean|null}
+     * @type {Optional<string|number|boolean>}
      */
-    self._defaultValue = null;
+    self._defaultValue = makeEmpty();
     /**
      * Scalar type of array items or null if unset.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._itemsType = null;
+    self._itemsType = makeEmpty();
     /**
      * Frozen object schema of array items or null if unset.
      *
      * @private
-     * @type {Object|null}
+     * @type {Optional<Object>}
      */
-    self._itemsParams = null;
+    self._itemsParams = makeEmpty();
     /**
      * Frozen object schema of an object property or null if unset.
      *
      * @private
-     * @type {Object|null}
+     * @type {Optional<Object>}
      */
-    self._objectParams = null;
+    self._objectParams = makeEmpty();
   }
 
   /**
    * Get the name.
    *
-   * @return {string|null} Name or null if not set.
+   * @return {Optional<string>} Name or null if not set.
    */
   getName() {
     const self = this;
@@ -1006,7 +1310,7 @@ class ToolPropertyBuilder {
   /**
    * Get the type.
    *
-   * @return {string|null} Type or null if not set.
+   * @return {Optional<string>} Type or null if not set.
    */
   getType() {
     const self = this;
@@ -1016,7 +1320,7 @@ class ToolPropertyBuilder {
   /**
    * Get the description.
    *
-   * @return {string|null} Description or null if not set.
+   * @return {Optional<string>} Description or null if not set.
    */
   getDescription() {
     const self = this;
@@ -1036,7 +1340,7 @@ class ToolPropertyBuilder {
   /**
    * Get the allowed values.
    *
-   * @return {Array<string|number|boolean>|null} Frozen values or null if not set.
+   * @return {Optional<Array<string|number|boolean>>} Frozen values or null if not set.
    */
   getEnumValues() {
     const self = this;
@@ -1046,7 +1350,7 @@ class ToolPropertyBuilder {
   /**
    * Get the default value.
    *
-   * @return {string|number|boolean|null} Default or null if not set.
+   * @return {Optional<string|number|boolean>} Default or null if not set.
    */
   getDefaultValue() {
     const self = this;
@@ -1056,7 +1360,7 @@ class ToolPropertyBuilder {
   /**
    * Get the scalar type of array items.
    *
-   * @return {string|null} Type or null if not set.
+   * @return {Optional<string>} Type or null if not set.
    */
   getItemsType() {
     const self = this;
@@ -1066,7 +1370,7 @@ class ToolPropertyBuilder {
   /**
    * Get the object schema of array items.
    *
-   * @return {Object|null} Frozen schema or null if not set.
+   * @return {Optional<Object>} Frozen schema or null if not set.
    */
   getItemsParams() {
     const self = this;
@@ -1076,7 +1380,7 @@ class ToolPropertyBuilder {
   /**
    * Get the object schema of an object property.
    *
-   * @return {Object|null} Frozen schema or null if not set.
+   * @return {Optional<Object>} Frozen schema or null if not set.
    */
   getObjectParams() {
     const self = this;
@@ -1091,7 +1395,7 @@ class ToolPropertyBuilder {
   setName(name) {
     const self = this;
     requireNonEmptyString(name, "Name");
-    self._name = name;
+    self._name = makeOptionalOf(name);
   }
 
   /**
@@ -1102,7 +1406,7 @@ class ToolPropertyBuilder {
   setType(type) {
     const self = this;
     requireOneOf(type, "Type", ALL_PROPERTY_TYPES);
-    self._type = type;
+    self._type = makeOptionalOf(type);
   }
 
   /**
@@ -1113,7 +1417,7 @@ class ToolPropertyBuilder {
   setDescription(description) {
     const self = this;
     requireNonEmptyString(description, "Description");
-    self._description = description;
+    self._description = makeOptionalOf(description);
   }
 
   /**
@@ -1142,7 +1446,7 @@ class ToolPropertyBuilder {
     } else if (new Set(values).size !== values.length) {
       throw new Error("Enum values must not contain duplicates.");
     }
-    self._enumValues = Object.freeze(values.slice());
+    self._enumValues = makeOptionalOf(Object.freeze(values.slice()));
   }
 
   /**
@@ -1150,7 +1454,7 @@ class ToolPropertyBuilder {
    */
   clearEnumValues() {
     const self = this;
-    self._enumValues = null;
+    self._enumValues = makeEmpty();
   }
 
   /**
@@ -1164,7 +1468,7 @@ class ToolPropertyBuilder {
     if (!isScalar(value)) {
       throw new Error("Default value must be a string, number or boolean.");
     }
-    self._defaultValue = value;
+    self._defaultValue = makeOptionalOf(value);
   }
 
   /**
@@ -1172,7 +1476,7 @@ class ToolPropertyBuilder {
    */
   clearDefaultValue() {
     const self = this;
-    self._defaultValue = null;
+    self._defaultValue = makeEmpty();
   }
 
   /**
@@ -1183,8 +1487,8 @@ class ToolPropertyBuilder {
   setItemsType(type) {
     const self = this;
     requireOneOf(type, "Items type", PROPERTY_TYPES);
-    self._itemsType = type;
-    self._itemsParams = null;
+    self._itemsType = makeOptionalOf(type);
+    self._itemsParams = makeEmpty();
   }
 
   /**
@@ -1195,8 +1499,8 @@ class ToolPropertyBuilder {
   setItemsParams(params) {
     const self = this;
     requireToolParams(params, "Items params");
-    self._itemsParams = deepFreezeJsonCopy(params, "Items params");
-    self._itemsType = null;
+    self._itemsParams = makeOptionalOf(deepFreezeJsonCopy(params, "Items params"));
+    self._itemsType = makeEmpty();
   }
 
   /**
@@ -1207,7 +1511,7 @@ class ToolPropertyBuilder {
   setObjectParams(params) {
     const self = this;
     requireToolParams(params, "Object params");
-    self._objectParams = deepFreezeJsonCopy(params, "Object params");
+    self._objectParams = makeOptionalOf(deepFreezeJsonCopy(params, "Object params"));
   }
 
   /**
@@ -1217,13 +1521,15 @@ class ToolPropertyBuilder {
    */
   build() {
     const self = this;
-    if (self._name === null) {
+    self._name.doIfAbsent(() => {
       throw new Error("Name must be set.");
-    } else if (self._type === null) {
+    });
+    self._type.doIfAbsent(() => {
       throw new Error("Type must be set.");
-    } else if (self._description === null) {
+    });
+    self._description.doIfAbsent(() => {
       throw new Error("Description must be set.");
-    }
+    });
     self._validateValues();
     self._validateShape();
     return new ToolProperty(self);
@@ -1237,7 +1543,11 @@ class ToolPropertyBuilder {
    */
   _raiseError(reason) {
     const self = this;
-    throw new Error(`Property ${self._name} is not valid. ${reason}`);
+    throw new Error([
+      `Property ${self._name.getValue()}`,
+      PROPERTY_INVALID_ERROR_START,
+      reason,
+    ].join(" "));
   }
 
   /**
@@ -1247,21 +1557,14 @@ class ToolPropertyBuilder {
    */
   _validateValues() {
     const self = this;
-    const type = self._type;
-    const isScalarType = PROPERTY_TYPES.includes(type);
-    const values = self._enumValues;
-    const defaultValue = self._defaultValue;
-
-    if (values !== null && !isScalarType) {
-      self._raiseError("Enum values are only allowed for scalar types.");
-    } else if (values !== null && !values.every((x) => isValueOfType(x, type))) {
-      self._raiseError(`Enum values must all be of type ${type}.`);
-    } else if (defaultValue !== null && !isScalarType) {
-      self._raiseError("A default value is only allowed for scalar types.");
-    } else if (defaultValue !== null && !isValueOfType(defaultValue, type)) {
-      self._raiseError(`Default value must be of type ${type}.`);
-    } else if (values !== null && defaultValue !== null && !values.includes(defaultValue)) {
-      self._raiseError("Default value must be one of the enum values.");
+    const diagnostics = new ToolValidateValueDiagnostics(
+      self._type.getValue(),
+      self._enumValues,
+      self._defaultValue,
+    );
+    const strategy = VALUE_VALIDATION_STRATEGIES.find((x) => x.getIsApplicable(diagnostics));
+    if (strategy !== undefined) {
+      self._raiseError(strategy.getErrorMessage(diagnostics));
     }
   }
 
@@ -1272,9 +1575,9 @@ class ToolPropertyBuilder {
    */
   _validateShape() {
     const self = this;
-    const type = self._type;
-    const hasItems = self._itemsType !== null || self._itemsParams !== null;
-    const hasObjectParams = self._objectParams !== null;
+    const type = self._type.getValue();
+    const hasItems = self._itemsType.getIsPresent() || self._itemsParams.getIsPresent();
+    const hasObjectParams = self._objectParams.getIsPresent();
 
     if (type === "array" && !hasItems) {
       self._raiseError("An array needs an items type or items params.");
@@ -1310,21 +1613,21 @@ class ToolProperty {
      * @private
      * @type {string}
      */
-    self._name = builder.getName();
+    self._name = builder.getName().getValue();
     /**
      * JSON schema type.
      *
      * @private
      * @type {string}
      */
-    self._type = builder.getType();
+    self._type = builder.getType().getValue();
     /**
      * Description for the model.
      *
      * @private
      * @type {string}
      */
-    self._description = builder.getDescription();
+    self._description = builder.getDescription().getValue();
     /**
      * True if the model must provide it.
      *
@@ -1336,35 +1639,35 @@ class ToolProperty {
      * Frozen allowed values or null.
      *
      * @private
-     * @type {Array<string|number|boolean>|null}
+     * @type {Optional<Array<string|number|boolean>>}
      */
     self._enumValues = builder.getEnumValues();
     /**
      * Default value or null.
      *
      * @private
-     * @type {string|number|boolean|null}
+     * @type {Optional<string|number|boolean>}
      */
     self._defaultValue = builder.getDefaultValue();
     /**
      * Scalar type of array items or null.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._itemsType = builder.getItemsType();
     /**
      * Frozen object schema of array items or null.
      *
      * @private
-     * @type {Object|null}
+     * @type {Optional<Object>}
      */
     self._itemsParams = builder.getItemsParams();
     /**
      * Frozen object schema of an object property or null.
      *
      * @private
-     * @type {Object|null}
+     * @type {Optional<Object>}
      */
     self._objectParams = builder.getObjectParams();
     Object.freeze(self);
@@ -1413,7 +1716,7 @@ class ToolProperty {
   /**
    * Get the allowed values.
    *
-   * @return {Array<string|number|boolean>|null} Frozen values or null if any value is allowed.
+   * @return {Optional<Array<string|number|boolean>>} Frozen values or null if any value is allowed.
    */
   getEnumValues() {
     const self = this;
@@ -1423,7 +1726,7 @@ class ToolProperty {
   /**
    * Get the default value.
    *
-   * @return {string|number|boolean|null} Default or null if none.
+   * @return {Optional<string|number|boolean>} Default or null if none.
    */
   getDefaultValue() {
     const self = this;
@@ -1433,7 +1736,7 @@ class ToolProperty {
   /**
    * Get the scalar type of array items.
    *
-   * @return {string|null} Type or null if not an array of scalars.
+   * @return {Optional<string>} Type or null if not an array of scalars.
    */
   getItemsType() {
     const self = this;
@@ -1443,7 +1746,7 @@ class ToolProperty {
   /**
    * Get the object schema of array items.
    *
-   * @return {Object|null} Frozen schema or null if not an array of objects.
+   * @return {Optional<Object>} Frozen schema or null if not an array of objects.
    */
   getItemsParams() {
     const self = this;
@@ -1453,7 +1756,7 @@ class ToolProperty {
   /**
    * Get the object schema of an object property.
    *
-   * @return {Object|null} Frozen schema or null if not an object.
+   * @return {Optional<Object>} Frozen schema or null if not an object.
    */
   getObjectParams() {
     const self = this;
@@ -1565,26 +1868,14 @@ class ToolObjectParamsBuilder {
    */
   _buildPropertySchema(property) {
     const self = this;
-    const enumValues = property.getEnumValues();
-    const defaultValue = property.getDefaultValue();
-    const itemsType = property.getItemsType();
-    const itemsParams = property.getItemsParams();
-    const objectParams = property.getObjectParams();
     const schema = {type: property.getType(), description: property.getDescription()};
-    if (enumValues !== null) {
-      schema.enum = enumValues;
-    }
-    if (defaultValue !== null) {
-      schema.default = defaultValue;
-    }
-    if (itemsType !== null) {
-      schema.items = Object.freeze({type: itemsType});
-    } else if (itemsParams !== null) {
-      schema.items = itemsParams;
-    }
-    if (objectParams !== null) {
-      Object.assign(schema, objectParams, {description: property.getDescription()});
-    }
+    property.getEnumValues().doIfPresent((x) => schema.enum = x);
+    property.getDefaultValue().doIfPresent((x) => schema.default = x);
+    property.getItemsParams().doIfPresent((x) => schema.items = x);
+    property.getItemsType().doIfPresent((x) => schema.items = Object.freeze({type: x}));
+    property.getObjectParams().doIfPresent((x) => {
+      Object.assign(schema, x, {description: property.getDescription()});
+    });
     return Object.freeze(schema);
   }
 }
@@ -1913,12 +2204,12 @@ class ToolRequest {
 /**
  * Immutable pairing of a call the model made with the request offered for it.
  *
- * The request is null for a call which is answered without running, such as an unknown tool or a
+ * The request is empty for a call which is answered without running, such as an unknown tool or a
  * call beyond the turn limit. The call is the checked call the Agent keeps for the request.
  *
  * @example
- * const pair = new ToolRequestAndCall(request, prepared);
- * pair.getRequest();  // The ToolRequest or null.
+ * const pair = new ToolRequestAndCall(makeOptionalOf(request), prepared);
+ * pair.getRequest();  // Optional of the ToolRequest, or empty.
  * pair.getCall();  // The prepared call.
   *
   * @private
@@ -1927,22 +2218,16 @@ class ToolRequestAndCall {
   /**
    * Create a pair. Made by the Agent.
    *
-   * @param {ToolRequest|null} request The request or null if the call cannot run.
+   * @param {Optional<ToolRequest>} request The request, or empty if the call cannot run.
    * @param {Object} call The prepared call, which has a getCall function.
    */
   constructor(request, call) {
     const self = this;
-    if (request !== null && !(request instanceof ToolRequest)) {
-      throw new Error("Request must be a ToolRequest or null.");
-    }
-    if (!isObject(call) || typeof call.getCall !== "function") {
-      throw new Error("Call must be a prepared call with a getCall function.");
-    }
     /**
      * The request.
      *
      * @private
-     * @type {ToolRequest|null}
+     * @type {Optional<ToolRequest>}
      */
     self._request = request;
     /**
@@ -1958,7 +2243,7 @@ class ToolRequestAndCall {
   /**
    * Get the request.
    *
-   * @return {ToolRequest|null} The request or null if the call cannot run.
+   * @return {Optional<ToolRequest>} The request, or empty if the call cannot run.
    */
   getRequest() {
     const self = this;

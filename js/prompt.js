@@ -4,6 +4,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, assertGiven, makeEmpty, makeOptionalOf} from "./support.js";
+
 /**
  * Source of chat identifiers which are unique within this page.
   *
@@ -51,11 +53,11 @@ class PromptState {
    */
   constructor() {
     const self = this;
-    self._reasoning = null;
-    self._error = null;
+    self._reasoning = makeEmpty();
+    self._error = makeEmpty();
     self._retryCount = 0;
     self._toolCalls = Object.freeze([]);
-    self._finishReason = null;
+    self._finishReason = makeEmpty();
     self._cancelled = false;
     self._settled = false;
     self._controller = null;
@@ -148,7 +150,7 @@ class PromptState {
   /**
    * Get the reasoning text.
    *
-   * @return {string|null} Reasoning or null.
+   * @return {Optional<string>} Reasoning, or empty if there was none.
    */
   getReasoning() {
     const self = this;
@@ -158,17 +160,27 @@ class PromptState {
   /**
    * Set the reasoning text.
    *
-   * @param {string|null} reasoning Reasoning or null.
+   * @param {string} reasoning The value.
+   * @throws {Error} If reasoning is null or undefined. Use setNoReasoning for none.
    */
   setReasoning(reasoning) {
     const self = this;
-    self._reasoning = reasoning;
+    assertGiven(reasoning, "Reasoning");
+    self._reasoning = makeOptionalOf(reasoning);
+  }
+
+  /**
+   * Record that there is no reasoning.
+   */
+  setNoReasoning() {
+    const self = this;
+    self._reasoning = makeEmpty();
   }
 
   /**
    * Get the latest error.
    *
-   * @return {Error|null} Error or null.
+   * @return {Optional<Error>} Error, or empty if there is none.
    */
   getError() {
     const self = this;
@@ -178,11 +190,21 @@ class PromptState {
   /**
    * Set the latest error.
    *
-   * @param {Error|null} error Error or null.
+   * @param {Error} error The value.
+   * @throws {Error} If error is null or undefined. Use setNoError for none.
    */
   setError(error) {
     const self = this;
-    self._error = error;
+    assertGiven(error, "Error");
+    self._error = makeOptionalOf(error);
+  }
+
+  /**
+   * Clear the latest error.
+   */
+  setNoError() {
+    const self = this;
+    self._error = makeEmpty();
   }
 
   /**
@@ -218,17 +240,27 @@ class PromptState {
   /**
    * Set the finish reason reported by the provider.
    *
-   * @param {string|null} finishReason The finish reason or null if absent.
+   * @param {string} finishReason The value.
+   * @throws {Error} If finishReason is null or undefined. Use setNoFinishReason for none.
    */
   setFinishReason(finishReason) {
     const self = this;
-    self._finishReason = finishReason;
+    assertGiven(finishReason, "FinishReason");
+    self._finishReason = makeOptionalOf(finishReason);
+  }
+
+  /**
+   * Record that the provider reported no finish reason.
+   */
+  setNoFinishReason() {
+    const self = this;
+    self._finishReason = makeEmpty();
   }
 
   /**
    * Get the finish reason reported by the provider.
    *
-   * @return {string|null} The finish reason or null if absent.
+   * @return {Optional<string>} The finish reason, or empty if absent.
    */
   getFinishReason() {
     const self = this;
@@ -333,7 +365,7 @@ class Prompt {
   /**
    * Get the model's reasoning text.
    *
-   * @return {string|null} Reasoning, or null until the response arrives or if there was none.
+   * @return {Optional<string>} Reasoning, or empty until the response arrives or if there was none.
    */
   getReasoning() {
     const self = this;
@@ -343,7 +375,7 @@ class Prompt {
   /**
    * Get the latest error.
    *
-   * @return {Error|null} The failure (including one being retried) or null.
+   * @return {Optional<Error>} The failure (including one being retried), or empty.
    */
   getError() {
     const self = this;
@@ -373,7 +405,7 @@ class Prompt {
   /**
    * Get the finish reason reported by the provider.
    *
-   * @return {string|null} The finish reason ("stop", "tool_calls", "length", ...) or null.
+   * @return {Optional<string>} The finish reason ("stop", "tool_calls", "length", ...), or empty.
    */
   getFinishReason() {
     const self = this;

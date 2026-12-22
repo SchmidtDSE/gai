@@ -5,6 +5,7 @@
  */
 
 import {CANCELLED_REASON} from "./tool.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {deepFreezeJsonCopy, deepJsonCopy} from "./validation.js";
 
 /**
@@ -114,9 +115,9 @@ class TurnState {
      * Frozen conversation kept if the turn is resumable.
      *
      * @private
-     * @type {Array<Object>|null}
+     * @type {Optional<Array<Object>>}
      */
-    self._conversation = null;
+    self._conversation = makeEmpty();
     /**
      * Aborted on cancel so in-flight work can be raced against it.
      *
@@ -128,9 +129,9 @@ class TurnState {
      * Prompt of the model call in progress.
      *
      * @private
-     * @type {Prompt|null}
+     * @type {Optional<Prompt>}
      */
-    self._activePrompt = null;
+    self._activePrompt = makeEmpty();
     /**
      * Requests waiting for a decision.
      *
@@ -142,9 +143,9 @@ class TurnState {
      * Model failure which rejected the turn.
      *
      * @private
-     * @type {Error|null}
+     * @type {Optional<Error>}
      */
-    self._error = null;
+    self._error = makeEmpty();
     /**
      * Model retries over all rounds.
      *
@@ -221,9 +222,7 @@ class TurnState {
     if (!self._settled && !self._cancelled) {
       self._cancelled = true;
       self._controller.abort();
-      if (self._activePrompt !== null) {
-        self._activePrompt.cancel();
-      }
+      self._activePrompt.doIfPresent((prompt) => prompt.cancel());
       [...self._pending].forEach((x) => x.deny(CANCELLED_REASON));
     }
   }
@@ -255,7 +254,7 @@ class TurnState {
    */
   setActivePrompt(prompt) {
     const self = this;
-    self._activePrompt = prompt;
+    self._activePrompt = makeOptionalOf(prompt);
     if (self._cancelled) {
       prompt.cancel();
     }
@@ -284,7 +283,7 @@ class TurnState {
   /**
    * Get the model failure which rejected the turn.
    *
-   * @return {Error|null} The failure or null.
+   * @return {Optional<Error>} The failure, or empty if the turn rejected for another reason.
    */
   getError() {
     const self = this;
@@ -298,7 +297,7 @@ class TurnState {
    */
   setError(error) {
     const self = this;
-    self._error = error;
+    self._error = makeOptionalOf(error);
   }
 
   /**
@@ -402,7 +401,7 @@ class TurnState {
   /**
    * Get the frozen conversation saved for resuming.
    *
-   * @return {Array<Object>|null} The messages or null if the turn is not resumable.
+   * @return {Optional<Array<Object>>} The messages, or empty if the turn is not resumable.
    */
   getConversation() {
     const self = this;
@@ -416,7 +415,7 @@ class TurnState {
    */
   setConversation(messages) {
     const self = this;
-    self._conversation = deepFreezeJsonCopy(messages, "Conversation");
+    self._conversation = makeOptionalOf(deepFreezeJsonCopy(messages, "Conversation"));
   }
 
   /**
@@ -587,7 +586,7 @@ class Turn {
    */
   isResumable() {
     const self = this;
-    return self._state.getConversation() !== null;
+    return self._state.getConversation().getIsPresent();
   }
 
   /**
@@ -597,25 +596,25 @@ class Turn {
    * turn resolved at the limit, the assistant summary. The wrap-up request is not included.
    *
    * @example
-   * const saved = turn.getConversation();
+   * const saved = turn.getConversation().getValue();  // or .getIsPresent() to test resumability
    *
-   * @return {Array<Object>|null} A new deep copy of OpenAI style messages each call or null if
-   *     the turn is not resumable.
+   * @return {Optional<Array<Object>>} A new deep copy of OpenAI style messages each call,
+   *     or empty if the turn is not resumable.
    */
   getConversation() {
     const self = this;
     const conversation = self._state.getConversation();
-    if (conversation === null) {
-      return null;
-    } else {
-      return deepJsonCopy(conversation, "Conversation");
-    }
+    return conversation.doIf(
+      (messages) => makeOptionalOf(deepJsonCopy(messages, "Conversation")),
+      () => makeEmpty(),
+    );
   }
 
   /**
    * Get the failure which rejected the turn.
    *
-   * @return {Error|null} The failure or null. Never set by cancel.
+   * @return {Optional<Error>} The failure (empty if the turn rejected for another reason; never
+   *     set by cancel).
    */
   getError() {
     const self = this;

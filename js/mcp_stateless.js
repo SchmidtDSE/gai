@@ -6,6 +6,7 @@
  */
 
 import {GAI_VERSION} from "./request.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {
   McpError,
   McpHttpExchange,
@@ -69,6 +70,24 @@ const RESERVED_HEADER_PREFIXES = Object.freeze(["mcp-param-"]);
 const HEADER_MISMATCH_CODE = -32020;
 
 /**
+ * Determine if an error is the server saying the call headers did not match.
+ *
+ * Errors crossing the transport boundary are discriminated by name rather than by class so
+ * the check holds for anything thrown (browser or mock transport errors included).
+ *
+ * @private
+ * @param {*} error What the call failed with.
+ * @return {boolean} True for the header mismatch JSON-RPC error.
+ */
+function isHeaderMismatchError(error) {
+  if (!isObject(error) || error.name !== "McpError") {
+    return false;
+  }
+  const code = typeof error.getCode === "function" ? error.getCode() : makeEmpty();
+  return code.getIsPresent() && code.getValue() === HEADER_MISMATCH_CODE;
+}
+
+/**
  * JSON-RPC code of a server which does not speak the requested protocol version.
  *
  * @private
@@ -81,6 +100,21 @@ const UNSUPPORTED_VERSION_CODE = -32022;
  * @private
  */
 const MISSING_CAPABILITY_CODE = -32021;
+
+/**
+ * Message for an argument which cannot be sent in a header, in two parts.
+ *
+ * @private
+ */
+const HEADER_NOT_SENDABLE_ERROR_HEAD = "cannot be sent in the";
+const HEADER_NOT_SENDABLE_ERROR_TAIL = "header: it must be a string, boolean or safe integer.";
+
+/**
+ * Prefix of the warning for a tool ignored because of its annotations.
+ *
+ * @private
+ */
+const IGNORING_TOOL_MESSAGE_START = "Gai MCP: ignoring tool";
 
 /**
  * Get the type of a result of a request: complete unless the server says otherwise.
@@ -100,7 +134,7 @@ function readResultType(result) {
   if (type === undefined || type === "complete" || type === "input_required") {
     return type === undefined ? "complete" : type;
   } else {
-    throw new McpError(`Server sent an unknown result type "${String(type)}".`, null, null);
+    throw new McpError(`Server sent an unknown result type "${String(type)}".`);
   }
 }
 
@@ -109,19 +143,19 @@ function readResultType(result) {
  *
  * @example
  * getInputRequests({inputRequests: {a: {method: "elicitation/create"}}});  // the object
- * getInputRequests({requestState: "x"});  // null
+ * getInputRequests({requestState: "x"}).getIsPresent();  // false
  *
  * @param {Object} result The result member.
- * @return {Object|null} The requests by key or null if there are none.
+ * @return {Optional<Object>} The requests by key, or empty if there are none.
   *
   * @private
  */
 function getInputRequests(result) {
   const requests = result.inputRequests;
   if (isPlainObject(requests) && Object.keys(requests).length > 0) {
-    return requests;
+    return makeOptionalOf(requests);
   } else {
-    return null;
+    return makeEmpty();
   }
 }
 
@@ -215,7 +249,7 @@ class McpStatelessClient {
   /**
    * Get the request timeout.
    *
-   * @return {number|null} Seconds a request may take or null for no limit.
+   * @return {Optional<number>} Seconds a request may take or null for no limit.
    */
   getRequestTimeout() {
     const self = this;
@@ -249,7 +283,7 @@ class McpStatelessClient {
    */
   getProtocolVersion() {
     const self = this;
-    return STATELESS_PROTOCOL_VERSION;
+    return makeOptionalOf(STATELESS_PROTOCOL_VERSION);
   }
 
   /**
@@ -342,7 +376,7 @@ class McpStatelessClient {
    */
   async _recoverFromCallError(error, name, args, headers, signal) {
     const self = this;
-    if (error instanceof McpError && error.getCode() === HEADER_MISMATCH_CODE) {
+    if (isHeaderMismatchError(error)) {
       return await self._repeatAfterMismatch(name, args, headers, error, signal);
     } else {
       throw error;
@@ -459,15 +493,22 @@ class McpStatelessClient {
     const annotated = known === undefined ? [] : known.getHeaders();
     annotated.forEach((x) => {
       const value = getIfNoneOrDefault(getAtPath(args, x.getPath()), null);
-      const text = value === null ? null : getHeaderText(value);
-      if (value !== null && text === null) {
-        throw new Error(
-          `Argument ${x.getPath().join(".")} of tool "${name}" cannot be sent in the ` +
-            `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
-        );
-      } else if (text !== null) {
-        headers[x.getHeaderName()] = encodeHeaderValue(text);
-      }
+      const text = value === null ? makeEmpty() : getHeaderText(value);
+      text.doIf(
+        (headerText) => {
+          headers[x.getHeaderName()] = encodeHeaderValue(headerText);
+        },
+        () => {
+          if (value === null) {
+            return;
+          }
+          throw new Error([
+            `Argument ${x.getPath().join(".")} of tool "${name}"`,
+            HEADER_NOT_SENDABLE_ERROR_HEAD,
+            `${x.getHeaderName()} ${HEADER_NOT_SENDABLE_ERROR_TAIL}`,
+          ].join(" "));
+        },
+      );
     });
     return headers;
   }
@@ -487,7 +528,7 @@ class McpStatelessClient {
       const params = cursor === null ? {_meta: meta} : {cursor: cursor, _meta: meta};
       const result = (await self._request("tools/list", params, signal, headers)).getResult();
       if (readResultType(result) !== "complete") {
-        throw new McpError("Server answered tools/list with input_required.", null, null);
+        throw new McpError("Server answered tools/list with input_required.");
       }
       return result;
     });
@@ -497,13 +538,17 @@ class McpStatelessClient {
     const rejected = new Map();
     const usable = listed.filter((x) => {
       const found = getToolHeaders(x.getInputSchema());
-      if (found.getProblem() === null) {
-        toolHeaders.set(x.getName(), found);
-      } else {
-        rejected.set(x.getName(), found.getProblem());
-        console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem()}`);
-      }
-      return found.getProblem() === null;
+      return found.getProblem().doIf(
+        (problem) => {
+          rejected.set(x.getName(), problem);
+          console.warn([IGNORING_TOOL_MESSAGE_START, `"${x.getName()}":`, problem].join(" "));
+          return false;
+        },
+        () => {
+          toolHeaders.set(x.getName(), found);
+          return true;
+        },
+      );
     });
     if (self._connected) {
       self._toolHeaders = toolHeaders;
@@ -593,38 +638,73 @@ class McpStatelessClient {
    */
   async _callWithInput(name, args, headers, signal) {
     const self = this;
-    let state = null;
-    let responses = null;
+    let requestState = makeEmpty();
+    let inputResponses = makeEmpty();
     for (let retries = 0; retries <= MAX_INPUT_RETRIES; retries += 1) {
-      const params = {name: name, arguments: args, _meta: self._makeMeta()};
-      if (responses !== null) {
-        params.inputResponses = responses;
-      }
-      if (state !== null) {
-        params.requestState = state;
-      }
-
+      const params = self._makeCallParams(name, args, requestState, inputResponses);
       const result = (await self._request("tools/call", params, signal, headers)).getResult();
       if (readResultType(result) === "complete") {
         return readCallResult(result, true);
       }
-
-      const requests = getInputRequests(result);
-      state = typeof result.requestState === "string" ? result.requestState : null;
-      if (requests === null && state === null) {
-        throw new McpError(
-          "Server sent input_required without inputRequests or requestState.",
-          null,
-          null,
-        );
+      const input = self._readInputRequired(result);
+      requestState = input.requestState;
+      if (input.requests.getIsPresent()) {
+        const responses = await self._resolveInputRequests(input.requests.getValue(), signal);
+        inputResponses = makeOptionalOf(responses);
+      } else {
+        inputResponses = makeEmpty();
       }
-      responses = requests === null ? null : await self._resolveInputRequests(requests, signal);
     }
     throw new McpError(
       `Server asked for input more than ${MAX_INPUT_RETRIES} times for tool "${name}"; giving up.`,
       null,
       null,
     );
+  }
+
+  /**
+   * Make the tools/call params, carrying the request state and input responses when set.
+   *
+   * @private
+   * @param {string} name The name of the tool.
+   * @param {Object} args The arguments.
+   * @param {Optional<string>} requestState The request state of the server, or empty.
+   * @param {Optional<Object>} inputResponses The responses of the client, or empty.
+   * @return {Object} The params.
+   */
+  _makeCallParams(name, args, requestState, inputResponses) {
+    const self = this;
+    const params = {name: name, arguments: args, _meta: self._makeMeta()};
+    inputResponses.doIfPresent((x) => {
+      params.inputResponses = x;
+    });
+    requestState.doIfPresent((x) => {
+      params.requestState = x;
+    });
+    return params;
+  }
+
+  /**
+   * Read the follow-up of an input_required result, validating that one was sent.
+   *
+   * @private
+   * @param {Object} result The result of the server.
+   * @return {{requestState: Optional<string>, requests: Optional<Object>}} The request state and
+   *     the input requests of the result (the requests empty when only the request state was sent).
+   * @throws {McpError} If the result holds neither input requests nor a request state.
+   */
+  _readInputRequired(result) {
+    const requests = getInputRequests(result);
+    const hasRequestState = typeof result.requestState === "string";
+    const requestState = hasRequestState ? makeOptionalOf(result.requestState) : makeEmpty();
+    if (!requests.getIsPresent() && !requestState.getIsPresent()) {
+      throw new McpError(
+        "Server sent input_required without inputRequests or requestState.",
+        null,
+        null,
+      );
+    }
+    return {requestState: requestState, requests: requests};
   }
 
   /**
@@ -665,7 +745,7 @@ class McpStatelessClient {
   async _request(method, params, signal, headers) {
     const self = this;
     try {
-      return await self._exchange.request(method, params, signal, headers, null);
+      return await self._exchange.request(method, params, signal, headers, makeEmpty());
     } catch (e) {
       throw self._translateHttpError(e);
     }

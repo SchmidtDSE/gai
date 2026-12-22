@@ -45,7 +45,7 @@ function buildAgentCancelTests() {
       assert.strictEqual(model.cancelCount, 1);
       assert.deepEqual(events, ["thinkingStart", "thinkingEnd"]);
       assert.ok(turn.isCancelled());
-      assert.strictEqual(turn.getError(), null);
+      assert.strictEqual(turn.getError().getIsPresent(), false);
     });
 
     QUnit.test("a model which ignores cancel still cancels", async function (assert) {

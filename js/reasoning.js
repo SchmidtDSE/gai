@@ -4,6 +4,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
+
 /**
  * How (or whether) a request asks the model to reason.
  *
@@ -14,8 +16,8 @@
  * @property {function(): boolean} getIsOmitted
  *     True when no reasoning field is sent at all, in which case the provider's own default
  *     applies.
- * @property {function(): (string|null)} getValue
- *     The reasoning level to send (one of REASONING_EFFORTS), or null when omitted.
+ * @property {function(): Optional<string>} getValue
+ *     The reasoning level to send (one of REASONING_EFFORTS), or empty when omitted.
  */
 
 /**
@@ -23,7 +25,7 @@
  *
  * @example
  * new ReasoningOmittedSetting().getIsOmitted();  // true
- * new ReasoningOmittedSetting().getValue();  // null
+ * new ReasoningOmittedSetting().getValue().getIsPresent();  // false
  */
 class ReasoningOmittedSetting {
   /**
@@ -38,10 +40,10 @@ class ReasoningOmittedSetting {
   /**
    * Get the reasoning level.
    *
-   * @return {null} Always null.
+   * @return {Optional<string>} Always the empty optional.
    */
   getValue() {
-    return null;
+    return makeEmpty();
   }
 }
 
@@ -49,7 +51,7 @@ class ReasoningOmittedSetting {
  * Reasoning setting which sends a reasoning level.
  *
  * @example
- * new ReasoningIncludedSetting("high").getValue();  // "high"
+ * new ReasoningIncludedSetting("high").getValue().getValue();  // "high"
  */
 class ReasoningIncludedSetting {
   /**
@@ -81,11 +83,11 @@ class ReasoningIncludedSetting {
   /**
    * Get the reasoning level.
    *
-   * @return {string} The level passed to the constructor.
+   * @return {Optional<string>} The level passed to the constructor.
    */
   getValue() {
     const self = this;
-    return self._level;
+    return makeOptionalOf(self._level);
   }
 }
 
@@ -201,18 +203,18 @@ const REASONING_STRATEGIES = Object.freeze({
  * findReasoningStrategy("VLLM");
  *
  * @param {string} name Strategy name in any case.
- * @return {Object|null} Strategy or null if the name is unknown.
+ * @return {Optional<Object>} Strategy, or empty if the name is unknown.
   *
   * @private
  */
 function findReasoningStrategy(name) {
   if (typeof name !== "string") {
-    return null;
+    return makeEmpty();
   }
   const lower = name.toLowerCase();
   const strategies = Object.values(REASONING_STRATEGIES);
   const matches = strategies.filter((x) => x.getName().toLowerCase() === lower);
-  return matches.length === 0 ? null : matches[0];
+  return matches.length === 0 ? makeEmpty() : makeOptionalOf(matches[0]);
 }
 
 export {

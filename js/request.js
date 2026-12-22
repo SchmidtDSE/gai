@@ -5,6 +5,7 @@
  */
 
 import {findReasoningStrategy} from "./reasoning.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {ToolCall} from "./tool.js";
 import {
   getArrayOrDefault,
@@ -101,12 +102,12 @@ function buildRequestMessage(message, isCached) {
  * Prompt caching marks only the first user message so the cached prefix stays stable.
  *
  * @example
- * buildRequestBody(model, [{role: "user", content: "hi"}], [], null);
+ * buildRequestBody(model, [{role: "user", content: "hi"}], [], makeEmpty());
  *
  * @param {Model} model Model whose values are read through its getters.
  * @param {Array<Object>} messages Chat messages in OpenAI format.
  * @param {Array<Object>} tools OpenAI tool definitions, omitted from the body if empty.
- * @param {string|null} toolChoice Tool choice, omitted from the body if null.
+ * @param {Optional<string>} toolChoice Tool choice, omitted from the body if empty.
  * @return {string} JSON string to send.
   *
   * @private
@@ -125,31 +126,31 @@ function buildRequestBody(model, messages, tools, toolChoice) {
     user: String(model.getSessionId()),
   };
 
-  const temperature = model.getTemperature();
-  if (temperature !== null) {
-    body.temperature = temperature;
-  }
-  const topP = model.getTopP();
-  if (topP !== null) {
-    body.top_p = topP;
-  }
+  model.getTemperature().doIfPresent((x) => {
+    body.temperature = x;
+  });
+  model.getTopP().doIfPresent((x) => {
+    body.top_p = x;
+  });
 
   if (tools.length > 0) {
     body.tools = tools;
   }
-  if (toolChoice !== null) {
-    body.tool_choice = toolChoice;
-  }
-  if (model.getSeed() !== null) {
-    body.seed = model.getSeed();
-  }
-  if (model.getMaxTokens() !== null) {
-    body.max_tokens = model.getMaxTokens();
-  }
+  toolChoice.doIfPresent((x) => {
+    body.tool_choice = x;
+  });
+  model.getSeed().doIfPresent((x) => {
+    body.seed = x;
+  });
+  model.getMaxTokens().doIfPresent((x) => {
+    body.max_tokens = x;
+  });
 
-  const reasoningSettings = model.getReasoningSettings();
-  if (!reasoningSettings.getIsOmitted()) {
-    const strategy = findReasoningStrategy(model.getReasoningType());
+  const reasoningSettingsMaybe = model.getReasoningSettings();
+  if (!reasoningSettingsMaybe.getIsOmitted()) {
+    const reasoningSettings = reasoningSettingsMaybe.getValue();
+    const strategyMaybe = findReasoningStrategy(model.getReasoningType());
+    const strategy = strategyMaybe.getValue();
     const withReasoning = strategy.apply(body, reasoningSettings.getValue());
     return JSON.stringify(withReasoning);
   }
@@ -193,9 +194,9 @@ class ParsedResponse {
    * Create a parsed response.
    *
    * @param {string} content Response text without think blocks.
-   * @param {string|null} reasoning Reasoning text or null if there was none.
+   * @param {Optional<string>} reasoning Reasoning text, empty if there is none.
    * @param {Array<ToolCall>} toolCalls Tool calls requested by the model, possibly empty.
-   * @param {string|null} [finishReason] Provider finish reason, or null if absent.
+   * @param {Optional<string>} finishReason Provider finish reason, empty if absent.
    */
   constructor(content, reasoning, toolCalls, finishReason) {
     const self = this;
@@ -210,7 +211,7 @@ class ParsedResponse {
      * Reasoning text or null if there was none.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
     self._reasoning = reasoning;
     /**
@@ -224,9 +225,9 @@ class ParsedResponse {
      * Provider-reported finish reason, or null if absent.
      *
      * @private
-     * @type {string|null}
+     * @type {Optional<string>}
      */
-    self._finishReason = finishReason === undefined ? null : finishReason;
+    self._finishReason = finishReason;
     Object.freeze(self);
   }
 
@@ -243,7 +244,7 @@ class ParsedResponse {
   /**
    * Get the reasoning text.
    *
-   * @return {string|null} Reasoning or null if there was none.
+   * @return {Optional<string>} Reasoning, or empty if there was none.
    */
   getReasoning() {
     const self = this;
@@ -263,7 +264,7 @@ class ParsedResponse {
   /**
    * Get the provider-reported finish reason.
    *
-   * @return {string|null} The finish reason ("stop", "tool_calls", "length", ...) or null.
+   * @return {Optional<string>} The finish reason ("stop", "tool_calls", "length", ...), or empty.
    */
   getFinishReason() {
     const self = this;
@@ -293,7 +294,7 @@ function extractThinkBlocks(content) {
  * Get reasoning text from the structured fields of a message.
  *
  * @param {Object} message The first choice's message.
- * @return {string|null} First non-empty reasoning field or null.
+ * @return {Optional<string>} First non-empty reasoning field, or empty.
   *
   * @private
  */
@@ -301,19 +302,19 @@ function getStructuredReasoning(message) {
   const isText = (x) => getStringOrDefault(x, null, false) !== null;
 
   if (isText(message.reasoning)) {
-    return message.reasoning;
+    return makeOptionalOf(message.reasoning);
   } else if (isText(message.reasoning_content)) {
-    return message.reasoning_content;
+    return makeOptionalOf(message.reasoning_content);
   }
 
   const details = message.reasoning_details;
   if (Array.isArray(details)) {
     const texts = details.map((x) => (x ? x.text : null)).filter(isText);
     if (texts.length > 0) {
-      return texts.join("\n\n");
+      return makeOptionalOf(texts.join("\n\n"));
     }
   }
-  return null;
+  return makeEmpty();
 }
 
 /**
@@ -387,11 +388,12 @@ function parseResponse(body) {
   const text = getStringOrDefault(rawContent, "");
   const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
-  const parts = (structured === null ? [] : [structured]).concat(extracted.thoughts);
-  const reasoning = parts.length === 0 ? null : parts.join("\n\n");
+  const structuredParts = structured.doIf((x) => [x], () => []);
+  const parts = structuredParts.concat(extracted.thoughts);
+  const reasoning = parts.length === 0 ? makeEmpty() : makeOptionalOf(parts.join("\n\n"));
 
   const rawFinish = choices[0].finish_reason;
-  const finishReason = typeof rawFinish === "string" ? rawFinish : null;
+  const finishReason = typeof rawFinish === "string" ? makeOptionalOf(rawFinish) : makeEmpty();
   return new ParsedResponse(extracted.content, reasoning, toolCalls, finishReason);
 }
 

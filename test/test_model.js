@@ -5,6 +5,7 @@
  */
 
 import {ModelBuilder, FetchTransportStrategy, TransportResponse} from "gai";
+import {makeEmpty, makeOptionalOf} from "gai";
 import {makeToolCallBody} from "test_helpers";
 
 /** Content returned by the mocked model. */
@@ -228,9 +229,9 @@ function buildModelTests() {
         const response = await strategy.sendWithResponse("https://example.com", "{}", "POST", {});
         assert.ok(response instanceof TransportResponse);
         assert.strictEqual(response.getStatus(), 200);
-        assert.strictEqual(response.getHeader("mcp-session-id"), "abc");
-        assert.strictEqual(response.getHeader("MCP-SESSION-ID"), "abc");
-        assert.strictEqual(response.getHeader("missing"), null);
+        assert.strictEqual(response.getHeader("mcp-session-id").getValue(), "abc");
+        assert.strictEqual(response.getHeader("MCP-SESSION-ID").getValue(), "abc");
+        assert.strictEqual(response.getHeader("missing").getIsPresent(), false);
         assert.strictEqual(response.getBody(), "ok body");
       } finally {
         globalThis.fetch = original;
@@ -301,9 +302,9 @@ function buildModelTests() {
       const response = new TransportResponse(201, headers, "b");
       headers["X-A"] = "2";
       headers["X-B"] = "3";
-      assert.strictEqual(response.getHeader("x-a"), "1");
-      assert.strictEqual(response.getHeader("x-b"), null);
-      assert.strictEqual(response.getHeader("constructor"), null);
+      assert.strictEqual(response.getHeader("x-a").getValue(), "1");
+      assert.strictEqual(response.getHeader("x-b").getIsPresent(), false);
+      assert.strictEqual(response.getHeader("constructor").getIsPresent(), false);
       assert.strictEqual(response.getStatus(), 201);
       assert.ok(Object.isFrozen(response));
     });
@@ -327,7 +328,7 @@ function buildModelTests() {
         {role: "assistant", content: "ok"},
         {role: "user", content: "last"},
       ];
-      const prompt = builder.build()._sendConversation(messages, tools, null);
+      const prompt = builder.build()._sendConversation(messages, tools, makeEmpty());
       assert.deepEqual(prompt.getToolCalls(), []);
       assert.strictEqual(await prompt.getCompleteResponse(), "");
 
@@ -344,9 +345,10 @@ function buildModelTests() {
 
     QUnit.test("_sendConversation validates its input", function (assert) {
       const model = new ModelBuilder().build();
-      assert.throws(() => model._sendConversation([], [], null), /Messages/);
-      assert.throws(() => model._sendConversation("x", [], null), /Messages/);
-      assert.throws(() => model._sendConversation([{role: "user", content: "x"}], null, null));
+      assert.throws(() => model._sendConversation([], [], makeEmpty()), /Messages/);
+      assert.throws(() => model._sendConversation("x", [], makeEmpty()), /Messages/);
+      const messages = [{role: "user", content: "x"}];
+      assert.throws(() => model._sendConversation(messages, null, makeEmpty()));
     });
 
     QUnit.test("_sendConversation validates the tool choice", function (assert) {
@@ -355,14 +357,14 @@ function buildModelTests() {
       const tools = [{type: "function", function: {name: "t"}}];
       ["AUTO", "any", "", 5].forEach((x) => {
         assert.throws(
-          () => model._sendConversation(messages, tools, x),
+          () => model._sendConversation(messages, tools, makeOptionalOf(x)),
           /Tool choice must be one of: auto, required, none\./,
         );
       });
       ["auto", "required", "none"].forEach((x) => {
         assert.throws(
-          () => model._sendConversation(messages, [], x),
-          /Tool choice must be null when there are no tools\./,
+          () => model._sendConversation(messages, [], makeOptionalOf(x)),
+          /Tool choice must be empty when there are no tools\./,
           x,
         );
       });
@@ -377,7 +379,7 @@ function buildModelTests() {
         const prompt = builder.build()._sendConversation(
           [{role: "user", content: "x"}],
           tools,
-          choice,
+          makeOptionalOf(choice),
         );
         await prompt.getCompleteResponse();
         const body = JSON.parse(mock.calls[0].message);
@@ -392,7 +394,7 @@ function buildModelTests() {
       const mock = makeMock(makeBody(CANNED_CONTENT));
       const builder = new ModelBuilder();
       builder.setTransportStrategy(mock);
-      await builder.build()._sendConversation([{role: "user", content: "x"}], [], null)
+      await builder.build()._sendConversation([{role: "user", content: "x"}], [], makeEmpty())
         .getCompleteResponse();
       const body = JSON.parse(mock.calls[0].message);
       assert.notOk("tools" in body);
@@ -402,9 +404,14 @@ function buildModelTests() {
     QUnit.test("_sendConversation validates onRetry", function (assert) {
       const model = new ModelBuilder().build();
       const messages = [{role: "user", content: "x"}];
-      assert.throws(() => model._sendConversation(messages, [], null, "x"), /onRetry/);
-      assert.ok(model._sendConversation(messages, [], null, null) !== null);
-      assert.ok(model._sendConversation(messages, [], null, () => {}) !== null);
+      const notFunction = makeOptionalOf("x");
+      assert.throws(
+        () => model._sendConversation(messages, [], makeEmpty(), notFunction),
+        /onRetry/,
+      );
+      assert.ok(model._sendConversation(messages, [], makeEmpty()) !== null);
+      const onRetry = makeOptionalOf(() => {});
+      assert.ok(model._sendConversation(messages, [], makeEmpty(), onRetry) !== null);
     });
   });
 }

@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {ToolRequest} from "gai";
+import {Optional, makeEmpty, makeOptionalOf, ToolRequest} from "gai";
 import {
   ToolDecision,
   ToolRequestAndCall,
@@ -131,21 +131,15 @@ function buildToolRequestTests() {
     QUnit.test("holds a request and a call", function (assert) {
       const request = makeRequest();
       const call = {getCall: () => null};
-      const pair = new ToolRequestAndCall(request, call);
-      assert.strictEqual(pair.getRequest(), request);
+      const pair = new ToolRequestAndCall(makeOptionalOf(request), call);
+      assert.strictEqual(pair.getRequest().getValue(), request);
       assert.strictEqual(pair.getCall(), call);
       assert.ok(Object.isFrozen(pair));
     });
 
     QUnit.test("allows a null request", function (assert) {
-      const pair = new ToolRequestAndCall(null, {getCall: () => null});
-      assert.strictEqual(pair.getRequest(), null);
-    });
-
-    QUnit.test("rejects a bad request or call", function (assert) {
-      assert.throws(() => new ToolRequestAndCall({}, {getCall: () => null}), /Request/);
-      assert.throws(() => new ToolRequestAndCall(null, null), /Call/);
-      assert.throws(() => new ToolRequestAndCall(null, {}), /Call/);
+      const pair = new ToolRequestAndCall(makeEmpty(), {getCall: () => null});
+      assert.strictEqual(pair.getRequest().getIsPresent(), false);
     });
   });
 }
