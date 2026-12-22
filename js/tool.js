@@ -6,7 +6,6 @@
  */
 
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
-import {unwrapOptional} from "./validation.js";
 import {
   DEFAULT_TIMER,
   deepFreezeJsonCopy,
@@ -603,7 +602,7 @@ class Tool {
    */
   _startTimer(controller) {
     const self = this;
-    const executeTimeout = unwrapOptional(self._executeTimeout);
+    const executeTimeout = self._executeTimeout.getOrDefault(undefined);
     if (executeTimeout === undefined) {
       return null;
     } else {
@@ -622,7 +621,7 @@ class Tool {
    */
   _makeTimeoutError() {
     const self = this;
-    const seconds = unwrapOptional(self._executeTimeout);
+    const seconds = self._executeTimeout.getOrDefault(undefined);
     return makeTimeoutAbortError(`Tool ${self._name} timed out after ${seconds} seconds.`);
   }
 
@@ -1240,7 +1239,7 @@ class ToolPropertyBuilder {
    */
   _raiseError(reason) {
     const self = this;
-    throw new Error(`Property ${unwrapOptional(self._name)} is not valid. ${reason}`);
+    throw new Error(`Property ${self._name.getOrDefault(undefined)} is not valid. ${reason}`);
   }
 
   /**
@@ -1252,8 +1251,8 @@ class ToolPropertyBuilder {
     const self = this;
     const type = self._type.get();
     const isScalarType = PROPERTY_TYPES.includes(type);
-    const values = unwrapOptional(self._enumValues);
-    const defaultValue = unwrapOptional(self._defaultValue);
+    const values = self._enumValues.getOrDefault(undefined);
+    const defaultValue = self._defaultValue.getOrDefault(undefined);
 
     if (values !== undefined && !isScalarType) {
       self._raiseError("Enum values are only allowed for scalar types.");
@@ -1569,11 +1568,11 @@ class ToolObjectParamsBuilder {
    */
   _buildPropertySchema(property) {
     const self = this;
-    const enumValues = unwrapOptional(property.getEnumValues());
-    const defaultValue = unwrapOptional(property.getDefaultValue());
-    const itemsType = unwrapOptional(property.getItemsType());
-    const itemsParams = unwrapOptional(property.getItemsParams());
-    const objectParams = unwrapOptional(property.getObjectParams());
+    const enumValues = property.getEnumValues().getOrDefault(undefined);
+    const defaultValue = property.getDefaultValue().getOrDefault(undefined);
+    const itemsType = property.getItemsType().getOrDefault(undefined);
+    const itemsParams = property.getItemsParams().getOrDefault(undefined);
+    const objectParams = property.getObjectParams().getOrDefault(undefined);
     const schema = {type: property.getType(), description: property.getDescription()};
     if (enumValues !== undefined) {
       schema.enum = enumValues;

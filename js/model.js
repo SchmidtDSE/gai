@@ -816,9 +816,9 @@ class Model {
     } else {
       const parsed = outcome.result;
       state.setError(null);
-      state.setReasoning(parsed.getReasoning());
+      state.setReasoning(parsed.getReasoning().getOrDefault(null));
       state.setToolCalls(parsed.getToolCalls());
-      state.setFinishReason(parsed.getFinishReason());
+      state.setFinishReason(parsed.getFinishReason().getOrDefault(null));
       if (parsed.getReasoning().isPresent()) {
         self._fire(self._onReasoning, prompt);
       }

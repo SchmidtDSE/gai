@@ -5,7 +5,6 @@
  */
 
 import {Optional, makeEmpty, makeOptionalOf} from "./optional.js";
-import {unwrapOptional} from "./validation.js";
 
 /**
  * Source of chat identifiers which are unique within this page.
@@ -161,13 +160,12 @@ class PromptState {
   /**
    * Set the reasoning text.
    *
-   * @param {string|null|Optional<string>} reasoning Reasoning, null/empty for none, or an optional.
+   * @param {string|null} reasoning Reasoning, or null/undefined for none.
    */
   setReasoning(reasoning) {
     const self = this;
-    const unwrappedReasoning = unwrapOptional(reasoning);
-    self._reasoning = unwrappedReasoning === undefined || unwrappedReasoning === null ?
-      makeEmpty() : makeOptionalOf(unwrappedReasoning);
+    self._reasoning = reasoning === null || reasoning === undefined ?
+      makeEmpty() : makeOptionalOf(reasoning);
   }
 
   /**
@@ -183,13 +181,12 @@ class PromptState {
   /**
    * Set the latest error.
    *
-   * @param {Error|null|Optional<Error>} error Error, null/empty for none, or an optional.
+   * @param {Error|null} error Error, or null/undefined for none.
    */
   setError(error) {
     const self = this;
-    const unwrappedError = unwrapOptional(error);
-    self._error = unwrappedError === undefined || unwrappedError === null ?
-      makeEmpty() : makeOptionalOf(unwrappedError);
+    self._error = error === null || error === undefined ?
+      makeEmpty() : makeOptionalOf(error);
   }
 
   /**
@@ -225,14 +222,12 @@ class PromptState {
   /**
    * Set the finish reason reported by the provider.
    *
-   * @param {string|null|Optional<string>} finishReason The finish reason, null/empty or
-   *     an optional.
+   * @param {string|null} finishReason The finish reason, or null/undefined when absent.
    */
   setFinishReason(finishReason) {
     const self = this;
-    const unwrappedFinishReason = unwrapOptional(finishReason);
-    self._finishReason = unwrappedFinishReason === undefined || unwrappedFinishReason === null ?
-      makeEmpty() : makeOptionalOf(unwrappedFinishReason);
+    self._finishReason = finishReason === null || finishReason === undefined ?
+      makeEmpty() : makeOptionalOf(finishReason);
   }
 
   /**
