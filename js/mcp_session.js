@@ -352,14 +352,25 @@ class McpSessionClient {
     }
 
     const inFlight = self._session.getConnectPromise();
-    if (inFlight.getIsPresent()) {
-      await inFlight.getValue();
-      return;
-    }
+    const attempt = inFlight.doIf(
+      (promise) => promise,
+      () => self._startConnect(signal),
+    );
+    await attempt;
+  }
 
+  /**
+   * Start a new connection attempt and share it with later callers.
+   *
+   * @private
+   * @param {AbortSignal=} signal Optional signal which cancels the attempt.
+   * @return {Promise<void>} The attempt.
+   */
+  _startConnect(signal) {
+    const self = this;
     const attempt = self._connectOnce(signal);
     self._session.setConnectPromise(attempt);
-    await attempt;
+    return attempt;
   }
 
   /**
@@ -460,21 +471,33 @@ class McpSessionClient {
    */
   async disconnect() {
     const self = this;
-    if (self._session.getSessionId().getIsPresent()) {
-      try {
-        await self._exchange.post(
-          "DELETE",
-          "",
-          "disconnect",
-          undefined,
-          self._makeHeaders(),
-          makeEmpty(),
-        );
-      } catch (e) {
-        // Ending a session is best effort and a server may refuse it.
-      }
-    }
+    await self._session.getSessionId().doIf(
+      () => self._sendDisconnectConfirmed(),
+      () => undefined,
+    );
     self._session.reset();
+  }
+
+  /**
+   * Ask the server to end the session, ignoring any failure of the request.
+   *
+   * @private
+   * @return {Promise<void>} Resolves when the attempt is done, however it went.
+   */
+  async _sendDisconnectConfirmed() {
+    const self = this;
+    try {
+      await self._exchange.post(
+        "DELETE",
+        "",
+        "disconnect",
+        undefined,
+        self._makeHeaders(),
+        makeEmpty(),
+      );
+    } catch (e) {
+      // Ending a session is best effort and a server may refuse it.
+    }
   }
 
   /**
@@ -588,8 +611,7 @@ class McpSessionClient {
         const current = self._session.getSessionId();
         const sessionIdGiven = sessionId.getIsPresent();
         const currentGiven = current.getIsPresent();
-        if (sessionIdGiven && currentGiven &&
-            current.getValue() === sessionId.getValue()) {
+        if (sessionIdGiven && currentGiven && current.getValue() === sessionId.getValue()) {
           self._session.reset();
         }
         await self.connect(signal);
@@ -676,12 +698,12 @@ class McpSessionClient {
   _makeHeaders() {
     const self = this;
     const headers = {};
-    if (self._session.getSessionId().getIsPresent()) {
-      headers["Mcp-Session-Id"] = self._session.getSessionId().getValue();
-    }
-    if (self._session.getProtocolVersion().getIsPresent()) {
-      headers["MCP-Protocol-Version"] = self._session.getProtocolVersion().getValue();
-    }
+    self._session.getSessionId().doIfPresent((id) => {
+      headers["Mcp-Session-Id"] = id;
+    });
+    self._session.getProtocolVersion().doIfPresent((version) => {
+      headers["MCP-Protocol-Version"] = version;
+    });
     return headers;
   }
 }

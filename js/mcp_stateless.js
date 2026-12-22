@@ -479,14 +479,20 @@ class McpStatelessClient {
     annotated.forEach((x) => {
       const value = getIfNoneOrDefault(getAtPath(args, x.getPath()), null);
       const text = value === null ? makeEmpty() : getHeaderText(value);
-      if (value !== null && !text.getIsPresent()) {
-        throw new Error(
-          `Argument ${x.getPath().join(".")} of tool "${name}" cannot be sent in the ` +
-            `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
-        );
-      } else if (text.getIsPresent()) {
-        headers[x.getHeaderName()] = encodeHeaderValue(text.getValue());
-      }
+      text.doIf(
+        (headerText) => {
+          headers[x.getHeaderName()] = encodeHeaderValue(headerText);
+        },
+        () => {
+          if (value === null) {
+            return;
+          }
+          throw new Error(
+            `Argument ${x.getPath().join(".")} of tool "${name}" cannot be sent in the ` +
+              `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
+          );
+        },
+      );
     });
     return headers;
   }
@@ -516,13 +522,17 @@ class McpStatelessClient {
     const rejected = new Map();
     const usable = listed.filter((x) => {
       const found = getToolHeaders(x.getInputSchema());
-      if (!found.getProblem().getIsPresent()) {
-        toolHeaders.set(x.getName(), found);
-      } else {
-        rejected.set(x.getName(), found.getProblem().getValue());
-        console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${found.getProblem().getValue()}`);
-      }
-      return !found.getProblem().getIsPresent();
+      return found.getProblem().doIf(
+        (problem) => {
+          rejected.set(x.getName(), problem);
+          console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${problem}`);
+          return false;
+        },
+        () => {
+          toolHeaders.set(x.getName(), found);
+          return true;
+        },
+      );
     });
     if (self._connected) {
       self._toolHeaders = toolHeaders;
@@ -612,8 +622,8 @@ class McpStatelessClient {
    */
   async _callWithInput(name, args, headers, signal) {
     const self = this;
-    let requestState = null;
-    let inputResponses = null;
+    let requestState = makeEmpty();
+    let inputResponses = makeEmpty();
     for (let retries = 0; retries <= MAX_INPUT_RETRIES; retries += 1) {
       const params = self._makeCallParams(name, args, requestState, inputResponses);
       const result = (await self._request("tools/call", params, signal, headers)).getResult();
@@ -622,9 +632,13 @@ class McpStatelessClient {
       }
       const input = self._readInputRequired(result);
       requestState = input.requestState;
-      inputResponses = await input.requests.doIf(
-        (requests) => self._resolveInputRequests(requests, signal),
-        () => null);
+      if (input.requests.getIsPresent()) {
+        inputResponses = makeOptionalOf(
+          await self._resolveInputRequests(input.requests.getValue(), signal),
+        );
+      } else {
+        inputResponses = makeEmpty();
+      }
     }
     throw new McpError(
       `Server asked for input more than ${MAX_INPUT_RETRIES} times for tool "${name}"; giving up.`,
@@ -639,19 +653,19 @@ class McpStatelessClient {
    * @private
    * @param {string} name The name of the tool.
    * @param {Object} args The arguments.
-   * @param {string|null} requestState The request state of the server, or null.
-   * @param {Object|null} inputResponses The responses of the client, or null.
+   * @param {Optional<string>} requestState The request state of the server, or empty.
+   * @param {Optional<Object>} inputResponses The responses of the client, or empty.
    * @return {Object} The params.
    */
   _makeCallParams(name, args, requestState, inputResponses) {
     const self = this;
     const params = {name: name, arguments: args, _meta: self._makeMeta()};
-    if (inputResponses !== null) {
-      params.inputResponses = inputResponses;
-    }
-    if (requestState !== null) {
-      params.requestState = requestState;
-    }
+    inputResponses.doIfPresent((x) => {
+      params.inputResponses = x;
+    });
+    requestState.doIfPresent((x) => {
+      params.requestState = x;
+    });
     return params;
   }
 
@@ -660,14 +674,15 @@ class McpStatelessClient {
    *
    * @private
    * @param {Object} result The result of the server.
-   * @return {{requestState: string|null, requests: Optional<Object>}} The request state and the
-   *     input requests of the result (the requests empty when only the request state was sent).
+   * @return {{requestState: Optional<string>, requests: Optional<Object>}} The request state and
+   *     the input requests of the result (the requests empty when only the request state was sent).
    * @throws {McpError} If the result holds neither input requests nor a request state.
    */
   _readInputRequired(result) {
     const requests = getInputRequests(result);
-    const requestState = typeof result.requestState === "string" ? result.requestState : null;
-    if (!requests.getIsPresent() && requestState === null) {
+    const requestState = typeof result.requestState === "string" ?
+      makeOptionalOf(result.requestState) : makeEmpty();
+    if (!requests.getIsPresent() && !requestState.getIsPresent()) {
       throw new McpError(
         "Server sent input_required without inputRequests or requestState.",
         null,

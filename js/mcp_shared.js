@@ -218,7 +218,8 @@ class JsonRpcResponseParser {
       (parsed) => parsed,
       () => {
         throw new Error(`MCP response held no response to request ${self._id}.`);
-      });
+      },
+    );
   }
 
   /**
@@ -922,12 +923,10 @@ class McpHttpExchange {
    * @return {Optional<function(string): void>} The callback, or empty.
    */
   _buildOnAbort(onCancel, id) {
-    if (onCancel.getIsPresent()) {
-      const handler = onCancel.getValue();
-      return makeOptionalOf((reason) => handler(id, reason));
-    } else {
-      return makeEmpty();
-    }
+    return onCancel.doIf(
+      (handler) => makeOptionalOf((reason) => handler(id, reason)),
+      () => makeEmpty(),
+    );
   }
 
   /**

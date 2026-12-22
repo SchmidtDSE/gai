@@ -440,12 +440,10 @@ function makeWrapUpMessage(count) {
  * @private
  */
 function getResponseToolCalls(response) {
-  const promptMaybe = response.getPrompt();
-  if (promptMaybe.getIsPresent()) {
-    return promptMaybe.getValue().getToolCalls();
-  } else {
-    return [];
-  }
+  return response.getPrompt().doIf(
+    (prompt) => prompt.getToolCalls(),
+    () => [],
+  );
 }
 
 /**
@@ -457,12 +455,10 @@ function getResponseToolCalls(response) {
  * @private
  */
 function getResponseReasoning(response) {
-  const promptMaybe = response.getPrompt();
-  if (promptMaybe.getIsPresent()) {
-    return promptMaybe.getValue().getReasoning();
-  } else {
-    return makeEmpty();
-  }
+  return response.getPrompt().doIf(
+    (prompt) => prompt.getReasoning(),
+    () => makeEmpty(),
+  );
 }
 
 /**
@@ -1007,10 +1003,11 @@ class RoundProcessor {
   _processNewResponse() {
     if (this._state.isCancelled()) {
       return STATE_MODEL_CANCELLED;
-    } else if (this._modelResponse.getError().getIsPresent()) {
-      return STATE_MODEL_ERROR;
     } else {
-      return STATE_MODEL_PARSE_RESPONSE;
+      return this._modelResponse.getError().doIf(
+        () => STATE_MODEL_ERROR,
+        () => STATE_MODEL_PARSE_RESPONSE,
+      );
     }
   }
 
@@ -1055,7 +1052,8 @@ class RoundProcessor {
   _getFinishReason() {
     return this._modelResponse.getPrompt().doIf(
       (prompt) => prompt.getFinishReason(),
-      () => makeEmpty());
+      () => makeEmpty(),
+    );
   }
 
   /**
@@ -2265,7 +2263,8 @@ class Agent {
         AGENT_STOP_LIMIT_ERROR_START,
         self._turnMaxTools.getValue(),
         AGENT_STOP_LIMIT_ERROR_END,
-      ].join(" "));
+      ].join(" "),
+      );
     }
   }
 
@@ -2351,7 +2350,8 @@ class Agent {
   _isDenied(pair) {
     return pair.getRequest().doIf(
       (request) => request.getStatus() === ToolRequestStatus.DENIED,
-      () => false);
+      () => false,
+    );
   }
 
   /**

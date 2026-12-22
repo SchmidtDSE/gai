@@ -606,7 +606,8 @@ class Turn {
     const conversation = self._state.getConversation();
     return conversation.doIf(
       (messages) => makeOptionalOf(deepJsonCopy(messages, "Conversation")),
-      () => makeEmpty());
+      () => makeEmpty(),
+    );
   }
 
   /**

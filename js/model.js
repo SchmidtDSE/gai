@@ -1640,7 +1640,8 @@ class ModelBuilder {
     const self = this;
     return self._historySeed.doIf(
       (messages) => historyManager.copyMessages(messages),
-      () => []);
+      () => [],
+    );
   }
 
   /**

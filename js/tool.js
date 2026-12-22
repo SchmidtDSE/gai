@@ -605,8 +605,10 @@ class Tool {
     return timeoutMaybe.doIf(
       (seconds) => self._timer.set(
         () => controller.abort(self._makeTimeoutError()),
-        seconds * 1000),
-      () => null);
+        seconds * 1000,
+      ),
+      () => null,
+    );
   }
 
   /**
@@ -1529,7 +1531,8 @@ class ToolPropertyBuilder {
     const diagnostics = new ToolValidateValueDiagnostics(
       self._type.getValue(),
       self._enumValues,
-      self._defaultValue);
+      self._defaultValue,
+    );
     const strategy = VALUE_VALIDATION_STRATEGIES.find((x) => x.getIsApplicable(diagnostics));
     if (strategy !== undefined) {
       self._raiseError(strategy.getErrorMessage(diagnostics));
