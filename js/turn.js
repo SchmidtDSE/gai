@@ -222,9 +222,7 @@ class TurnState {
     if (!self._settled && !self._cancelled) {
       self._cancelled = true;
       self._controller.abort();
-      if (self._activePrompt.getIsPresent()) {
-        self._activePrompt.getValue().cancel();
-      }
+      self._activePrompt.doIfPresent((prompt) => prompt.cancel());
       [...self._pending].forEach((x) => x.deny(CANCELLED_REASON));
     }
   }
@@ -606,11 +604,9 @@ class Turn {
   getConversation() {
     const self = this;
     const conversation = self._state.getConversation();
-    if (conversation.getIsPresent()) {
-      return makeOptionalOf(deepJsonCopy(conversation.getValue(), "Conversation"));
-    } else {
-      return makeEmpty();
-    }
+    return conversation.doIf(
+      (messages) => makeOptionalOf(deepJsonCopy(messages, "Conversation")),
+      () => makeEmpty());
   }
 
   /**

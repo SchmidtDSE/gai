@@ -632,8 +632,10 @@ class HistoryManager {
    * @return {Optional<Object>} The assistant message, or empty when there is nothing to record.
    */
   buildAssistantMessage(content, toolCalls, reasoning, includeReasoning) {
-    const text = getStringOrDefault(content.getValueOrDefault(""), "");
-    const think = getStringOrDefault(reasoning.getValueOrDefault(""), "");
+    const textUnsanitized = content.getValueOrDefault("");
+    const thinkUnsanitized = reasoning.getValueOrDefault("");
+    const text = getStringOrDefault(textUnsanitized, "");
+    const think = getStringOrDefault(thinkUnsanitized, "");
     const hasText = content.getIsPresent() && typeof content.getValue() === "string";
     const calls = Array.isArray(toolCalls) ? toolCalls : [];
     if (!hasText && calls.length === 0) {

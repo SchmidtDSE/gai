@@ -76,6 +76,57 @@ class Optional {
   }
 
   /**
+   * Run an action when no value is present.
+   *
+   * The callback takes no arguments and its result is ignored.
+   *
+   * @example
+   * makeEmpty().doIfAbsent(() => console.log("empty"));
+   * makeOptionalOf("x").doIfAbsent(() => console.log("empty"));  // does nothing
+   *
+   * @param {function(): void} callback Action to run when empty.
+   * @throws {Error} If callback is not a function.
+   */
+  doIfAbsent(callback) {
+    const self = this;
+    if (typeof callback !== "function") {
+      throw new Error("doIfAbsent requires a function.");
+    }
+    if (self._empty) {
+      callback();
+    }
+  }
+
+  /**
+   * Run one of two actions depending on whether a value is present.
+   *
+   * The ifPresent callback receives the value as its only argument; the ifAbsent
+   * callback takes no arguments. Returns the result of the chosen callback.
+   *
+   * @example
+   * makeOptionalOf("x").doIf((x) => x.length, () => 0);  // 1
+   * makeEmpty().doIf((x) => x.length, () => 0);  // 0
+   *
+   * @param {function(*): *} ifPresent Action to run on the value.
+   * @param {function(): *} ifAbsent Action to run when empty.
+   * @return {*} The result of the chosen callback.
+   * @throws {Error} If either callback is not a function.
+   */
+  doIf(ifPresent, ifAbsent) {
+    const self = this;
+    if (typeof ifPresent !== "function") {
+      throw new Error("doIf requires ifPresent to be a function.");
+    }
+    if (typeof ifAbsent !== "function") {
+      throw new Error("doIf requires ifAbsent to be a function.");
+    }
+    if (self._empty) {
+      return ifAbsent();
+    }
+    return ifPresent(self._value);
+  }
+
+  /**
    * Get the wrapped value.
    *
    * @return {*} The value.

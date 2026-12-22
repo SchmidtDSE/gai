@@ -810,9 +810,7 @@ class Model {
       parsed.getReasoning().doIfPresent((x) => state.setReasoning(x));
       state.setToolCalls(parsed.getToolCalls());
       parsed.getFinishReason().doIfPresent((x) => state.setFinishReason(x));
-      if (parsed.getReasoning().getIsPresent()) {
-        self._fire(self._onReasoning, prompt);
-      }
+      parsed.getReasoning().doIfPresent(() => self._fire(self._onReasoning, prompt));
       state.resolve(parsed.getContent());
       self._fire(self._onResponse, prompt);
     }
@@ -1525,9 +1523,9 @@ class ModelBuilder {
     const self = this;
     requireString(strategyName, "Reasoning type");
     const strategy = findReasoningStrategy(strategyName);
-    if (!strategy.getIsPresent()) {
+    strategy.doIfAbsent(() => {
       throw new Error("Reasoning type must be one of: OpenRouter, vLLM.");
-    }
+    });
     self._reasoningType = strategy.getValue().getName();
   }
 
@@ -1640,8 +1638,9 @@ class ModelBuilder {
    */
   getHistory() {
     const self = this;
-    return self._historySeed.getIsPresent() ?
-      historyManager.copyMessages(self._historySeed.getValue()) : [];
+    return self._historySeed.doIf(
+      (messages) => historyManager.copyMessages(messages),
+      () => []);
   }
 
   /**

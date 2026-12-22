@@ -586,7 +586,9 @@ class McpSessionClient {
     } catch (e) {
       if (self._getIsSessionGone(e, method, sessionId)) {
         const current = self._session.getSessionId();
-        if (sessionId.getIsPresent() && current.getIsPresent() &&
+        const sessionIdGiven = sessionId.getIsPresent();
+        const currentGiven = current.getIsPresent();
+        if (sessionIdGiven && currentGiven &&
             current.getValue() === sessionId.getValue()) {
           self._session.reset();
         }
@@ -630,9 +632,24 @@ class McpSessionClient {
    */
   async _send(method, params, signal, isCancellable) {
     const self = this;
-    const onCancel = isCancellable ?
-      makeOptionalOf((id, reason) => self._sendCancelled(id, reason)) : makeEmpty();
+    const onCancel = self._buildOnCancel(isCancellable);
     return await self._exchange.request(method, params, signal, self._makeHeaders(), onCancel);
+  }
+
+  /**
+   * Build the onCancel callback for a request, or empty when the request is not cancellable.
+   *
+   * @private
+   * @param {boolean} isCancellable True if a timeout or cancel tells the server to stop.
+   * @return {Optional<function(number, string): void>} The callback, or empty.
+   */
+  _buildOnCancel(isCancellable) {
+    const self = this;
+    if (isCancellable) {
+      return makeOptionalOf((id, reason) => self._sendCancelled(id, reason));
+    } else {
+      return makeEmpty();
+    }
   }
 
   /**

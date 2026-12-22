@@ -70,6 +70,24 @@ const RESERVED_HEADER_PREFIXES = Object.freeze(["mcp-param-"]);
 const HEADER_MISMATCH_CODE = -32020;
 
 /**
+ * Determine if an error is the server saying the call headers did not match.
+ *
+ * Errors crossing the transport boundary are discriminated by name rather than by class so
+ * the check holds for anything thrown (browser or mock transport errors included).
+ *
+ * @private
+ * @param {*} error What the call failed with.
+ * @return {boolean} True for the header mismatch JSON-RPC error.
+ */
+function isHeaderMismatchError(error) {
+  if (!isObject(error) || error.name !== "McpError") {
+    return false;
+  }
+  const code = typeof error.getCode === "function" ? error.getCode() : makeEmpty();
+  return code.getIsPresent() && code.getValue() === HEADER_MISMATCH_CODE;
+}
+
+/**
  * JSON-RPC code of a server which does not speak the requested protocol version.
  *
  * @private
@@ -343,8 +361,7 @@ class McpStatelessClient {
    */
   async _recoverFromCallError(error, name, args, headers, signal) {
     const self = this;
-    if (error instanceof McpError && error.getCode().getIsPresent() &&
-        error.getCode().getValue() === HEADER_MISMATCH_CODE) {
+    if (isHeaderMismatchError(error)) {
       return await self._repeatAfterMismatch(name, args, headers, error, signal);
     } else {
       throw error;
@@ -595,39 +612,69 @@ class McpStatelessClient {
    */
   async _callWithInput(name, args, headers, signal) {
     const self = this;
-    let state = null;
-    let responses = null;
+    let requestState = null;
+    let inputResponses = null;
     for (let retries = 0; retries <= MAX_INPUT_RETRIES; retries += 1) {
-      const params = {name: name, arguments: args, _meta: self._makeMeta()};
-      if (responses !== null) {
-        params.inputResponses = responses;
-      }
-      if (state !== null) {
-        params.requestState = state;
-      }
-
+      const params = self._makeCallParams(name, args, requestState, inputResponses);
       const result = (await self._request("tools/call", params, signal, headers)).getResult();
       if (readResultType(result) === "complete") {
         return readCallResult(result, true);
       }
-
-      const requests = getInputRequests(result);
-      state = typeof result.requestState === "string" ? result.requestState : null;
-      if (!requests.getIsPresent() && state === null) {
-        throw new McpError(
-          "Server sent input_required without inputRequests or requestState.",
-          null,
-          null,
-        );
-      }
-      responses = !requests.getIsPresent() ? null :
-        await self._resolveInputRequests(requests.getValue(), signal);
+      const input = self._readInputRequired(result);
+      requestState = input.requestState;
+      inputResponses = await input.requests.doIf(
+        (requests) => self._resolveInputRequests(requests, signal),
+        () => null);
     }
     throw new McpError(
       `Server asked for input more than ${MAX_INPUT_RETRIES} times for tool "${name}"; giving up.`,
       null,
       null,
     );
+  }
+
+  /**
+   * Make the tools/call params, carrying the request state and input responses when set.
+   *
+   * @private
+   * @param {string} name The name of the tool.
+   * @param {Object} args The arguments.
+   * @param {string|null} requestState The request state of the server, or null.
+   * @param {Object|null} inputResponses The responses of the client, or null.
+   * @return {Object} The params.
+   */
+  _makeCallParams(name, args, requestState, inputResponses) {
+    const self = this;
+    const params = {name: name, arguments: args, _meta: self._makeMeta()};
+    if (inputResponses !== null) {
+      params.inputResponses = inputResponses;
+    }
+    if (requestState !== null) {
+      params.requestState = requestState;
+    }
+    return params;
+  }
+
+  /**
+   * Read the follow-up of an input_required result, validating that one was sent.
+   *
+   * @private
+   * @param {Object} result The result of the server.
+   * @return {{requestState: string|null, requests: Optional<Object>}} The request state and the
+   *     input requests of the result (the requests empty when only the request state was sent).
+   * @throws {McpError} If the result holds neither input requests nor a request state.
+   */
+  _readInputRequired(result) {
+    const requests = getInputRequests(result);
+    const requestState = typeof result.requestState === "string" ? result.requestState : null;
+    if (!requests.getIsPresent() && requestState === null) {
+      throw new McpError(
+        "Server sent input_required without inputRequests or requestState.",
+        null,
+        null,
+      );
+    }
+    return {requestState: requestState, requests: requests};
   }
 
   /**

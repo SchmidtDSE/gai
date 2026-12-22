@@ -126,34 +126,32 @@ function buildRequestBody(model, messages, tools, toolChoice) {
     user: String(model.getSessionId()),
   };
 
-  const temperature = model.getTemperature();
-  if (temperature.getIsPresent()) {
-    body.temperature = temperature.getValue();
-  }
-  const topP = model.getTopP();
-  if (topP.getIsPresent()) {
-    body.top_p = topP.getValue();
-  }
+  model.getTemperature().doIfPresent((x) => {
+    body.temperature = x;
+  });
+  model.getTopP().doIfPresent((x) => {
+    body.top_p = x;
+  });
 
   if (tools.length > 0) {
     body.tools = tools;
   }
-  if (toolChoice.getIsPresent()) {
-    body.tool_choice = toolChoice.getValue();
-  }
-  const seed = model.getSeed();
-  if (seed.getIsPresent()) {
-    body.seed = seed.getValue();
-  }
-  const maxTokens = model.getMaxTokens();
-  if (maxTokens.getIsPresent()) {
-    body.max_tokens = maxTokens.getValue();
-  }
+  toolChoice.doIfPresent((x) => {
+    body.tool_choice = x;
+  });
+  model.getSeed().doIfPresent((x) => {
+    body.seed = x;
+  });
+  model.getMaxTokens().doIfPresent((x) => {
+    body.max_tokens = x;
+  });
 
-  const reasoningSettings = model.getReasoningSettings();
-  if (!reasoningSettings.getIsOmitted()) {
-    const strategy = findReasoningStrategy(model.getReasoningType());
-    const withReasoning = strategy.getValue().apply(body, reasoningSettings.getValue().getValue());
+  const reasoningSettingsMaybe = model.getReasoningSettings();
+  if (!reasoningSettingsMaybe.getIsOmitted()) {
+    const reasoningSettings = reasoningSettingsMaybe.getValue();
+    const strategyMaybe = findReasoningStrategy(model.getReasoningType());
+    const strategy = strategyMaybe.getValue();
+    const withReasoning = strategy.apply(body, reasoningSettings.getValue());
     return JSON.stringify(withReasoning);
   }
 
@@ -390,7 +388,7 @@ function parseResponse(body) {
   const text = getStringOrDefault(rawContent, "");
   const extracted = extractThinkBlocks(text);
   const structured = getStructuredReasoning(message);
-  const structuredParts = structured.getIsPresent() ? [structured.getValue()] : [];
+  const structuredParts = structured.doIf((x) => [x], () => []);
   const parts = structuredParts.concat(extracted.thoughts);
   const reasoning = parts.length === 0 ? makeEmpty() : makeOptionalOf(parts.join("\n\n"));
 

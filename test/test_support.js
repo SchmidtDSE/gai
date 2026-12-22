@@ -57,6 +57,24 @@ function buildSupportTests() {
       assert.throws(() => makeEmpty().getValueOrDo(5), /function/);
     });
 
+    QUnit.test("doIfAbsent runs the action only when empty", function (assert) {
+      const seen = [];
+      const present = makeOptionalOf("x");
+      const empty = makeEmpty();
+      present.doIfAbsent(() => seen.push("absent"));
+      empty.doIfAbsent(() => seen.push("absent"));
+      assert.deepEqual(seen, ["absent"]);
+      assert.throws(() => makeEmpty().doIfAbsent(5), /function/);
+    });
+
+    QUnit.test("doIf runs the present or absent branch and returns its result", function (assert) {
+      const onX = (x) => "present:" + x;
+      assert.strictEqual(makeOptionalOf("x").doIf(onX, () => "absent"), "present:x");
+      assert.strictEqual(makeEmpty().doIf(onX, () => "absent"), "absent");
+      assert.throws(() => makeEmpty().doIf(5, () => "absent"), /ifPresent/);
+      assert.throws(() => makeEmpty().doIf((x) => x, 5), /ifAbsent/);
+    });
+
     QUnit.test("doIfPresent runs the action only when present", function (assert) {
       const seen = [];
       const present = makeOptionalOf("x");

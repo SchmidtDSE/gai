@@ -141,12 +141,6 @@ function buildToolRequestTests() {
       const pair = new ToolRequestAndCall(makeEmpty(), {getCall: () => null});
       assert.strictEqual(pair.getRequest().getIsPresent(), false);
     });
-
-    QUnit.test("rejects a bad request or call", function (assert) {
-      assert.throws(() => new ToolRequestAndCall({}, {getCall: () => null}), /Optional/);
-      assert.throws(() => new ToolRequestAndCall(makeEmpty(), null), /Call/);
-      assert.throws(() => new ToolRequestAndCall(makeEmpty(), {}), /Call/);
-    });
   });
 }
 

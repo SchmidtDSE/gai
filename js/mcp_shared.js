@@ -213,20 +213,32 @@ class JsonRpcResponseParser {
       "",
     ).toLowerCase();
     const body = self._response.getBody();
+    const message = self._parseMessage(contentType, body);
+    return message.doIf(
+      (parsed) => parsed,
+      () => {
+        throw new Error(`MCP response held no response to request ${self._id}.`);
+      });
+  }
 
-    let message;
+  /**
+   * Parse the message out of the body, expecting the given content type.
+   *
+   * @private
+   * @param {string} contentType Lower-cased content type of the response.
+   * @param {string} body The body.
+   * @return {Optional<Object>} The message, or empty if there is no response to the request.
+   * @throws {Error} If the content type is unsupported, the body is not valid JSON or there is
+   *     no response with that id.
+   */
+  _parseMessage(contentType, body) {
+    const self = this;
     if (contentType.includes("application/json")) {
-      message = self._readJson(body);
+      return self._readJson(body);
     } else if (contentType.includes("text/event-stream")) {
-      message = self._readEventStream(body);
+      return self._readEventStream(body);
     } else {
       throw new Error(`MCP response had an unsupported content type: ${contentType}`);
-    }
-
-    if (!message.getIsPresent()) {
-      throw new Error(`MCP response held no response to request ${self._id}.`);
-    } else {
-      return message.getValue();
     }
   }
 
@@ -887,8 +899,7 @@ class McpHttpExchange {
     self._lastId += 1;
     const id = self._lastId;
     const body = makeJsonRpcRequest(id, method, params);
-    const onAbort = onCancel.getIsPresent() ?
-      makeOptionalOf((reason) => onCancel.getValue()(id, reason)) : makeEmpty();
+    const onAbort = self._buildOnAbort(onCancel, id);
     const response = await self.post("POST", body, method, signal, extraHeaders, onAbort);
 
     const message = new JsonRpcResponseParser(response, id).getMessage();
@@ -898,6 +909,24 @@ class McpHttpExchange {
       throw new McpError(text, error.code, error.data);
     } else {
       return new McpReply(message.result, response);
+    }
+  }
+
+  /**
+   * Build the onAbort callback for a request id, or empty when there is no cancel handler.
+   *
+   * @private
+   * @param {Optional<function(number, string): void>} onCancel Called with the request id and
+   *     the reason if a timeout or cancel stops the request, empty to do nothing.
+   * @param {number} id The request id to report to the handler.
+   * @return {Optional<function(string): void>} The callback, or empty.
+   */
+  _buildOnAbort(onCancel, id) {
+    if (onCancel.getIsPresent()) {
+      const handler = onCancel.getValue();
+      return makeOptionalOf((reason) => handler(id, reason));
+    } else {
+      return makeEmpty();
     }
   }
 

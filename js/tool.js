@@ -11,7 +11,6 @@ import {
   deepFreezeJsonCopy,
   getStringOrDefault,
   hasAbortAccessors,
-  isObject,
   isScalar,
   isValueOfType,
   makeAbortError,
@@ -603,14 +602,11 @@ class Tool {
   _startTimer(controller) {
     const self = this;
     const timeoutMaybe = self._executeTimeout;
-    if (timeoutMaybe.getIsPresent()) {
-      return self._timer.set(
+    return timeoutMaybe.doIf(
+      (seconds) => self._timer.set(
         () => controller.abort(self._makeTimeoutError()),
-        timeoutMaybe.getValue() * 1000,
-      );
-    } else {
-      return null;
-    }
+        seconds * 1000),
+      () => null);
   }
 
   /**
@@ -886,13 +882,15 @@ class ToolBuilder {
    */
   build() {
     const self = this;
-    if (!self._name.getIsPresent()) {
+    self._name.doIfAbsent(() => {
       throw new Error("Name must be set.");
-    } else if (!self._description.getIsPresent()) {
+    });
+    self._description.doIfAbsent(() => {
       throw new Error("Description must be set.");
-    } else if (!self._execute.getIsPresent()) {
+    });
+    self._execute.doIfAbsent(() => {
       throw new Error("Execute must be set.");
-    }
+    });
     return new Tool(self);
   }
 }
@@ -910,6 +908,283 @@ const PROPERTY_TYPES = Object.freeze(["string", "number", "integer", "boolean"])
  * @private
  */
 const ALL_PROPERTY_TYPES = Object.freeze([...PROPERTY_TYPES, "array", "object"]);
+
+/**
+ * Documentation-only interface implemented by the tool value validation strategies.
+ *
+ * Mirrors the docs-only interface pattern used for reasoning settings and transport
+ * strategies: a class implements the two methods and a frozen instance is held by
+ * VALUE_VALIDATION_STRATEGIES.
+ *
+ * @typedef {Object} ToolValidateValueStrategy
+ * @property {function(ToolValidateValueDiagnostics): boolean} getIsApplicable
+ *     True when the strategy applies to the given diagnostics.
+ * @property {function(ToolValidateValueDiagnostics): string} getErrorMessage
+ *     The error message to raise when the strategy applies.
+ */
+
+/**
+ * Immutable snapshot of what the value validation strategies inspect.
+ *
+ * @example
+ * const diagnostics = new ToolValidateValueDiagnostics("string", valuesMaybe, defaultMaybe);
+ * diagnostics.getIsScalarType();  // true
+ */
+class ToolValidateValueDiagnostics {
+  /**
+   * Create the diagnostics.
+   *
+   * @param {string} type The JSON schema type of the property.
+   * @param {Optional<Array<string|number|boolean>>} enumValues The enum values, or empty.
+   * @param {Optional<string|number|boolean>} defaultValue The default value, or empty.
+   */
+  constructor(type, enumValues, defaultValue) {
+    const self = this;
+    /**
+     * The JSON schema type of the property.
+     *
+     * @private
+     * @type {string}
+     */
+    self._type = type;
+    /**
+     * The enum values, or empty.
+     *
+     * @private
+     * @type {Optional<Array<string|number|boolean>>}
+     */
+    self._enumValues = enumValues;
+    /**
+     * The default value, or empty.
+     *
+     * @private
+     * @type {Optional<string|number|boolean>}
+     */
+    self._defaultValue = defaultValue;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the JSON schema type of the property.
+   *
+   * @return {string} The type.
+   */
+  getType() {
+    const self = this;
+    return self._type;
+  }
+
+  /**
+   * Get whether the type is scalar.
+   *
+   * @return {boolean} True for string, number, integer and boolean.
+   */
+  getIsScalarType() {
+    const self = this;
+    return PROPERTY_TYPES.includes(self._type);
+  }
+
+  /**
+   * Get whether enum values were set.
+   *
+   * @return {boolean} True when there are enum values.
+   */
+  getHasValues() {
+    const self = this;
+    return self._enumValues.getIsPresent();
+  }
+
+  /**
+   * Get the enum values.
+   *
+   * @return {Array<string|number|boolean>} The enum values.
+   * @throws {Error} If no enum values were set.
+   */
+  getValues() {
+    const self = this;
+    return self._enumValues.getValue();
+  }
+
+  /**
+   * Get whether a default value was set.
+   *
+   * @return {boolean} True when there is a default value.
+   */
+  getHasDefault() {
+    const self = this;
+    return self._defaultValue.getIsPresent();
+  }
+
+  /**
+   * Get the default value.
+   *
+   * @return {string|number|boolean} The default value.
+   * @throws {Error} If no default value was set.
+   */
+  getDefault() {
+    const self = this;
+    return self._defaultValue.getValue();
+  }
+}
+
+/**
+ * Strategy rejecting enum values on a non-scalar type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class EnumValuesRequireScalarType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when enum values are set on a non-scalar type.
+   */
+  getIsApplicable(diagnostics) {
+    return diagnostics.getHasValues() && !diagnostics.getIsScalarType();
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @return {string} The error message.
+   */
+  getErrorMessage() {
+    return "Enum values are only allowed for scalar types.";
+  }
+}
+
+/**
+ * Strategy rejecting enum values which do not fit the type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class EnumValuesMatchType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when an enum value does not fit the type.
+   */
+  getIsApplicable(diagnostics) {
+    const type = diagnostics.getType();
+    return diagnostics.getHasValues() &&
+      !diagnostics.getValues().every((x) => isValueOfType(x, type));
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {string} The error message.
+   */
+  getErrorMessage(diagnostics) {
+    return `Enum values must all be of type ${diagnostics.getType()}.`;
+  }
+}
+
+/**
+ * Strategy rejecting a default value on a non-scalar type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class DefaultValueRequiresScalarType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when a default value is set on a non-scalar type.
+   */
+  getIsApplicable(diagnostics) {
+    return diagnostics.getHasDefault() && !diagnostics.getIsScalarType();
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @return {string} The error message.
+   */
+  getErrorMessage() {
+    return "A default value is only allowed for scalar types.";
+  }
+}
+
+/**
+ * Strategy rejecting a default value which does not fit the type.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class DefaultValueMatchesType {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when the default value does not fit the type.
+   */
+  getIsApplicable(diagnostics) {
+    return diagnostics.getHasDefault() &&
+      !isValueOfType(diagnostics.getDefault(), diagnostics.getType());
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {string} The error message.
+   */
+  getErrorMessage(diagnostics) {
+    return `Default value must be of type ${diagnostics.getType()}.`;
+  }
+}
+
+/**
+ * Strategy rejecting a default value which is not one of the enum values.
+ *
+ * Implements ToolValidateValueStrategy.
+ *
+ * @private
+ */
+class DefaultValueInEnumValues {
+  /**
+   * Check whether the strategy applies.
+   *
+   * @param {ToolValidateValueDiagnostics} diagnostics The diagnostics.
+   * @return {boolean} True when the default value is not one of the enum values.
+   */
+  getIsApplicable(diagnostics) {
+    return diagnostics.getHasValues() && diagnostics.getHasDefault() &&
+      !diagnostics.getValues().includes(diagnostics.getDefault());
+  }
+
+  /**
+   * Get the error message for the strategy.
+   *
+   * @return {string} The error message.
+   */
+  getErrorMessage() {
+    return "Default value must be one of the enum values.";
+  }
+}
+
+/**
+ * The value validation strategies, checked in order; the first which applies raises.
+ *
+ * @private
+ */
+const VALUE_VALIDATION_STRATEGIES = Object.freeze([
+  new EnumValuesRequireScalarType(),
+  new EnumValuesMatchType(),
+  new DefaultValueRequiresScalarType(),
+  new DefaultValueMatchesType(),
+  new DefaultValueInEnumValues(),
+]);
 
 /**
  * Builder for one property of a tool's arguments. Supports enums, defaults, arrays and nested
@@ -1219,13 +1494,15 @@ class ToolPropertyBuilder {
    */
   build() {
     const self = this;
-    if (!self._name.getIsPresent()) {
+    self._name.doIfAbsent(() => {
       throw new Error("Name must be set.");
-    } else if (!self._type.getIsPresent()) {
+    });
+    self._type.doIfAbsent(() => {
       throw new Error("Type must be set.");
-    } else if (!self._description.getIsPresent()) {
+    });
+    self._description.doIfAbsent(() => {
       throw new Error("Description must be set.");
-    }
+    });
     self._validateValues();
     self._validateShape();
     return new ToolProperty(self);
@@ -1249,24 +1526,13 @@ class ToolPropertyBuilder {
    */
   _validateValues() {
     const self = this;
-    const type = self._type.getValue();
-    const isScalarType = PROPERTY_TYPES.includes(type);
-    const valuesMaybe = self._enumValues;
-    const defaultMaybe = self._defaultValue;
-    const hasValues = valuesMaybe.getIsPresent();
-    const hasDefault = defaultMaybe.getIsPresent();
-
-    if (hasValues && !isScalarType) {
-      self._raiseError("Enum values are only allowed for scalar types.");
-    } else if (hasValues && !valuesMaybe.getValue().every((x) => isValueOfType(x, type))) {
-      self._raiseError(`Enum values must all be of type ${type}.`);
-    } else if (hasDefault && !isScalarType) {
-      self._raiseError("A default value is only allowed for scalar types.");
-    } else if (hasDefault && !isValueOfType(defaultMaybe.getValue(), type)) {
-      self._raiseError(`Default value must be of type ${type}.`);
-    } else if (hasValues && hasDefault &&
-        !valuesMaybe.getValue().includes(defaultMaybe.getValue())) {
-      self._raiseError("Default value must be one of the enum values.");
+    const diagnostics = new ToolValidateValueDiagnostics(
+      self._type.getValue(),
+      self._enumValues,
+      self._defaultValue);
+    const strategy = VALUE_VALIDATION_STRATEGIES.find((x) => x.getIsApplicable(diagnostics));
+    if (strategy !== undefined) {
+      self._raiseError(strategy.getErrorMessage(diagnostics));
     }
   }
 
@@ -1906,7 +2172,7 @@ class ToolRequest {
 /**
  * Immutable pairing of a call the model made with the request offered for it.
  *
- * The request is null for a call which is answered without running, such as an unknown tool or a
+ * The request is empty for a call which is answered without running, such as an unknown tool or a
  * call beyond the turn limit. The call is the checked call the Agent keeps for the request.
  *
  * @example
@@ -1925,17 +2191,6 @@ class ToolRequestAndCall {
    */
   constructor(request, call) {
     const self = this;
-    const isOptional = request !== null && typeof request === "object" &&
-      typeof request.getIsPresent === "function" && typeof request.getValue === "function";
-    if (!isOptional) {
-      throw new Error("Request must be an Optional of ToolRequest.");
-    }
-    if (request.getIsPresent() && !(request.getValue() instanceof ToolRequest)) {
-      throw new Error("Request must be an Optional of ToolRequest.");
-    }
-    if (!isObject(call) || typeof call.getCall !== "function") {
-      throw new Error("Call must be a prepared call with a getCall function.");
-    }
     /**
      * The request.
      *
@@ -1956,7 +2211,7 @@ class ToolRequestAndCall {
   /**
    * Get the request.
    *
-   * @return {Optional<ToolRequest>} The request or null if the call cannot run.
+   * @return {Optional<ToolRequest>} The request, or empty if the call cannot run.
    */
   getRequest() {
     const self = this;

@@ -53,6 +53,8 @@ const LENGTH_LIMIT_TOOLS_ERROR = "The model's response hit the output limit whil
 const TRUNCATED_MARKER_PREFIX = "\n... (truncated, ";
 const TRUNCATED_MARKER_SUFFIX = " characters omitted)";
 
+const MODEL_CALL_FAILED_ERROR = "The model call failed without an error.";
+
 const STOP_ON_FAIL_WRAP_UP_START = "You have had";
 
 /** End of the wrap-up message for a turn stopped on consecutive failed rounds. */
@@ -472,7 +474,7 @@ function getResponseReasoning(response) {
  * @private
  */
 function makeErrorIfNone(error) {
-  return getIfNoneOrDefault(error, new Error("The model call failed without an error."));
+  return getIfNoneOrDefault(error, new Error(MODEL_CALL_FAILED_ERROR));
 }
 
 /** States of the round processor automaton. */
@@ -1051,13 +1053,9 @@ class RoundProcessor {
    * @return {Optional<string>} The finish reason, empty if unreported or there is no prompt.
    */
   _getFinishReason() {
-    const promptMaybe = this._modelResponse.getPrompt();
-    if (promptMaybe.getIsPresent()) {
-      const prompt = promptMaybe.getValue();
-      return prompt.getFinishReason();
-    } else {
-      return makeEmpty();
-    }
+    return this._modelResponse.getPrompt().doIf(
+      (prompt) => prompt.getFinishReason(),
+      () => makeEmpty());
   }
 
   /**
@@ -2351,14 +2349,9 @@ class Agent {
    * @return {boolean} True if the pair has a request and it was denied.
    */
   _isDenied(pair) {
-    const self = this;
-    const requestMaybe = pair.getRequest();
-    const requestPresent = requestMaybe.getIsPresent();
-    if (requestPresent) {
-      return requestMaybe.getValue().getStatus() === ToolRequestStatus.DENIED;
-    } else {
-      return false;
-    }
+    return pair.getRequest().doIf(
+      (request) => request.getStatus() === ToolRequestStatus.DENIED,
+      () => false);
   }
 
   /**
@@ -3314,13 +3307,13 @@ class AgentBuilder {
   build() {
     const self = this;
     const hasNoProposalHandler = !self._autoApprove && !self._hasToolProposal;
-    if (!self._model.getIsPresent()) {
+    self._model.doIfAbsent(() => {
       throw new Error("Model must be set.");
-    } else if (hasNoProposalHandler) {
+    });
+    if (hasNoProposalHandler) {
       throw new Error("onToolProposal must be set when autoApprove is false.");
-    } else {
-      return new Agent(self);
     }
+    return new Agent(self);
   }
 }
 
