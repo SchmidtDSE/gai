@@ -30,6 +30,13 @@ import {
 const EMPTY_RESULT_TEXT = "The tool returned no content.";
 
 /**
+ * Message for text which cannot be parsed as JSON.
+ *
+ * @private
+ */
+const NOT_VALID_JSON_ERROR_START = "was not valid JSON:";
+
+/**
  * Make the JSON text of a JSON-RPC request.
  *
  * @example
@@ -294,7 +301,7 @@ class JsonRpcResponseParser {
     const parsed = tryParseJson(text);
     if (!parsed.getIsValid()) {
       const detail = parsed.getErrorMessage().getValue();
-      throw new Error(`MCP ${description} was not valid JSON: ${detail}`);
+      throw new Error([`MCP ${description}`, NOT_VALID_JSON_ERROR_START, detail].join(" "));
     } else {
       return parsed.getValue();
     }

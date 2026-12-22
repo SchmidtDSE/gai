@@ -102,6 +102,21 @@ const UNSUPPORTED_VERSION_CODE = -32022;
 const MISSING_CAPABILITY_CODE = -32021;
 
 /**
+ * Message for an argument which cannot be sent in a header, in two parts.
+ *
+ * @private
+ */
+const HEADER_NOT_SENDABLE_ERROR_HEAD = "cannot be sent in the";
+const HEADER_NOT_SENDABLE_ERROR_TAIL = "header: it must be a string, boolean or safe integer.";
+
+/**
+ * Prefix of the warning for a tool ignored because of its annotations.
+ *
+ * @private
+ */
+const IGNORING_TOOL_MESSAGE_START = "Gai MCP: ignoring tool";
+
+/**
  * Get the type of a result of a request: complete unless the server says otherwise.
  *
  * @example
@@ -487,10 +502,11 @@ class McpStatelessClient {
           if (value === null) {
             return;
           }
-          throw new Error(
-            `Argument ${x.getPath().join(".")} of tool "${name}" cannot be sent in the ` +
-              `${x.getHeaderName()} header: it must be a string, boolean or safe integer.`,
-          );
+          throw new Error([
+            `Argument ${x.getPath().join(".")} of tool "${name}"`,
+            HEADER_NOT_SENDABLE_ERROR_HEAD,
+            `${x.getHeaderName()} ${HEADER_NOT_SENDABLE_ERROR_TAIL}`,
+          ].join(" "));
         },
       );
     });
@@ -525,7 +541,7 @@ class McpStatelessClient {
       return found.getProblem().doIf(
         (problem) => {
           rejected.set(x.getName(), problem);
-          console.warn(`Gai MCP: ignoring tool "${x.getName()}": ${problem}`);
+          console.warn([IGNORING_TOOL_MESSAGE_START, `"${x.getName()}":`, problem].join(" "));
           return false;
         },
         () => {
@@ -633,9 +649,8 @@ class McpStatelessClient {
       const input = self._readInputRequired(result);
       requestState = input.requestState;
       if (input.requests.getIsPresent()) {
-        inputResponses = makeOptionalOf(
-          await self._resolveInputRequests(input.requests.getValue(), signal),
-        );
+        const responses = await self._resolveInputRequests(input.requests.getValue(), signal);
+        inputResponses = makeOptionalOf(responses);
       } else {
         inputResponses = makeEmpty();
       }
@@ -680,8 +695,8 @@ class McpStatelessClient {
    */
   _readInputRequired(result) {
     const requests = getInputRequests(result);
-    const requestState = typeof result.requestState === "string" ?
-      makeOptionalOf(result.requestState) : makeEmpty();
+    const hasRequestState = typeof result.requestState === "string";
+    const requestState = hasRequestState ? makeOptionalOf(result.requestState) : makeEmpty();
     if (!requests.getIsPresent() && !requestState.getIsPresent()) {
       throw new McpError(
         "Server sent input_required without inputRequests or requestState.",

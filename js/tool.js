@@ -29,6 +29,18 @@ import {
 } from "./validation.js";
 
 /**
+ * Error messages for the property value validation strategies.
+ *
+ * @private
+ */
+const ENUM_VALUES_REQUIRE_SCALAR_TYPE_ERROR = "Enum values are only allowed for scalar types.";
+const ENUM_VALUES_MATCH_TYPE_ERROR_START = "Enum values must all be of type";
+const DEFAULT_VALUE_REQUIRE_SCALAR_TYPE_ERROR = "A default value is only allowed for scalar types.";
+const DEFAULT_VALUE_MATCHES_TYPE_ERROR_START = "Default value must be of type";
+const DEFAULT_VALUE_IN_ENUM_ERROR = "Default value must be one of the enum values.";
+const PROPERTY_INVALID_ERROR_START = "is not valid.";
+
+/**
  * Immutable view of an abort signal with accessor methods.
  *
  * The browser AbortSignal only has properties so this wraps one to give getAborted, getReason
@@ -1053,7 +1065,7 @@ class EnumValuesRequireScalarType {
    * @return {string} The error message.
    */
   getErrorMessage() {
-    return "Enum values are only allowed for scalar types.";
+    return ENUM_VALUES_REQUIRE_SCALAR_TYPE_ERROR;
   }
 }
 
@@ -1073,8 +1085,12 @@ class EnumValuesMatchType {
    */
   getIsApplicable(diagnostics) {
     const type = diagnostics.getType();
-    return diagnostics.getHasValues() &&
-      !diagnostics.getValues().every((x) => isValueOfType(x, type));
+    const hasValues = diagnostics.getHasValues();
+    if (hasValues) {
+      return !diagnostics.getValues().every((x) => isValueOfType(x, type));
+    } else {
+      return false;
+    }
   }
 
   /**
@@ -1084,7 +1100,7 @@ class EnumValuesMatchType {
    * @return {string} The error message.
    */
   getErrorMessage(diagnostics) {
-    return `Enum values must all be of type ${diagnostics.getType()}.`;
+    return [ENUM_VALUES_MATCH_TYPE_ERROR_START, diagnostics.getType() + "."].join(" ");
   }
 }
 
@@ -1112,7 +1128,7 @@ class DefaultValueRequiresScalarType {
    * @return {string} The error message.
    */
   getErrorMessage() {
-    return "A default value is only allowed for scalar types.";
+    return DEFAULT_VALUE_REQUIRE_SCALAR_TYPE_ERROR;
   }
 }
 
@@ -1131,8 +1147,12 @@ class DefaultValueMatchesType {
    * @return {boolean} True when the default value does not fit the type.
    */
   getIsApplicable(diagnostics) {
-    return diagnostics.getHasDefault() &&
-      !isValueOfType(diagnostics.getDefault(), diagnostics.getType());
+    const hasDefault = diagnostics.getHasDefault();
+    if (hasDefault) {
+      return !isValueOfType(diagnostics.getDefault(), diagnostics.getType());
+    } else {
+      return false;
+    }
   }
 
   /**
@@ -1142,7 +1162,7 @@ class DefaultValueMatchesType {
    * @return {string} The error message.
    */
   getErrorMessage(diagnostics) {
-    return `Default value must be of type ${diagnostics.getType()}.`;
+    return [DEFAULT_VALUE_MATCHES_TYPE_ERROR_START, diagnostics.getType() + "."].join(" ");
   }
 }
 
@@ -1161,8 +1181,13 @@ class DefaultValueInEnumValues {
    * @return {boolean} True when the default value is not one of the enum values.
    */
   getIsApplicable(diagnostics) {
-    return diagnostics.getHasValues() && diagnostics.getHasDefault() &&
-      !diagnostics.getValues().includes(diagnostics.getDefault());
+    if (!diagnostics.getHasValues()) {
+      return false;
+    }
+    if (!diagnostics.getHasDefault()) {
+      return false;
+    }
+    return !diagnostics.getValues().includes(diagnostics.getDefault());
   }
 
   /**
@@ -1171,7 +1196,7 @@ class DefaultValueInEnumValues {
    * @return {string} The error message.
    */
   getErrorMessage() {
-    return "Default value must be one of the enum values.";
+    return DEFAULT_VALUE_IN_ENUM_ERROR;
   }
 }
 
@@ -1518,7 +1543,11 @@ class ToolPropertyBuilder {
    */
   _raiseError(reason) {
     const self = this;
-    throw new Error(`Property ${self._name.getValue()} is not valid. ${reason}`);
+    throw new Error([
+      `Property ${self._name.getValue()}`,
+      PROPERTY_INVALID_ERROR_START,
+      reason,
+    ].join(" "));
   }
 
   /**

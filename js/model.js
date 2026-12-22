@@ -80,6 +80,13 @@ const MAX_SESSION_ID = 2147483647;
 const UINT32_RANGE = 4294967296;
 
 /**
+ * Message for a tool choice sent with no tools to choose from.
+ *
+ * @private
+ */
+const TOOL_CHOICE_WITHOUT_TOOLS_ERROR = "Tool choice must be empty when there are no tools.";
+
+/**
  * Build the chat completions URL for an endpoint.
  *
  * @example
@@ -692,7 +699,7 @@ class Model {
     }
     toolChoice.doIfPresent((x) => requireOneOf(x, "Tool choice", TOOL_CHOICES));
     if (toolChoice.getIsPresent() && tools.length === 0) {
-      throw new Error("Tool choice must be empty when there are no tools.");
+      throw new Error(TOOL_CHOICE_WITHOUT_TOOLS_ERROR);
     }
     onRetry.doIfPresent((x) => requireFunction(x, "onRetry"));
 
