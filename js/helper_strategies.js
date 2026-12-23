@@ -1,21 +1,24 @@
 /**
- * Helper strategies for agent turns, aimed at weaker models and experimental hosts: stackable,
- * opt-in guards registered with AgentBuilder.addHelperStrategy. Each strategy is a plain object
- * with a `modelResponse(context)` and/or a `toolRound(context)` method; hooks return nothing, a
- * directive object or an array of directive objects (processed in registration order).
+ * Helper strategies for agent turns, aimed at weaker models and experimental hosts.
  *
- * Directives understood by the agent:
- * - `{type: "rewrite", content?, toolCalls?}` replace the reply text and/or tool calls.
- * - `{type: "answer", callId, text}` answer the call with a synthetic result, without running it.
- * - `{type: "reprompt", message}` ask the model again with the message appended as a transient
- *   user message instead of running the round's calls.
- * - `{type: "inject", message}` append the message as a transient user message, without a re-ask.
- * - `{type: "checkpoint", error?}` end the turn via the wrap-up round as a resumable checkpoint;
- *   with `error` (a string), reject the turn immediately with that error instead.
+ * Each strategy is a plain object implementing one or both seams of the agent's helper layer:
+ * - functions taking a model-response context (`modelResponse(context)`), run after the reply
+ *   is parsed and before anything is logged, before any tool runs and before the wrap-up logic;
+ * - functions taking a tool-round context (`toolRound(context)`), run after each round in which
+ *   at least one call was answered, before the turn's next step is decided.
  *
- * A strategy must bound itself: a strategy that re-prompts unboundedly will loop forever —
+ * The context carries `getContent()`, `getToolCalls()`, `getFinishReason()`, `getPlan()`,
+ * `getRound()`, `getBudget()`, `getTools()` (model-response only) and `getState()`. `getState()`
+ * is a fresh, mutable per-turn bag shared by every strategy of the turn; key your own slice of
+ * it and delete nothing.
+ *
+ * Strategies never mutate the loop; they return one of the narrow shapes documented per seam,
+ * or nothing. A strategy may implement only one seam; the phase order at the model-response seam
+ * is repair → answer → reprompt → inject → checkpoint and at the tool-round seam inject →
+ * checkpoint. A strategy which throws or returns an invalid value fails the turn with a
+ * descriptive error. A strategy must bound itself: re-prompting unboundedly loops forever —
  * re-prompt rounds consume no tool budget by design. The built-ins re-prompt at most once per
- * turn each and the backstop is the caller's cancel().
+ * turn each; the backstop is the caller's `cancel()`.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -56,7 +59,7 @@ const EMPTY_REPLY_REPROMPT = "Your reply was empty and this turn cannot continue
 const ANNOUNCED_CHECK_REPROMPT = "You announced a check but did not run it. Please run it now, " +
   "or give your final answer without announcing it.";
 
-/** Suffix for the re-prompt that asks a truncated reply to continue as a final answer. */
+/** Unbroken rounds of identical (call, result) after which the same-result strategy stops. */
 const SAME_RESULT_LIMIT = 8;
 
 /**
@@ -162,7 +165,7 @@ function isAllFailure(entries) {
  *
  * A lookup is a tool marked with ToolBuilder.setLookup(true) (or through MCP's readOnlyHint).
  * A call whose arguments match an earlier successful lookup in the same turn is answered with a
- * synthetic result instead of running; two such skips in a turn end it as a resumable checkpoint.
+ * synthetic result instead of running. Registered as an answer strategy.
  */
 class RepeatedLookupHelperStrategy {
   /**
@@ -184,7 +187,7 @@ class RepeatedLookupHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Array<Object>|undefined} Directives, or undefined to pass through.
+   * @return {Array<Object>|undefined} Answer objects for the repeated calls, or undefined.
    */
   modelResponse(context) {
     const self = this;
@@ -192,10 +195,11 @@ class RepeatedLookupHelperStrategy {
       return undefined;
     }
     const state = stateSlice(context.getState(), self._stateKey);
-    const successes = state.successes ?? (state.successes = {});
-    let skips = state.skips ?? 0;
+    const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
+    const skipsStart = state.skips === undefined ? 0 : state.skips;
+    let skips = skipsStart;
     const isLookup = context.getTools().isLookup;
-    const directives = [];
+    const answers = [];
     for (const call of context.getToolCalls()) {
       if (!isLookup(call.getName())) {
         continue;
@@ -207,26 +211,62 @@ class RepeatedLookupHelperStrategy {
       const key = `${call.getName()} ${canon}`;
       if (successes[key] === true) {
         skips += 1;
-        directives.push({type: "answer", callId: call.getId(), text: LOOKUP_SKIP_TEXT});
+        answers.push({callId: call.getId(), text: LOOKUP_SKIP_TEXT});
       }
     }
     state.skips = skips;
-    if (skips >= 2) {
-      directives.push({type: "checkpoint"});
+    return answers.length > 0 ? answers : undefined;
+  }
+}
+
+/**
+ * Helper strategy which ends the turn after two lookups were skipped as repeats.
+ *
+ * Pairs with RepeatedLookupHelperStrategy, reading and writing the same per-turn state.
+ * Registered as a checkpoint strategy: it returns true at the model-response seam once two
+ * skips happened, and records successful lookups at the tool-round seam.
+ */
+class RepeatedLookupCheckpointStrategy {
+  /**
+   * Create the strategy.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * Owned key of this strategy in the per-turn state bag.
+     *
+     * @private
+     * @type {string}
+     */
+    self._stateKey = "repeatedLookup";
+    Object.freeze(self);
+  }
+
+  /**
+   * End the turn once two lookups were skipped in the turn.
+   *
+   * @param {Object} context Model-response context.
+   * @return {true|undefined} True to wrap up as a resumable checkpoint, else undefined.
+   */
+  modelResponse(context) {
+    const self = this;
+    const root = context.getState()[self._stateKey];
+    if (isPlainObject(root) && typeof root.skips === "number" && root.skips >= 2) {
+      return true;
     }
-    return directives.length > 0 ? directives : undefined;
+    return undefined;
   }
 
   /**
    * Record successful lookups of the round.
    *
    * @param {Object} context Tool-round context.
-   * @return {undefined} Nothing to direct.
+   * @return {undefined} Nothing to return.
    */
   toolRound(context) {
     const self = this;
     const state = stateSlice(context.getState(), self._stateKey);
-    const successes = state.successes ?? (state.successes = {});
+    const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
     for (const entry of context.getEntries()) {
       if (entry.error) {
         continue;
@@ -243,7 +283,8 @@ class RepeatedLookupHelperStrategy {
  *
  * An unbroken streak of 8 rounds in which every call carries the same name, canonical arguments
  * and result text ends the turn as a resumable checkpoint. Any different result, error or
- * different arguments reset the streak. Applies to all tools, including lookups.
+ * different arguments reset the streak. Applies to all tools, including lookups. Registered as a
+ * checkpoint strategy at the tool-round seam.
  */
 class SameResultHelperStrategy {
   /**
@@ -265,7 +306,7 @@ class SameResultHelperStrategy {
    * Watch the round's results for an unbroken repetition streak.
    *
    * @param {Object} context Tool-round context.
-   * @return {Object|undefined} A checkpoint directive at the limit, else undefined.
+   * @return {true|undefined} True to wrap up as a resumable checkpoint, else undefined.
    */
   toolRound(context) {
     const self = this;
@@ -281,14 +322,14 @@ class SameResultHelperStrategy {
       .sort()
       .join("\n");
     if (key === state.key) {
-      state.count = (state.count ?? 0) + 1;
+      state.count = (state.count === undefined ? 0 : state.count) + 1;
     } else {
       state.key = key;
       state.count = 1;
     }
     if (state.count >= SAME_RESULT_LIMIT) {
       state.count = 0;
-      return {type: "checkpoint"};
+      return true;
     }
     return undefined;
   }
@@ -298,7 +339,7 @@ class SameResultHelperStrategy {
  * Helper strategy which asks the model again when its reply is empty.
  *
  * A reply with no text and no tool calls is re-asked once per turn. The wrap-up round is left
- * alone so the strategy cannot loop.
+ * alone so the strategy cannot loop. Registered as a re-prompt strategy.
  */
 class EmptyReplyHelperStrategy {
   /**
@@ -320,7 +361,7 @@ class EmptyReplyHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Object|undefined} A re-prompt directive, or undefined to pass through.
+   * @return {string|undefined} The re-prompt message, or undefined to pass through.
    */
   modelResponse(context) {
     const self = this;
@@ -337,7 +378,7 @@ class EmptyReplyHelperStrategy {
       return undefined;
     }
     state.reprompted = true;
-    return {type: "reprompt", message: EMPTY_REPLY_REPROMPT};
+    return EMPTY_REPLY_REPROMPT;
   }
 }
 
@@ -348,7 +389,7 @@ class EmptyReplyHelperStrategy {
  * usable tool name is rewritten into a real tool call; the markup is stripped from the logged
  * content. Malformed JSON arguments are left in place for the argument-repair strategy or for
  * the built-in malformed-arguments path. Synthetic ids are generated since there is no provider
- * id. The wrap-up round is left alone.
+ * id. The wrap-up round is left alone. Registered as a rewrite strategy.
  */
 class TextToolCallHelperStrategy {
   /**
@@ -391,7 +432,6 @@ class TextToolCallHelperStrategy {
    * @return {ToolCall} The new call with a synthetic id.
    */
   _makeCall(value) {
-    const self = this;
     const raw = value.arguments;
     let argumentsJson;
     if (typeof raw === "string") {
@@ -408,7 +448,7 @@ class TextToolCallHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Object|undefined} A rewrite directive, or undefined to pass through.
+   * @return {Object|undefined} A rewrite object with the content and calls, or undefined.
    */
   modelResponse(context) {
     const self = this;
@@ -432,11 +472,7 @@ class TextToolCallHelperStrategy {
       const parsed = tryParseJson(block);
       if (parsed.getIsValid()) {
         const value = parsed.getValue();
-        if (Array.isArray(value)) {
-          values = value;
-        } else {
-          values = [value];
-        }
+        values = Array.isArray(value) ? value : [value];
       }
       const usable = values === null ?
         [] :
@@ -454,10 +490,8 @@ class TextToolCallHelperStrategy {
       return undefined;
     }
     stripped.push(text.slice(lastIndex));
-    const rewritten = stripped.join("").trim();
     return {
-      type: "rewrite",
-      content: rewritten,
+      content: stripped.join("").trim(),
       toolCalls: [...calls, ...recovered],
     };
   }
@@ -469,7 +503,8 @@ class TextToolCallHelperStrategy {
  * Arguments which are not valid JSON are rewritten before they enter history or execute: the
  * repair strips markdown fences, closes unbalanced brackets and braces, quotes bare object keys
  * and drops trailing commas; text which still does not parse is replaced with "{}". A call whose
- * arguments were already valid is untouched. The wrap-up round is left alone.
+ * arguments were already valid is untouched. The wrap-up round is left alone. Registered as a
+ * rewrite strategy.
  */
 class ArgumentRepairHelperStrategy {
   /**
@@ -477,13 +512,6 @@ class ArgumentRepairHelperStrategy {
    */
   constructor() {
     const self = this;
-    /**
-     * Owned key of this strategy in the per-turn state bag.
-     *
-     * @private
-     * @type {string}
-     */
-    self._stateKey = "argumentRepair";
     Object.freeze(self);
   }
 
@@ -495,7 +523,6 @@ class ArgumentRepairHelperStrategy {
    * @return {string} Valid JSON text: the original if already valid, a repair, or "{}".
    */
   _repair(raw) {
-    const self = this;
     if (ArgumentRepairHelperStrategy._parses(raw)) {
       return raw;
     }
@@ -572,7 +599,7 @@ class ArgumentRepairHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Object|undefined} A rewrite directive, or undefined to pass through.
+   * @return {Object|undefined} A rewrite object with the repaired calls, or undefined.
    */
   modelResponse(context) {
     const self = this;
@@ -589,16 +616,17 @@ class ArgumentRepairHelperStrategy {
       }
       return x;
     });
-    return changed ? {type: "rewrite", toolCalls: rewritten} : undefined;
+    return changed ? {toolCalls: rewritten} : undefined;
   }
 }
 
 /**
  * Helper strategy which asks the model again when it announces a check it never runs.
  *
- * A final answer matching a small set of "announces a verification" patterns is re-asked once per
- * turn to run the check, or to give the final answer plainly. The wrap-up round is left alone.
- * This is a heuristic; patterns are deliberately narrow to keep false positives low.
+ * A final answer matching a small set of "announces a verification" patterns is re-asked once
+ * per turn to run the check, or to give the final answer plainly. The wrap-up round is left
+ * alone. This is a heuristic; patterns are deliberately narrow to keep false positives low.
+ * Registered as a re-prompt strategy.
  */
 class AnnouncedCheckHelperStrategy {
   /**
@@ -613,13 +641,6 @@ class AnnouncedCheckHelperStrategy {
      * @type {string}
      */
     self._stateKey = "announcedCheck";
-    /**
-     * Patterns matching a final answer that announces a verification without running it.
-     *
-     * @private
-     * @type {Array<RegExp>}
-     */
-    self._patterns = PATTERNS;
     Object.freeze(self);
   }
 
@@ -627,7 +648,7 @@ class AnnouncedCheckHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Object|undefined} A re-prompt directive, or undefined to pass through.
+   * @return {string|undefined} The re-prompt message, or undefined to pass through.
    */
   modelResponse(context) {
     const self = this;
@@ -646,12 +667,12 @@ class AnnouncedCheckHelperStrategy {
       return undefined;
     }
     const text = content.getValue();
-    const announced = self._patterns.some((x) => x.test(text));
+    const announced = PATTERNS.some((x) => x.test(text));
     if (!announced) {
       return undefined;
     }
     state.reprompted = true;
-    return {type: "reprompt", message: ANNOUNCED_CHECK_REPROMPT};
+    return ANNOUNCED_CHECK_REPROMPT;
   }
 }
 
@@ -667,12 +688,13 @@ const PATTERNS = Object.freeze([
 /**
  * Helper strategy which stops a turn after consecutive rounds of failing tool calls.
  *
- * A round fails when it answered at least one call and every entry failed — built-in errors and
- * tool onError output count; a synthetic answer produced by a helper strategy counts as a
- * success. After `count` consecutive failed rounds the turn either ends as a resumable checkpoint
- * (`autoCheckpoint: true`) or rejects immediately with an error (`autoCheckpoint: false`). The
- * turn-max-tools limit wins a tie, and the streak resets on any round with a success, a no-call
- * round, a cancel or a denial.
+ * A round fails when it answered at least one call and every entry failed — built-in errors
+ * and tool onError output count; a synthetic answer produced by a helper strategy counts as a
+ * success. After `count` consecutive failed rounds the turn either ends as a resumable
+ * checkpoint (`autoCheckpoint: true`) or rejects immediately with an error without another
+ * model call (`autoCheckpoint: false`). The turn-max-tools limit wins a tie, and the streak
+ * resets on any round with a success, a no-call round, a cancel or a denial. Registered as a
+ * checkpoint strategy at the tool-round seam.
  */
 class StopOnFailedTurnsHelperStrategy {
   /**
@@ -707,7 +729,8 @@ class StopOnFailedTurnsHelperStrategy {
    * Watch the failing streak of the round.
    *
    * @param {Object} context Tool-round context.
-   * @return {Object|undefined} A checkpoint directive at the limit, else undefined.
+   * @return {boolean|Object|undefined} True to checkpoint, or an object with an error string,
+   *     or undefined to keep going.
    */
   toolRound(context) {
     const self = this;
@@ -719,9 +742,9 @@ class StopOnFailedTurnsHelperStrategy {
       return undefined;
     }
     if (self._autoCheckpoint) {
-      return {type: "checkpoint"};
+      return true;
     } else {
-      return {type: "checkpoint", error: makeStopOnFailedTurnsMessage(self._count)};
+      return {error: makeStopOnFailedTurnsMessage(self._count)};
     }
   }
 }
@@ -740,10 +763,11 @@ function makeStopOnFailedTurnsMessage(count) {
 /**
  * Helper strategy which injects a nudge once per streak of all-failed rounds.
  *
- * When a round fails (it answered at least one call and every entry failed) and it is the first
- * all-failed round of a streak, the strategy appends `message` as a transient user message: it
- * stays in the working conversation for the rest of the turn (and in any resumed checkpoint) but
- * is never recorded in history. Gai ships no default text — the application owns the wording.
+ * When a round fails (it answered at least one call and every entry failed) and it is the
+ * first all-failed round of a streak, the strategy appends `message` as a transient user
+ * message: it stays in the working conversation for the rest of the turn (and in any resumed
+ * checkpoint) but is never recorded in history. Gai ships no default text — the application
+ * owns the wording. Registered as an inject strategy at the tool-round seam.
  */
 class AllToolFailsNudgeHelperStrategy {
   /**
@@ -768,7 +792,7 @@ class AllToolFailsNudgeHelperStrategy {
    * Inject the nudge at the start of an all-failed streak.
    *
    * @param {Object} context Tool-round context.
-   * @return {Object|undefined} An inject directive at the start of a streak, else undefined.
+   * @return {string|undefined} The nudge text at the start of a streak, else undefined.
    */
   toolRound(context) {
     const self = this;
@@ -779,7 +803,7 @@ class AllToolFailsNudgeHelperStrategy {
     if (context.getBudget().failedRoundStreak !== 1) {
       return undefined;
     }
-    return {type: "inject", message: self._message};
+    return self._message;
   }
 }
 
@@ -789,10 +813,8 @@ class AllToolFailsNudgeHelperStrategy {
  * Keeps the client-facing surface small: instead of importing each strategy class, the common
  * path is one HelperStore with an add method per pre-provided helper. Construction does not
  * configure the builder; each add method registers the strategy on the builder, in call order.
- * Ordering is the caller's responsibility; the recommended stack is repair (argument repair,
- * text-call recovery) → detect (all-fails nudge, empty reply, announced check, lookup skip,
- * same-result streak) → stop (failed-turns stop). See DEVELOPING.md for the strategy contract
- * and how to write a custom strategy for the builder's addHelperStrategy.
+ * See DEVELOPING.md for the strategy contract and how to write a custom strategy with
+ * AgentBuilder#getHooks.
  */
 class HelperStore {
   /**
@@ -804,7 +826,7 @@ class HelperStore {
   constructor(agentBuilder) {
     const self = this;
     if (typeof agentBuilder !== "object" || agentBuilder === null ||
-        typeof agentBuilder.addHelperStrategy !== "function") {
+        typeof agentBuilder.getHooks !== "function") {
       throw new Error("HelperStore needs an AgentBuilder.");
     }
     /**
@@ -814,6 +836,13 @@ class HelperStore {
      * @type {AgentBuilder}
      */
     self._builder = agentBuilder;
+    /**
+     * The set the strategies register on.
+     *
+     * @private
+     * @type {HookSet}
+     */
+    self._hooks = agentBuilder.getHooks();
     Object.freeze(self);
   }
 
@@ -828,7 +857,8 @@ class HelperStore {
    */
   addRepeatedLookup() {
     const self = this;
-    self._builder.addHelperStrategy(new RepeatedLookupHelperStrategy());
+    self._hooks.addAnswerStrategy(new RepeatedLookupHelperStrategy());
+    self._hooks.addCheckpointStrategy(new RepeatedLookupCheckpointStrategy());
     return self;
   }
 
@@ -842,7 +872,7 @@ class HelperStore {
    */
   addSameResult() {
     const self = this;
-    self._builder.addHelperStrategy(new SameResultHelperStrategy());
+    self._hooks.addCheckpointStrategy(new SameResultHelperStrategy());
     return self;
   }
 
@@ -855,7 +885,7 @@ class HelperStore {
    */
   addEmptyReply() {
     const self = this;
-    self._builder.addHelperStrategy(new EmptyReplyHelperStrategy());
+    self._hooks.addRepromptStrategy(new EmptyReplyHelperStrategy());
     return self;
   }
 
@@ -869,7 +899,7 @@ class HelperStore {
    */
   addTextToolCall() {
     const self = this;
-    self._builder.addHelperStrategy(new TextToolCallHelperStrategy());
+    self._hooks.addRewriteStrategy(new TextToolCallHelperStrategy());
     return self;
   }
 
@@ -883,7 +913,7 @@ class HelperStore {
    */
   addArgumentRepair() {
     const self = this;
-    self._builder.addHelperStrategy(new ArgumentRepairHelperStrategy());
+    self._hooks.addRewriteStrategy(new ArgumentRepairHelperStrategy());
     return self;
   }
 
@@ -896,7 +926,7 @@ class HelperStore {
    */
   addAnnouncedCheck() {
     const self = this;
-    self._builder.addHelperStrategy(new AnnouncedCheckHelperStrategy());
+    self._hooks.addRepromptStrategy(new AnnouncedCheckHelperStrategy());
     return self;
   }
 
@@ -913,7 +943,7 @@ class HelperStore {
    */
   addStopOnFailedTurns(count, autoCheckpoint) {
     const self = this;
-    self._builder.addHelperStrategy(new StopOnFailedTurnsHelperStrategy(count, autoCheckpoint));
+    self._hooks.addCheckpointStrategy(new StopOnFailedTurnsHelperStrategy(count, autoCheckpoint));
     return self;
   }
 
@@ -928,7 +958,7 @@ class HelperStore {
    */
   addAllToolFailsNudge(message) {
     const self = this;
-    self._builder.addHelperStrategy(new AllToolFailsNudgeHelperStrategy(message));
+    self._hooks.addInjectStrategy(new AllToolFailsNudgeHelperStrategy(message));
     return self;
   }
 }
@@ -939,6 +969,7 @@ export {
   ArgumentRepairHelperStrategy,
   EmptyReplyHelperStrategy,
   HelperStore,
+  RepeatedLookupCheckpointStrategy,
   RepeatedLookupHelperStrategy,
   SameResultHelperStrategy,
   StopOnFailedTurnsHelperStrategy,

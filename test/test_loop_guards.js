@@ -315,7 +315,7 @@ function buildLoopGuardsTests() {
       assert.strictEqual(builder.getHelperStrategies().length, 0);
       store.addStopOnFailedTurns(2, true);
       assert.strictEqual(builder.getHelperStrategies().length, 1);
-      builder.clearHelperStrategies();
+      builder.getHooks().clear();
       assert.strictEqual(builder.getHelperStrategies().length, 0);
     });
 
@@ -328,7 +328,7 @@ function buildLoopGuardsTests() {
       assert.strictEqual(builder.getHelperStrategies().length, 0);
       store.addAllToolFailsNudge("Try something else.");
       assert.strictEqual(builder.getHelperStrategies().length, 1);
-      builder.clearHelperStrategies();
+      builder.getHooks().clear();
       assert.strictEqual(builder.getHelperStrategies().length, 0);
     });
 
