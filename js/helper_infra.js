@@ -483,9 +483,9 @@ class HelperModelResponseContext {
    * @param {Array<ToolCall>} toolCalls Effective tool calls after earlier helper strategies ran.
    * @param {Optional<string>} finishReason Provider finish reason, if reported.
    * @param {Optional<number>} turnMaxTools Most tool calls allowed in the turn, if any.
-   * @param {function(string): boolean} isLookup True when a tool is marked as a lookup.
+   * @param {function(string): boolean} isReadOnly True when a tool is marked as read-only.
    */
-  constructor(state, round, plan, content, toolCalls, finishReason, turnMaxTools, isLookup) {
+  constructor(state, round, plan, content, toolCalls, finishReason, turnMaxTools, isReadOnly) {
     const self = this;
     /**
      * Reply text, if any.
@@ -530,12 +530,12 @@ class HelperModelResponseContext {
      */
     self._budget = new HelperStrategyBudgetState(turnMaxTools, state);
     /**
-     * Lookup probe for the tools on the turn.
+     * Read-only probe for the tools on the turn.
      *
      * @private
      * @type {function(string): boolean}
      */
-    self._isLookup = isLookup;
+    self._isReadOnly = isReadOnly;
     /**
      * Per-turn mutable bag for helper strategies.
      *
@@ -544,12 +544,12 @@ class HelperModelResponseContext {
      */
     self._state = state.getHelperState();
     /**
-     * Frozen view of the lookup probe handed out to strategies.
+     * Frozen view of the read-only probe handed out to strategies.
      *
      * @private
-     * @type {{isLookup: function(string): boolean}}
+     * @type {{isReadOnly: function(string): boolean}}
      */
-    self._tools = Object.freeze({isLookup: self._isLookup});
+    self._tools = Object.freeze({isReadOnly: self._isReadOnly});
     Object.freeze(self);
   }
 
@@ -616,9 +616,9 @@ class HelperModelResponseContext {
   }
 
   /**
-   * Get the lookup probe for the tools on the turn.
+   * Get the read-only probe for the tools on the turn.
    *
-   * @return {Object} Frozen object with `isLookup(name): boolean`; unknown names are false.
+   * @return {Object} Frozen object with `isReadOnly(name): boolean`; unknown names are false.
    */
   getTools() {
     const self = this;

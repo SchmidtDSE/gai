@@ -396,7 +396,7 @@ class Tool {
      * @private
      * @type {boolean}
      */
-    self._lookup = builder.getLookup();
+    self._readOnly = builder.getReadOnly();
     Object.freeze(self);
   }
 
@@ -473,11 +473,11 @@ class Tool {
   /**
    * Whether this tool is a pure read whose result depends only on its arguments.
    *
-   * @return {boolean} True if the tool is marked as a lookup.
+   * @return {boolean} True if the tool is marked as read-only.
    */
-  getIsLookup() {
+  getIsReadOnly() {
     const self = this;
-    return self._lookup;
+    return self._readOnly;
   }
 
   /**
@@ -742,7 +742,7 @@ class ToolBuilder {
      * @private
      * @type {boolean}
      */
-    self._lookup = false;
+    self._readOnly = false;
   }
 
   /**
@@ -816,13 +816,13 @@ class ToolBuilder {
   }
 
   /**
-   * Get whether the tool is a lookup.
+   * Get whether the tool is marked as read-only.
    *
    * @return {boolean} True if the tool is marked as a pure read.
    */
-  getLookup() {
+  getReadOnly() {
     const self = this;
-    return self._lookup;
+    return self._readOnly;
   }
 
   /**
@@ -913,18 +913,18 @@ class ToolBuilder {
   }
 
   /**
-   * Mark the tool as a lookup: a pure read whose result depends only on its arguments.
+   * Mark the tool as read-only: a pure read whose result depends only on its arguments.
    *
-   * Lookup tools are exempt from nothing by default; the marker exists so agent helper
+   * Read-only tools are exempt from nothing by default; the marker exists so agent helper
    * strategies may allow re-calling them with different arguments while suppressing repeated
    * identical ones. Defaults to false.
    *
-   * @param {boolean} flag True to mark the tool as a lookup.
+   * @param {boolean} flag True to mark the tool as read-only.
    */
-  setLookup(flag) {
+  setReadOnly(flag) {
     const self = this;
-    requireBoolean(flag, "Lookup");
-    self._lookup = flag;
+    requireBoolean(flag, "Read only");
+    self._readOnly = flag;
   }
 
   /**

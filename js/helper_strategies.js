@@ -147,7 +147,7 @@ function isAllFailure(entries) {
 /**
  * Helper strategy which answers repeated lookup calls with the earlier result.
  *
- * A lookup is a tool marked with ToolBuilder.setLookup(true) (or through MCP's readOnlyHint).
+ * A lookup is a tool marked with ToolBuilder.setReadOnly(true) (or through MCP's readOnlyHint).
  * A call whose arguments match an earlier successful lookup in the same turn is answered with a
  * synthetic result instead of running. Registered as an answer strategy.
  */
@@ -182,10 +182,10 @@ class RepeatedLookupHelperStrategy {
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
     const skipsStart = state.skips === undefined ? 0 : state.skips;
     let skips = skipsStart;
-    const isLookup = context.getTools().isLookup;
+    const isReadOnly = context.getTools().isReadOnly;
     const answers = [];
     for (const call of context.getToolCalls()) {
-      if (!isLookup(call.getName())) {
+      if (!isReadOnly(call.getName())) {
         continue;
       }
       const canon = canonicalArguments(call.getArguments());
@@ -835,7 +835,7 @@ class HelperStore {
    *
    * A lookup call whose arguments match an earlier successful lookup in the turn is answered
    * with a synthetic result instead of running; two skips in a turn end it as a checkpoint.
-   * Tools are marked as lookups with ToolBuilder.setLookup(true) or MCP's readOnlyHint.
+   * Tools are marked as lookups with ToolBuilder.setReadOnly(true) or MCP's readOnlyHint.
    *
    * @return {HelperStore} The store, for chaining.
    */

@@ -120,7 +120,7 @@ function buildBundleTests(label, api) {
       const toolBuilder = new api.ToolBuilder();
       toolBuilder.setName("read");
       toolBuilder.setDescription("Read something.");
-      toolBuilder.setLookup(true);
+      toolBuilder.setReadOnly(true);
       toolBuilder.setExecute(async () => {
         executions += 1;
         return "the value";

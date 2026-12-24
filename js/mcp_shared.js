@@ -765,7 +765,7 @@ function buildMcpTool(client, definition) {
   builder.setParams(definition.getInputSchema());
   builder.setExecute((args, signal) => client.callTool(name, args, signal));
   if (definition.getIsReadOnlyHint()) {
-    builder.setLookup(true);
+    builder.setReadOnly(true);
   }
   return builder.build();
 }

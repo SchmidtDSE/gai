@@ -279,7 +279,7 @@ Call order is stacking order — the recommended order is repair → detect → 
 | `addTextToolCall()` | Recovers `<tool_call>{...}</tool_call>` written into the reply text and runs it. |
 | `addEmptyReply()` | Re-asks a reply with no text and no tool calls, once per turn. |
 | `addAnnouncedCheck()` | Re-asks a final answer that announces a check it never ran, once per turn. |
-| `addRepeatedLookup()` | Answers a lookup called with the same arguments as an earlier success in the turn, instead of running it; marks entries `fromHelper: true`; two such skips end the turn as a resumable checkpoint. Lookups are marked with `ToolBuilder.setLookup(true)` or MCP's `readOnlyHint`. |
+| `addRepeatedLookup()` | Answers a lookup called with the same arguments as an earlier success in the turn, instead of running it; marks entries `fromHelper: true`; two such skips end the turn as a resumable checkpoint. Lookups are marked with `ToolBuilder.setReadOnly(true)` or MCP's `readOnlyHint`. |
 | `addSameResult()` | Ends the turn as a checkpoint after 8 unbroken rounds with the same call and the same result. Applies to all tools, including lookups. |
 | `addAllToolFailsNudge(message)` | Adds `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
 | `addStopOnFailedTurns(count, autoCheckpoint)` | Stops the turn after `count` consecutive all-failed rounds; `true` ends as a resumable checkpoint, `false` rejects with an error. |

@@ -94,6 +94,9 @@ const HELPER_CHECKPOINT_WRAP_UP = "A helper strategy asked to stop the turn. Sum
  * strategy requested the stop. */
 const HELPER_CHECKPOINT_STOP_ERROR = "Agent stopped by a helper strategy in the wrap-up round.";
 
+/** Start of the error for an unrecognized round processor state. */
+const UNKNOWN_ROUND_PROCESSOR_STATE = "Unknown round processor state: ";
+
 /**
  * Make the error for a turn that asked for more tools in its wrap-up round after a helper
  * strategy requested the stop.
@@ -319,7 +322,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  thinkingStart(turn) {
+  reportThinkingStart(turn) {
     const self = this;
     fireCallback(self._onThinkingStart, turn);
   }
@@ -329,7 +332,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  thinkingEnd(turn) {
+  reportThinkingEnd(turn) {
     const self = this;
     fireCallback(self._onThinkingEnd, turn);
   }
@@ -339,7 +342,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  reasoning(turn) {
+  reportReasoning(turn) {
     const self = this;
     fireCallback(self._onReasoning, turn);
   }
@@ -353,7 +356,7 @@ class AgentCallbacks {
    * @param {Turn} turn The turn.
    * @param {ToolRequest} request The request to approve or deny.
    */
-  toolProposal(turn, request) {
+  reportToolProposal(turn, request) {
     const self = this;
     fireCallback((x, y) => self._proposeOrDeny(x, y), turn, request);
   }
@@ -382,7 +385,7 @@ class AgentCallbacks {
    * @param {Turn} turn The turn.
    * @param {ToolRequest} request The request about to run.
    */
-  toolExecuting(turn, request) {
+  reportToolExecuting(turn, request) {
     const self = this;
     fireCallback(self._onToolExecuting, turn, request);
   }
@@ -392,7 +395,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  toolResults(turn) {
+  reportToolResults(turn) {
     const self = this;
     fireCallback(self._onToolResults, turn);
   }
@@ -402,7 +405,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  response(turn) {
+  reportResponse(turn) {
     const self = this;
     fireCallback(self._onResponse, turn);
   }
@@ -412,7 +415,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  error(turn) {
+  reportError(turn) {
     const self = this;
     fireCallback(self._onError, turn);
   }
@@ -422,7 +425,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  retry(turn) {
+  reportRetry(turn) {
     const self = this;
     fireCallback(self._onRetry, turn);
   }
@@ -432,7 +435,7 @@ class AgentCallbacks {
    *
    * @param {Turn} turn The turn.
    */
-  checkpoint(turn) {
+  reportCheckpoint(turn) {
     const self = this;
     fireCallback(self._onCheckpoint, turn);
   }
@@ -1024,6 +1027,443 @@ class AgentTurnResponseBuilder {
   }
 }
 
+/** States of the call-answer automaton. */
+const STATE_CALL_ANSWER_CALL = 0;
+const STATE_CALL_ANSWER_SUCCESS = 1;
+const STATE_CALL_ANSWER_CANCELLED = 2;
+
+/** Start of the error for an unrecognized call-answer automaton state. */
+const UNKNOWN_CALL_ANSWER_STATE = "Unknown call-answer automaton state: ";
+
+/**
+ * One call answered by the automaton.
+ *
+ * Holds the values the `answerCall` callback needs for one requested call.
+ *
+ * @private
+ */
+class CallAnswerAutomatonCall {
+  /**
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {ToolRequestAndCall} pair The request (empty when it cannot run) and the call.
+   * @param {AbortSignal} signal Signal of the turn, aborted on cancel or call timeout.
+   * @param {Optional<string>} syntheticText A helper strategy's synthetic answer, if any.
+   */
+  constructor(turn, pair, signal, syntheticText) {
+    const self = this;
+    /**
+     * Turn passed to callbacks.
+     *
+     * @private
+     * @type {Turn}
+     */
+    self._turn = turn;
+    /**
+     * The prepared call.
+     *
+     * @private
+     * @type {PreparedToolCall}
+     */
+    self._prepared = pair.getCall();
+    /**
+     * Request for the call, empty when it cannot run.
+     *
+     * @private
+     * @type {Optional<ToolRequest>}
+     */
+    self._request = pair.getRequest();
+    /**
+     * Signal of the turn, aborted on cancel or call timeout.
+     *
+     * @private
+     * @type {AbortSignal}
+     */
+    self._signal = signal;
+    /**
+     * Synthetic answer for the call, if any.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._syntheticText = syntheticText;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the turn passed to callbacks.
+   *
+   * @return {Turn} The turn.
+   */
+  getTurn() {
+    const self = this;
+    return self._turn;
+  }
+
+  /**
+   * Get the prepared call.
+   *
+   * @return {PreparedToolCall} The call.
+   */
+  getPrepared() {
+    const self = this;
+    return self._prepared;
+  }
+
+  /**
+   * Get the request for the call.
+   *
+   * @return {Optional<ToolRequest>} The request, empty if it cannot run.
+   */
+  getRequest() {
+    const self = this;
+    return self._request;
+  }
+
+  /**
+   * Get the signal of the turn.
+   *
+   * @return {AbortSignal} The signal.
+   */
+  getSignal() {
+    const self = this;
+    return self._signal;
+  }
+
+  /**
+   * Get the synthetic answer for the call.
+   *
+   * @return {Optional<string>} The synthetic answer, empty if there is none.
+   */
+  getSyntheticText() {
+    const self = this;
+    return self._syntheticText;
+  }
+}
+
+/**
+ * Outcome of one sweep of the automaton.
+ *
+ * Carries what the `recordRoundOutcome` callback needs after every call is answered (or the
+ * turn is cancelled): the conversation with the tool messages, the answered calls' log entries
+ * and the round number.
+ *
+ * @private
+ */
+class CallAnswerAutomatonOutcome {
+  /**
+   * @param {TurnState} state State of the turn.
+   * @param {Array<Object>} messages The conversation with the answered calls' tool messages.
+   * @param {Array<Object>} entries The answered calls' log entries.
+   * @param {number} round Number of the round starting at 1.
+   */
+  constructor(state, messages, entries, round) {
+    const self = this;
+    /**
+     * State of the turn.
+     *
+     * @private
+     * @type {TurnState}
+     */
+    self._state = state;
+    /**
+     * The conversation with the answered calls' tool messages appended.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._messages = messages;
+    /**
+     * The answered calls' log entries.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._entries = entries;
+    /**
+     * Number of the round starting at 1.
+     *
+     * @private
+     * @type {number}
+     */
+    self._round = round;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the state of the turn.
+   *
+   * @return {TurnState} The state.
+   */
+  getState() {
+    const self = this;
+    return self._state;
+  }
+
+  /**
+   * Get the conversation with the answered calls' tool messages appended.
+   *
+   * @return {Array<Object>} The conversation.
+   */
+  getMessages() {
+    const self = this;
+    return self._messages;
+  }
+
+  /**
+   * Get the answered calls' log entries.
+   *
+   * @return {Array<Object>} The entries, in answer order.
+   */
+  getEntries() {
+    const self = this;
+    return self._entries.slice();
+  }
+
+  /**
+   * Get the number of the round.
+   *
+   * @return {number} The round, starting at 1.
+   */
+  getRound() {
+    const self = this;
+    return self._round;
+  }
+}
+
+/**
+ * Automaton which answers the tool calls of one round in order.
+ *
+ * Mirrors `RoundProcessor`: states, a handler per state and a `run` loop. The calls are
+ * answered in order; before each call the turn is checked for cancellation so calls after a
+ * cancel (or approval denial) are skipped. Two terminal states: `STATE_CALL_ANSWER_SUCCESS`
+ * (every call answered, the turn was not cancelled) and `STATE_CALL_ANSWER_CANCELLED`. A tool
+ * already running is aborted through the signal given to it, and its call is logged as a
+ * failure like any other.
+ *
+ * @private
+ */
+class CallAnswerAutomaton {
+  /**
+   * @param {TurnState} state State of the turn.
+   * @param {Turn} turn Turn passed to callbacks.
+   * @param {Array<Object>} messages Conversation the answered calls extend.
+   * @param {Array<ToolRequestAndCall>} pairs One pair per call, the request empty where it
+   *     cannot run.
+   * @param {Map<string, string>} answers Synthetic answers by call id.
+   * @param {number} round Number of the round starting at 1.
+   * @param {function(CallAnswerAutomatonCall): Promise<Object>} answerCall Answer one call.
+   * @param {function(CallAnswerAutomatonOutcome): void} recordRoundOutcome Called with the
+   *     outcome once the sweep settles.
+   */
+  constructor(state, turn, messages, pairs, answers, round, answerCall, recordRoundOutcome) {
+    const self = this;
+    /**
+     * State of the turn.
+     *
+     * @private
+     * @type {TurnState}
+     */
+    self._state = state;
+    /**
+     * Turn passed to callbacks.
+     *
+     * @private
+     * @type {Turn}
+     */
+    self._turn = turn;
+    /**
+     * Conversation the answered calls extend.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._messages = messages;
+    /**
+     * The pairs to answer, in order.
+     *
+     * @private
+     * @type {Array<ToolRequestAndCall>}
+     */
+    self._pairs = pairs;
+    /**
+     * Synthetic answers by call id.
+     *
+     * @private
+     * @type {Map<string, string>}
+     */
+    self._answers = answers;
+    /**
+     * Number of the round starting at 1.
+     *
+     * @private
+     * @type {number}
+     */
+    self._round = round;
+    /**
+     * Answer one call.
+     *
+     * @private
+     * @type {function(CallAnswerAutomatonCall): Promise<Object>}
+     */
+    self._answerCall = answerCall;
+    /**
+     * Called with the outcome once the sweep settles.
+     *
+     * @private
+     * @type {function(CallAnswerAutomatonOutcome): void}
+     */
+    self._recordRoundOutcome = recordRoundOutcome;
+    /**
+     * The answered calls' log entries, in answer order.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._entries = [];
+    /**
+     * The tool messages the automaton appended, in answer order.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._toolMessages = [];
+    /**
+     * Number of the next pair to answer.
+     *
+     * @private
+     * @type {number}
+     */
+    self._index = 0;
+    /**
+     * Current state of the automaton.
+     *
+     * @private
+     * @type {number}
+     */
+    self._current = STATE_CALL_ANSWER_CALL;
+    /**
+     * Handler per state.
+     *
+     * @private
+     * @type {Object<number, function(): Promise<number>|number>}
+     */
+    self._handlers = {
+      [STATE_CALL_ANSWER_CALL]: () => self._processCall(),
+    };
+  }
+
+  /**
+   * Determine if the automaton has settled.
+   *
+   * @return {boolean} True if the turn is cancelled or every call is answered.
+   */
+  getIsDone() {
+    const self = this;
+    return self._current === STATE_CALL_ANSWER_SUCCESS ||
+      self._current === STATE_CALL_ANSWER_CANCELLED;
+  }
+
+  /**
+   * Get the answered calls' log entries.
+   *
+   * @return {Array<Object>} The entries, in answer order.
+   */
+  getEntries() {
+    const self = this;
+    return self._entries.slice();
+  }
+
+  /**
+   * Get the tool messages the automaton appended.
+   *
+   * @return {Array<Object>} The tool messages, in answer order.
+   */
+  getMessages() {
+    const self = this;
+    return self._toolMessages.slice();
+  }
+
+  /**
+   * Run the automaton until the turn is cancelled or every call is answered.
+   *
+   * @return {Promise<void>} Resolves once the sweep settles.
+   */
+  async run() {
+    const self = this;
+    while (!self.getIsDone()) {
+      const handler = self._handlers[self._current];
+      if (handler === undefined) {
+        throw new Error([UNKNOWN_CALL_ANSWER_STATE, self._current, "."].join(""));
+      }
+      self._current = await handler();
+    }
+    self._recordRoundOutcome(new CallAnswerAutomatonOutcome(
+      self._state,
+      self._messages,
+      self._entries,
+      self._round,
+    ));
+  }
+
+  /**
+   * Answer one pair, or settle the round.
+   *
+   * @private
+   * @return {Promise<number>} The next state.
+   */
+  _processCall() {
+    const self = this;
+    if (self._state.isCancelled()) {
+      return STATE_CALL_ANSWER_CANCELLED;
+    } else if (self._index >= self._pairs.length) {
+      return STATE_CALL_ANSWER_SUCCESS;
+    }
+    const pair = self._pairs[self._index];
+    self._index += 1;
+    const prepared = pair.getCall();
+    const syntheticText = self._getSyntheticTextMaybe(prepared);
+    const signal = self._state.getSignal();
+    const call = new CallAnswerAutomatonCall(self._turn, pair, signal, syntheticText);
+    return self._answerCall(call).then((entry) => self._recordCall(entry));
+  }
+
+  /**
+   * Get a helper strategy's synthetic answer for a call, if any.
+   *
+   * @private
+   * @param {PreparedToolCall} prepared The call.
+   * @return {Optional<string>} The synthetic answer, empty if there is none.
+   */
+  _getSyntheticTextMaybe(prepared) {
+    const self = this;
+    const callId = prepared.getCall().getId();
+    const maybe = self._answers.get(callId);
+    return maybe === undefined ? makeEmpty() : makeOptionalOf(maybe);
+  }
+
+  /**
+   * Record one answered call: log the entry, append the tool message and count it.
+   *
+   * @private
+   * @param {Object} entry The answered call's log entry.
+   * @return {number} The next state.
+   */
+  _recordCall(entry) {
+    const self = this;
+    self._entries.push(entry);
+    const message = {role: "tool", tool_call_id: entry.id, content: entry.result};
+    self._toolMessages.push(message);
+    self._messages.push(message);
+    self._state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
+    self._state.addToolCalls(1);
+    if (self._state.isCancelled()) {
+      return STATE_CALL_ANSWER_CANCELLED;
+    } else {
+      return STATE_CALL_ANSWER_CALL;
+    }
+  }
+}
+
 /**
  * Automaton which turns a model response into a round outcome.
  *
@@ -1069,13 +1509,23 @@ class RoundProcessor {
   }
 
   /**
+   * Determine if the automaton has settled.
+   *
+   * @return {boolean} True if the automaton is in STATE_DONE.
+   */
+  getIsDone() {
+    const self = this;
+    return self._current === STATE_DONE;
+  }
+
+  /**
    * Run the automaton until the outcome settles.
    *
    * @return {Promise<AgentTurnResponse>} The outcome of the round.
    */
   async run() {
     const self = this;
-    while (self._current !== STATE_DONE) {
+    while (!self.getIsDone()) {
       self._current = await self._step();
     }
     return self._response;
@@ -1090,7 +1540,7 @@ class RoundProcessor {
     const self = this;
     const handler = self._handlers[self._current];
     if (handler === undefined) {
-      throw new Error(`Unknown round processor state: ${self._current}.`);
+      throw new Error([UNKNOWN_ROUND_PROCESSOR_STATE, self._current, "."].join(""));
     }
     return handler();
   }
@@ -1212,7 +1662,9 @@ class RoundProcessor {
       self._response = builder.build();
       return STATE_DONE;
     } else {
-      const note = self._modelResponse.getContent().getValueOrDefault("") + LENGTH_LIMIT_NOTE;
+      const contentMaybe = self._modelResponse.getContent();
+      const content = contentMaybe.getValueOrDefault("");
+      const note = content + LENGTH_LIMIT_NOTE;
       builder.setContent(note);
       self._modelResponse = builder.build();
       return STATE_TOOLS_PENDING;
@@ -1251,25 +1703,49 @@ class RoundProcessor {
     self._modelResponse = outcome.getResponse();
     self._effectiveToolCalls = makeOptionalOf(outcome.getToolCalls());
     self._agent._addHelperMessages(self._state, self._messages, outcome.getAdditions());
-    const reprompt = outcome.getReprompt();
-    if (reprompt.getIsPresent()) {
-      const message = {role: "user", content: reprompt.getValue()};
-      self._messages.push(message);
-      self._state.addAddition(message);
-      self._state.recordRoundOutcome(false);
-      return STATE_RESPONSE_BUILD;
-    }
+    return outcome.getReprompt().doIf(
+      (message) => self._processToolsPendingReprompt(message),
+      () => self._processToolsPendingOriginal(outcome),
+    );
+  }
+
+  /**
+   * Add the re-ask message a helper strategy asked for and end the round without tools.
+   *
+   * @private
+   * @param {string} message The re-ask message.
+   * @return {number} STATE_RESPONSE_BUILD.
+   */
+  _processToolsPendingReprompt(message) {
+    const self = this;
+    const addition = {role: "user", content: message};
+    self._messages.push(addition);
+    self._state.addAddition(addition);
+    self._state.recordRoundOutcome(false);
+    return STATE_RESPONSE_BUILD;
+  }
+
+  /**
+   * Log the model output and run any tool calls of the round.
+   *
+   * @private
+   * @param {HelperModelResponseOutcome} outcome The outcome the helper strategies produced.
+   * @return {Promise<number>} STATE_RESPONSE_BUILD.
+   */
+  async _processToolsPendingOriginal(outcome) {
+    const self = this;
     const toolCalls = self._getToolCalls();
     self._agent._recordModelOutput(self._state, self._turn, self._modelResponse, toolCalls);
     if (toolCalls.length > 0 && !self._plan.isFinal()) {
       const content = self._modelResponse.getContent().getValueOrDefault("");
+      const answers = outcome.getAnswers();
       await self._agent._runToolCalls(
         self._state,
         self._turn,
         self._messages,
         content,
         toolCalls,
-        makeOptionalOf(outcome.getAnswers()),
+        makeOptionalOf(answers),
         self._round,
       );
     }
@@ -1646,16 +2122,16 @@ class Agent {
   }
 
   /**
-   * Determine if a tool is marked as a lookup.
+   * Determine if a tool is marked as read-only.
    *
    * @private
    * @param {string} name The tool's name.
-   * @return {boolean} True if the tool exists and is marked as a lookup.
+   * @return {boolean} True if the tool exists and is marked as read-only.
    */
-  _lookupProbe(name) {
+  _getToolIsReadOnly(name) {
     const self = this;
     const tool = self._toolsByName.get(name);
-    return tool !== undefined && tool.getIsLookup();
+    return tool !== undefined && tool.getIsReadOnly();
   }
 
   /**
@@ -2013,7 +2489,7 @@ class Agent {
     const self = this;
     const responseBuilder = new AgentTurnResponseBuilder();
     responseBuilder.setPlan(plan);
-    self._callbacks.thinkingStart(turn);
+    self._callbacks.reportThinkingStart(turn);
     try {
       const toSend = self._getMessagesToSend(state, messages, plan);
       const prompt = self._model._sendConversation(
@@ -2029,7 +2505,7 @@ class Agent {
     } catch (e) {
       responseBuilder.setError(makeErrorIfNone(e));
     }
-    self._callbacks.thinkingEnd(turn);
+    self._callbacks.reportThinkingEnd(turn);
 
     return responseBuilder.build();
   }
@@ -2044,7 +2520,7 @@ class Agent {
   _onModelRetry(state, turn) {
     const self = this;
     state.addRetry();
-    self._callbacks.retry(turn);
+    self._callbacks.reportRetry(turn);
   }
 
   /**
@@ -2102,7 +2578,7 @@ class Agent {
 
     getResponseReasoning(modelResponse).doIfPresent((reasoning) => {
       state.addResponse(new TurnResponse(TurnResponseType.REASONING, reasoning));
-      self._callbacks.reasoning(turn);
+      self._callbacks.reportReasoning(turn);
     });
 
     const hasNoToolCalls = toolCalls.length === 0;
@@ -2343,9 +2819,9 @@ class Agent {
       state.setConversation([...messages, summary]);
     }
     state.resolve();
-    self._callbacks.response(turn);
+    self._callbacks.reportResponse(turn);
     if (isCheckpoint) {
-      self._callbacks.checkpoint(turn);
+      self._callbacks.reportCheckpoint(turn);
     }
     return true;
   }
@@ -2375,15 +2851,15 @@ class Agent {
    */
   _generateStopError(state) {
     const self = this;
-    if (!self._getIsLimitReached(state)) {
-      return makeHelperCheckpointStopError();
-    } else {
+    if (self._getIsLimitReached(state)) {
       return new Error([
         AGENT_STOP_LIMIT_ERROR_START,
         self._turnMaxTools.getValue(),
         AGENT_STOP_LIMIT_ERROR_END,
       ].join(" "),
       );
+    } else {
+      return makeHelperCheckpointStopError();
     }
   }
 
@@ -2398,7 +2874,7 @@ class Agent {
    */
   _resolveStateTurnContinues(state, turn, response) {
     const self = this;
-    self._callbacks.toolResults(turn);
+    self._callbacks.reportToolResults(turn);
     return false;
   }
 
@@ -2416,7 +2892,7 @@ class Agent {
     const error = errorMaybe.getValue();
     state.setError(error);
     state.reject(error);
-    self._callbacks.error(turn);
+    self._callbacks.reportError(turn);
   }
 
   /**
@@ -2589,7 +3065,7 @@ class Agent {
     const live = pairs.map((x) => x.getRequest())
       .filter((x) => x.getIsPresent())
       .map((x) => x.getValue());
-    live.forEach((x) => self._callbacks.toolProposal(turn, x));
+    live.forEach((x) => self._callbacks.reportToolProposal(turn, x));
     await Promise.all(live.map((x) => x._getDecision()));
     live.forEach((x) => state.clearPending(x));
   }
@@ -2605,7 +3081,7 @@ class Agent {
     const self = this;
     denied.forEach((x) => {
       const text = makeBuiltInError(self._getDeniedText(x.getRequest().getValue()));
-      const entry = self._makeEntry(x.getCall(), text, true);
+      const entry = self._makeEntry(x.getCall(), text, true, false);
       state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
     });
   }
@@ -2641,28 +3117,28 @@ class Agent {
    */
   async _answerCalls(state, turn, messages, pairs, answers, round) {
     const self = this;
-    const entries = [];
-    for (const pair of pairs) {
-      if (!state.isCancelled()) {
-        const prepared = pair.getCall();
-        const callId = prepared.getCall().getId();
-        const syntheticText = answers.has(callId) ?
-          makeOptionalOf(answers.get(callId)) :
-          makeEmpty();
-        const entry = await self._answerCall(
-          turn,
-          prepared,
-          pair.getRequest(),
-          state.getSignal(),
-          syntheticText,
-        );
-        entries.push(entry);
-        messages.push({role: "tool", tool_call_id: entry.id, content: entry.result});
-        state.addResponse(new TurnResponse(TurnResponseType.TOOL_CALL, JSON.stringify(entry)));
-        state.addToolCalls(1);
-      }
-    }
-    self._recordRoundOutcome(state, messages, entries, round);
+    const automaton = new CallAnswerAutomaton(
+      state,
+      turn,
+      messages,
+      pairs,
+      answers,
+      round,
+      (call) => self._answerCall(
+        call.getTurn(),
+        call.getPrepared(),
+        call.getRequest(),
+        call.getSignal(),
+        call.getSyntheticText(),
+      ),
+      (outcome) => self._recordRoundOutcome(
+        outcome.getState(),
+        outcome.getMessages(),
+        outcome.getEntries(),
+        outcome.getRound(),
+      ),
+    );
+    await automaton.run();
   }
 
   /**
@@ -2723,13 +3199,14 @@ class Agent {
     if (syntheticText.getIsPresent()) {
       return self._makeEntry(prepared, syntheticText.getValue(), false, true);
     } else if (prepared.getError().getIsPresent()) {
-      return self._makeEntry(prepared, makeBuiltInError(prepared.getError().getValue()), true);
+      const text = makeBuiltInError(prepared.getError().getValue());
+      return self._makeEntry(prepared, text, true, false);
     } else if (!request.getIsPresent()) {
-      return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true);
+      return self._makeEntry(prepared, makeBuiltInError(LIMIT_TEXT), true, false);
     } else {
-      self._callbacks.toolExecuting(turn, request.getValue());
+      self._callbacks.reportToolExecuting(turn, request.getValue());
       const result = await prepared.getTool().getValue().run(prepared.getArguments(), signal);
-      return self._makeEntry(prepared, result.getText(), result.getIsError());
+      return self._makeEntry(prepared, result.getText(), result.getIsError(), false);
     }
   }
 
@@ -2752,7 +3229,7 @@ class Agent {
       arguments: prepared.getLoggedArguments(),
       result: self._truncateToolResult(result),
       error: isError,
-      fromHelper: fromHelper === undefined ? false : fromHelper,
+      fromHelper,
     });
   }
 
@@ -2827,17 +3304,20 @@ class Agent {
       HELPER_ON_MODEL_RESPONSE_FAILED,
     );
     const turnMaxTools = self._turnMaxTools;
-    const lookupProbe = self._lookupProbe.bind(self);
-    runner.run(builder, () => new HelperModelResponseContext(
-      builder.getState(),
-      builder.getRound(),
-      builder.getPlan(),
-      builder.getContent(),
-      builder.getToolCalls(),
-      builder.getFinishReason(),
-      turnMaxTools,
-      lookupProbe,
-    ));
+    const readOnlyProbe = self._getToolIsReadOnly.bind(self);
+    runner.run(
+      builder,
+      () => new HelperModelResponseContext(
+        builder.getState(),
+        builder.getRound(),
+        builder.getPlan(),
+        builder.getContent(),
+        builder.getToolCalls(),
+        builder.getFinishReason(),
+        turnMaxTools,
+        readOnlyProbe,
+      ),
+    );
     return builder.build(modelResponse);
   }
 
@@ -2870,8 +3350,10 @@ class Agent {
     );
     const builder = new HelperToolRoundBuilder(state, messages);
     const turnMaxTools = self._turnMaxTools;
-    runner.run(builder, () =>
-      new HelperToolRoundContext(state, round, entries, turnMaxTools));
+    runner.run(
+      builder,
+      () => new HelperToolRoundContext(state, round, entries, turnMaxTools),
+    );
   }
 
   /**

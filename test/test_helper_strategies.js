@@ -46,10 +46,10 @@ function toolBody(name, id, args) {
  * @param {string} name Tool name.
  * @param {string} result Result text on each call.
  * @param {Array<number>} [counter] Optional counter incremented on each execute.
- * @param {boolean} [lookup] True to mark the tool as a lookup.
+ * @param {boolean} [readOnly] True to mark the tool as read-only.
  * @return {Object} The built tool.
  */
-function makeEchoTool(name, result, counter, lookup) {
+function makeEchoTool(name, result, counter, readOnly) {
   const builder = new ToolBuilder();
   builder.setName(name);
   builder.setDescription("Echoes a fixed result.");
@@ -59,8 +59,8 @@ function makeEchoTool(name, result, counter, lookup) {
     }
     return result;
   });
-  if (lookup) {
-    builder.setLookup(true);
+  if (readOnly) {
+    builder.setReadOnly(true);
   }
   return builder.build();
 }
@@ -406,7 +406,7 @@ function buildHelperStrategyTests() {
           throw new Error("boom");
         });
         failing.setOnError(() => "it failed");
-        failing.setLookup(true);
+        failing.setReadOnly(true);
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "lookup", arguments: {}}]},
           {toolCalls: [{id: "call_2", name: "lookup", arguments: {}}]},
@@ -669,10 +669,10 @@ function buildHelperStrategyTests() {
       builder.setEndpoint("https://example.com/mcp");
       builder.setTransportStrategy(makeMcpMock({}));
       const client = builder.build();
-      assert.true(client.buildTool(annotated).getIsLookup(),
+      assert.true(client.buildTool(annotated).getIsReadOnly(),
         "readOnlyHint sets the lookup flag");
-      assert.false(client.buildTool(plain).getIsLookup());
-      assert.false(client.buildTool(bare).getIsLookup());
+      assert.false(client.buildTool(plain).getIsReadOnly());
+      assert.false(client.buildTool(bare).getIsReadOnly());
     });
   });
 }
