@@ -508,7 +508,7 @@ Each adder validates its strategy at registration time (plain object; the phase'
 - `getToolCalls(): Array<ToolCall>` — raw, including malformed arguments.
 - `getFinishReason(): Optional<string>`.
 - `getPlan(): RoundPlan` — wrap-up (final) round or not, and the round number.
-- `getBudget(): {toolCallsRemaining, failedRoundStreak}`.
+- `getBudget(): HelperStrategyBudgetState` — an immutable snapshot with `getToolCallsRemaining()` and `getFailedRoundStreak()`.
 - `getTools(): {isLookup(name): boolean}` — lookup marking below.
 - `getState(): object` — a fresh, mutable per-turn state bag (below).
 

@@ -71,18 +71,56 @@ function requireHookString(value, what, label) {
 }
 
 /**
- * Make the frozen budget snapshot handed to strategies at both seams.
+ * Immutable snapshot of the turn budget handed to helper strategies.
+ *
+ * Taken when the context is built, so strategies see a consistent view of the turn even as
+ * the round proceeds. `toolCallsRemaining` is Infinity when no cap is set.
  *
  * @private
- * @param {Optional<number>} turnMaxTools Most tool calls allowed in the turn, if any.
- * @param {TurnState} state State holding the counts of the turn.
- * @return {Object} Frozen `{toolCallsRemaining, failedRoundStreak}`.
  */
-function makeBudgetSnapshot(turnMaxTools, state) {
-  return Object.freeze({
-    toolCallsRemaining: calculateToolCallsRemaining(turnMaxTools, state),
-    failedRoundStreak: state.getFailedRounds(),
-  });
+class HelperStrategyBudgetState {
+  /**
+   * @param {Optional<number>} turnMaxTools Most tool calls allowed in the turn, if any.
+   * @param {TurnState} state State holding the counts of the turn.
+   */
+  constructor(turnMaxTools, state) {
+    const self = this;
+    /**
+     * Tool calls the turn may still answer, or Infinity when there is no maximum.
+     *
+     * @private
+     * @type {number}
+     */
+    self._toolCallsRemaining = calculateToolCallsRemaining(turnMaxTools, state);
+    /**
+     * Consecutive rounds in which every answered call failed.
+     *
+     * @private
+     * @type {number}
+     */
+    self._failedRoundStreak = state.getFailedRounds();
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the tool calls the turn may still answer.
+   *
+   * @return {number} The remaining tool calls, or Infinity when there is no maximum.
+   */
+  getToolCallsRemaining() {
+    const self = this;
+    return self._toolCallsRemaining;
+  }
+
+  /**
+   * Get the running streak of all-failed rounds.
+   *
+   * @return {number} The streak length, 0 for no streak.
+   */
+  getFailedRoundStreak() {
+    const self = this;
+    return self._failedRoundStreak;
+  }
 }
 
 /**
@@ -391,19 +429,12 @@ class HelperModelResponseContext {
      */
     self._round = round;
     /**
-     * State of the turn at the time the context was built.
+     * Snapshot of the turn budget, taken when the context was built.
      *
      * @private
-     * @type {TurnState}
+     * @type {HelperStrategyBudgetState}
      */
-    self._budgetState = state;
-    /**
-     * Most tool calls allowed in the turn, if any.
-     *
-     * @private
-     * @type {Optional<number>}
-     */
-    self._turnMaxTools = turnMaxTools;
+    self._budget = new HelperStrategyBudgetState(turnMaxTools, state);
     /**
      * Lookup probe for the tools on the turn.
      *
@@ -481,13 +512,13 @@ class HelperModelResponseContext {
   /**
    * Get a snapshot of the turn budget.
    *
-   * The returned object is frozen; `toolCallsRemaining` is Infinity when the turn has no cap.
+   * `getToolCallsRemaining()` is Infinity when the turn has no cap.
    *
-   * @return {Object} Frozen `{toolCallsRemaining, failedRoundStreak}`.
+   * @return {HelperStrategyBudgetState} The snapshot taken when the context was built.
    */
   getBudget() {
     const self = this;
-    return makeBudgetSnapshot(self._turnMaxTools, self._budgetState);
+    return self._budget;
   }
 
   /**
@@ -540,19 +571,12 @@ class HelperToolRoundContext {
      */
     self._round = round;
     /**
-     * State of the turn at the time the context was built.
+     * Snapshot of the turn budget, taken when the context was built.
      *
      * @private
-     * @type {TurnState}
+     * @type {HelperStrategyBudgetState}
      */
-    self._budgetState = state;
-    /**
-     * Most tool calls allowed in the turn, if any.
-     *
-     * @private
-     * @type {Optional<number>}
-     */
-    self._turnMaxTools = turnMaxTools;
+    self._budget = new HelperStrategyBudgetState(turnMaxTools, state);
     /**
      * Per-turn mutable bag for helper strategies.
      *
@@ -589,11 +613,13 @@ class HelperToolRoundContext {
   /**
    * Get a snapshot of the turn budget.
    *
-   * @return {Object} Frozen `{toolCallsRemaining, failedRoundStreak}`.
+   * `getToolCallsRemaining()` is Infinity when the turn has no cap.
+   *
+   * @return {HelperStrategyBudgetState} The snapshot taken when the context was built.
    */
   getBudget() {
     const self = this;
-    return makeBudgetSnapshot(self._turnMaxTools, self._budgetState);
+    return self._budget;
   }
 
   /**

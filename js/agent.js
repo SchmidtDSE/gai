@@ -2387,8 +2387,7 @@ class Agent {
 
     if (state.isCancelled()) {
       return responseBuilder.build();
-    } else if (state.getHelperStopError().getIsPresent() &&
-        !self._getIsLimitReached(state)) {
+    } else if (self._getShouldRejectForHelperStop(state)) {
       responseBuilder.setError(state.getHelperStopError().getValue());
       return responseBuilder.build();
     } else {
@@ -2709,6 +2708,22 @@ class Agent {
     const self = this;
     const maxMaybe = self._turnMaxTools;
     return maxMaybe.getIsPresent() && state.getToolCallCount() >= maxMaybe.getValue();
+  }
+
+  /**
+   * Determine if a helper strategy asked the turn to stop with an error.
+   *
+   * The turn max tools limit wins a tie: at the limit the turn wraps up as a resumable
+   * checkpoint instead of rejecting with the helper's error, so a helper stop error only
+   * rejects the turn before the limit is reached.
+   *
+   * @private
+   * @param {TurnState} state State of the turn.
+   * @return {boolean} True when the turn should reject with the helper's stop error now.
+   */
+  _getShouldRejectForHelperStop(state) {
+    const self = this;
+    return state.getHelperStopError().getIsPresent() && !self._getIsLimitReached(state);
   }
 
   /**

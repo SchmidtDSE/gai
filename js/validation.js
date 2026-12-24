@@ -581,6 +581,51 @@ function tryParseJson(text) {
 }
 
 /**
+ * Canonical JSON text for a JSON value, with object keys sorted recursively.
+ *
+ * Used to compare two tool calls for identical arguments, ignoring key order, so a model
+ * re-sending the same call compares equal to the original. Returns null for values which
+ * are not JSON (the caller treats null as "never matches").
+ *
+ * @param {*} value The parsed value.
+ * @return {string|null} Canonical text, or null when value is not JSON-serializable.
+ */
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    const parts = value.map(canonicalJson);
+    if (parts.includes(null)) {
+      return null;
+    }
+    return `[${parts.join(",")}]`;
+  } else if (isPlainObject(value)) {
+    const parts = [];
+    for (const key of Object.keys(value).sort()) {
+      const part = canonicalJson(value[key]);
+      if (part === null) {
+        return null;
+      }
+      parts.push(`${JSON.stringify(key)}:${part}`);
+    }
+    return `{${parts.join(",")}}`;
+  } else if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+    return JSON.stringify(value);
+  } else {
+    return null;
+  }
+}
+
+/**
+ * Canonical arguments text for a raw JSON arguments string.
+ *
+ * @param {string} raw Raw JSON text of the arguments.
+ * @return {string|null} Canonical text, or null when the arguments are not valid JSON.
+ */
+function canonicalArguments(raw) {
+  const parsed = tryParseJson(getStringOrDefault(raw, "{}", false));
+  return parsed.getIsValid() ? canonicalJson(parsed.getValue()) : null;
+}
+
+/**
  * Parse JSON text, falling back to a default value if it is not valid JSON.
  *
  * @example
@@ -914,6 +959,8 @@ function raceAbort(promise, signal) {
 
 export {
   AgentToolChoice,
+  canonicalArguments,
+  canonicalJson,
 
   DEFAULT_TIMER,
   JsonParseResult,
