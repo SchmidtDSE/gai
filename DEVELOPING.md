@@ -97,15 +97,17 @@ This writes `_site-docs/jsdoc/` (JSDoc, configured in `jsdoc.json`). `bash ./sup
 **`getState()`** returns a fresh, mutable per-turn bag keyed by the strategy; it is never carried across `resume()`. Key your own slice (`state.myKey = ...`) and guard for it being absent.
 
 **Phase order** (fixed; registration order only breaks ties within a phase):
- - Hook 1: repair → answer → reprompt → addition → checkpoint.
- - Hook 2: addition → checkpoint.
+ - Hook 1: repair -> answer -> reprompt -> addition -> checkpoint.
+ - Hook 2: addition -> checkpoint.
 
 **Return values per phase.**
- - `addRewriteStrategy` — an array of rewrite objects `{content?, toolCalls?}` (possibly empty). `content` may be a string (`""` for no text) or `null`; `toolCalls` must be an array of `ToolCall`. Compose in registration order.
- - `addAnswerStrategy` — an array of answer objects `{callId, text}` (possibly empty). Answer the call with a synthetic result without executing it; it flows through the normal `{role: "tool"}` path, counts toward the turn's budget, and the log entry carries `fromHelper: true`. The call id must name a call of the round. Only at hook 1.
+ - `addRewriteStrategy` — an array of `RewriteValue` (possibly empty). `content` is `Optional<string>` (absent for no change; `makeOptionalOf("")` clears the text); `toolCalls` is `Optional<Array<ToolCall>>` (absent for no change). Compose in registration order.
+ - `addAnswerStrategy` — an array of `AnswerValue` (possibly empty). Answer the call with a synthetic result without executing it; it flows through the normal `{role: "tool"}` path, counts toward the turn's budget, and the log entry carries `fromHelper: true`. The call id must name a call of the round. Only at hook 1.
  - `addRepromptStrategy` — an array of non-empty strings (the re-ask message(s)), possibly empty. The first message takes effect; appends the message as a transient user message (never recorded in history) and re-asks the model instead of running this round's calls. Ignored on the wrap-up round; at most one re-prompt takes effect per round (first registered wins). Re-prompt rounds consume no tool budget and reset the failed-round streak. Strategies must bound themselves — there is no hidden cap; the backstop is the caller's `cancel()`.
  - `addAdditionStrategy` — an array of non-empty strings, possibly empty. Each message is appended as a transient user message without re-asking; accumulates in registration order.
- - `addCheckpointStrategy` — an array of `true` (end the turn via the wrap-up round as a resumable checkpoint, like the tool-call limit) and/or `{error: string}` (reject the turn immediately with that error, without another model call), possibly empty. First registered wins; the turn-max-tools limit wins a tie; ignored once the turn is cancelled or denied.
+ - `addCheckpointStrategy` — an array of `CheckpointValue` (possibly empty): a `CheckpointValue` with an empty error ends the turn via the wrap-up round as a resumable checkpoint (like the tool-call limit); one with a non-empty error rejects the turn immediately with that error, without another model call. First registered wins; the turn-max-tools limit wins a tie; ignored once the turn is cancelled or denied.
+
+Custom strategies import the value classes from the entry point: `RewriteValue`, `AnswerValue` and `CheckpointValue` build the per-phase values (their constructors validate, and a throwing strategy fails the turn with a descriptive error), and `HookReturnValueBuilder` covers the array shapes (`setNoReturn()` / `setReturnValue(x)` / `setReturnValues(xs)` / `build()`).
 
 Hook 2 honours only `addition` and `checkpoint`. Any strategy which throws or returns an invalid value fails the turn with a descriptive error (including the adder's label and the strategy's index) rather than letting a weak model loop. A strategy should stay silent on the wrap-up round (`getPlan().isFinal()`): re-prompting there can loop. Strategies run before logging and history, so a rewrite is what later strategies, the log, the model and the stored history all see.
 

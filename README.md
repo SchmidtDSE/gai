@@ -271,7 +271,7 @@ helpers
 const agent = agentBuilder.build();
 ```
 
-Call order is stacking order — the recommended order is repair → detect → stop as shown. The built-in strategies:
+Call order is stacking order — the recommended order is repair -> detect -> stop as shown. The built-in strategies:
 
 | Strategy (HelperStore method) | What it does |
 | --- | --- |

@@ -3269,7 +3269,7 @@ class Agent {
   /**
    * Run the model-response helper strategies of one round.
    *
-   * Phases run repair → answer → reprompt → addition → checkpoint; within a phase strategies run
+   * Phases run repair -> answer -> reprompt -> addition -> checkpoint; within a phase they run
    * in registration order. A strategy throwing or returning an invalid value fails the turn
    * with a descriptive error. A checkpoint asks the turn to wrap up as a resumable checkpoint
    * (or reject when given an error); the turn-max-tools checkpoint still wins a tie. A reprompt
@@ -3324,7 +3324,7 @@ class Agent {
   /**
    * Run the tool-round helper strategies of one round.
    *
-   * Phases run addition → checkpoint; within a phase strategies run in registration order. A
+   * Phases run addition -> checkpoint; within a phase strategies run in registration order. A
    * strategy throwing or returning an invalid value fails the turn with a descriptive error.
    * Addition appends transient user messages; checkpoint asks the turn to wrap up as a resumable
    * checkpoint (or reject when given an error). Both are ignored once the turn is cancelled.

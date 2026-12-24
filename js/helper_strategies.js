@@ -14,8 +14,8 @@
  *
  * Strategies never mutate the loop; they return an array of the narrow shapes documented
  * per seam (possibly empty). A strategy may implement only one seam; the phase order at the
- * model-response seam is repair → answer → reprompt → addition → checkpoint and at the
- * tool-round seam addition →
+ * model-response seam is repair -> answer -> reprompt -> addition -> checkpoint and at the
+ * tool-round seam addition ->
  * checkpoint. A strategy which throws or returns an invalid value fails the turn with a
  * descriptive error. A strategy must bound itself: re-prompting unboundedly loops forever —
  * re-prompt rounds consume no tool budget by design. The built-ins re-prompt at most once per
@@ -24,6 +24,8 @@
  * @license BSD, see LICENSE.md.
  */
 
+import {AnswerValue, CheckpointValue, RewriteValue} from "./helper_infra.js";
+import {makeEmpty, makeOptionalOf} from "./support.js";
 import {ToolCall} from "./tool.js";
 import {
   canonicalArguments,
@@ -172,7 +174,7 @@ class RepeatedLookupHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Array<Object>} Answer objects for the repeated calls.
+   * @return {Array<AnswerValue>} Answer values for the repeated calls.
    */
   onModelResponse(context) {
     const self = this;
@@ -196,7 +198,7 @@ class RepeatedLookupHelperStrategy {
       const key = [call.getName(), canon].join(" ");
       if (successes[key] === true) {
         skips += 1;
-        answers.push({callId: call.getId(), text: LOOKUP_SKIP_TEXT});
+        answers.push(new AnswerValue(call.getId(), LOOKUP_SKIP_TEXT));
       }
     }
     state.skips = skips;
@@ -231,14 +233,14 @@ class RepeatedLookupCheckpointStrategy {
    * End the turn once two lookups were skipped in the turn.
    *
    * @param {Object} context Model-response context.
-   * @return {Array<boolean>} Array with `true` to wrap up as a resumable checkpoint,
+   * @return {Array<CheckpointValue>} A checkpoint value to wrap up as a resumable checkpoint,
    *     or an empty array to keep going.
    */
   onModelResponse(context) {
     const self = this;
     const root = context.getState()[self._stateKey];
     if (isPlainObject(root) && typeof root.skips === "number" && root.skips >= 2) {
-      return [true];
+      return [new CheckpointValue()];
     }
     return [];
   }
@@ -292,7 +294,7 @@ class SameResultHelperStrategy {
    * Watch the round's results for an unbroken repetition streak.
    *
    * @param {Object} context Tool-round context.
-   * @return {Array<boolean>} Array with `true` to wrap up as a resumable checkpoint,
+   * @return {Array<CheckpointValue>} A checkpoint value to wrap up as a resumable checkpoint,
    *     or an empty array to keep going.
    */
   onToolRound(context) {
@@ -316,7 +318,7 @@ class SameResultHelperStrategy {
     }
     if (state.count >= SAME_RESULT_LIMIT) {
       state.count = 0;
-      return [true];
+      return [new CheckpointValue()];
     }
     return [];
   }
@@ -435,7 +437,7 @@ class TextToolCallHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Array<Object>} A rewrite object with the content and calls, or an empty array.
+   * @return {Array<RewriteValue>} A rewrite value with the content and calls, or an empty array.
    */
   onModelResponse(context) {
     const self = this;
@@ -477,10 +479,10 @@ class TextToolCallHelperStrategy {
       return [];
     }
     stripped.push(text.slice(lastIndex));
-    return [{
-      content: stripped.join("").trim(),
-      toolCalls: [...calls, ...recovered],
-    }];
+    return [new RewriteValue(
+      makeOptionalOf(stripped.join("").trim()),
+      makeOptionalOf([...calls, ...recovered]),
+    )];
   }
 }
 
@@ -532,7 +534,7 @@ class ArgumentRepairHelperStrategy {
    *
    * @private
    * @param {string} text The text to try.
-   * @return {boolean} True when the text parses to a plain object.
+   * @return {boolean} True when the text parses to an object.
    */
   static _parses(text) {
     const parsed = tryParseJson(text);
@@ -586,7 +588,7 @@ class ArgumentRepairHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Array<Object>} A rewrite object with the repaired calls, or an empty array.
+   * @return {Array<RewriteValue>} A rewrite value with the repaired calls, or an empty array.
    */
   onModelResponse(context) {
     const self = this;
@@ -603,7 +605,7 @@ class ArgumentRepairHelperStrategy {
       }
       return x;
     });
-    return changed ? [{toolCalls: rewritten}] : [];
+    return changed ? [new RewriteValue(makeEmpty(), makeOptionalOf(rewritten))] : [];
   }
 }
 
@@ -729,9 +731,10 @@ class StopOnFailedTurnsHelperStrategy {
       return [];
     }
     if (self._autoCheckpoint) {
-      return [true];
+      return [new CheckpointValue()];
     } else {
-      return [{error: makeStopOnFailedTurnsMessage(self._count)}];
+      const message = makeStopOnFailedTurnsMessage(self._count);
+      return [new CheckpointValue(makeOptionalOf(message))];
     }
   }
 }

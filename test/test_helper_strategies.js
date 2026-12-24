@@ -6,7 +6,17 @@
  */
 
 import {McpClientBuilder, McpToolDefinition} from "mcp";
-import {AgentBuilder, HelperStore, ToolBuilder} from "gai";
+import {
+  AgentBuilder,
+  AnswerValue,
+  CheckpointValue,
+  HelperStore,
+  HookReturnValueBuilder,
+  RewriteValue,
+  ToolBuilder,
+  makeEmpty,
+  makeOptionalOf,
+} from "gai";
 import {
   getRejection,
   makeMock,
@@ -109,10 +119,10 @@ function buildHelperStrategyTests() {
           if (context.getToolCalls().length === 0) {
             return [];
           }
-          return [{
-            callId: context.getToolCalls()[0].getId(),
-            text: "answered by helper",
-          }];
+          return [new AnswerValue(
+            context.getToolCalls()[0].getId(),
+            "answered by helper",
+          )];
         },
       };
       const model = makeMockModel([
@@ -152,13 +162,13 @@ function buildHelperStrategyTests() {
 
     QUnit.test("rewrite values compose in registration order", async function (assert) {
       const first = {
-        onModelResponse: () => [{content: "first"}],
+        onModelResponse: () => [new RewriteValue(makeOptionalOf("first"))],
       };
       const second = {
         onModelResponse: (context) => {
           assert.strictEqual(context.getContent().getValue(), "first",
             "second strategy sees the first rewrite");
-          return [{content: "second"}];
+          return [new RewriteValue(makeOptionalOf("second"))];
         },
       };
       const model = makeMockModel([{content: "original"}]);
@@ -177,7 +187,7 @@ function buildHelperStrategyTests() {
         const agent = makeAgent(model, [],
           (builder) => builder.getHooks().addRewriteStrategy(bad));
         const error = await getRejection(agent.send("go").getCompleteLog());
-        assert.true(/plain object with content and\/or toolCalls/.test(error.message));
+        assert.true(/must be a RewriteValue/.test(error.message));
       });
 
     QUnit.test("a non-array hook return fails the turn with a descriptive error",
@@ -309,7 +319,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a checkpoint directive ends the turn as a resumable checkpoint",
       async function (assert) {
-        const stop = {onToolRound: () => [true]};
+        const stop = {onToolRound: () => [new CheckpointValue()]};
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
           {content: "Wrapped up."},
@@ -325,7 +335,8 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a checkpoint directive with an error rejects without another model call",
       async function (assert) {
-        const stop = {onToolRound: () => [{error: "stop right there"}]};
+        const stop = {onToolRound: () =>
+          [new CheckpointValue(makeOptionalOf("stop right there"))]};
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
           {content: "never reached"},
@@ -685,6 +696,42 @@ function buildHelperStrategyTests() {
       assert.false(client.buildTool(plain).getIsReadOnly());
       assert.false(client.buildTool(bare).getIsReadOnly());
     });
+
+    QUnit.test("the value classes validate their arguments", function (assert) {
+      assert.throws(() => new AnswerValue("", "text"), /Call id must be a non-empty string/);
+      assert.throws(() => new AnswerValue("call_1", ""), /Text must be a non-empty string/);
+      assert.throws(() => new AnswerValue("", ""), /Call id must be a non-empty string/);
+      assert.strictEqual(new AnswerValue("call_1", "text").getText(), "text");
+
+      assert.throws(() => new CheckpointValue(makeOptionalOf("")),
+        /Error must be a non-empty string when present/);
+      assert.strictEqual(new CheckpointValue().getError().getIsPresent(), false);
+      assert.strictEqual(new CheckpointValue(makeOptionalOf("stop")).getError().getValue(),
+        "stop");
+
+      assert.throws(() => new RewriteValue("content"),
+        /Content must be an Optional of string/);
+      assert.throws(() => new RewriteValue(makeEmpty(), [1, 2]),
+        /Tool calls must be an Optional of an array of ToolCall/);
+      assert.strictEqual(new RewriteValue().getContent().getIsPresent(), false);
+      assert.strictEqual(new RewriteValue(makeEmpty(), makeOptionalOf([]))
+        .getToolCalls().getIsPresent(), true);
+    });
+
+    QUnit.test("HookReturnValueBuilder builds frozen arrays for each common case",
+      function (assert) {
+        assert.deepEqual(new HookReturnValueBuilder().build(), []);
+        assert.deepEqual(new HookReturnValueBuilder().setNoReturn().build(), []);
+        assert.deepEqual(new HookReturnValueBuilder().setReturnValue("one").build(), ["one"]);
+        assert.deepEqual(new HookReturnValueBuilder().setReturnValues(["a", "b"]).build(),
+          ["a", "b"]);
+        assert.throws(() => new HookReturnValueBuilder().setReturnValues("nope"),
+          /Values must be an array/);
+        const built = new HookReturnValueBuilder().setReturnValues([new AnswerValue("c", "t")])
+          .build();
+        assert.ok(Object.isFrozen(built), "build returns a frozen array");
+        assert.strictEqual(built.length, 1);
+      });
   });
 }
 

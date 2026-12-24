@@ -11,7 +11,7 @@
  */
 
 import {AgentTurnResponseBuilder} from "./agent.js";
-import {makeEmpty, makeOptionalOf} from "./support.js";
+import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
 import {ToolCall} from "./tool.js";
 import {isPlainObject, requireArray, requireNonEmptyString} from "./validation.js";
 
@@ -28,13 +28,11 @@ const HELPER_NEEDS_A = " needs a ";
 const HELPER_METHOD = " method.";
 const HELPER_NON_EMPTY_STRING_START = ": \"";
 const HELPER_NON_EMPTY_STRING_END = "\" must be a non-empty string.";
-const HELPER_REWRITE_NOT_PLAIN_OBJECT = " must be a plain object with content and/or toolCalls.";
-const HELPER_CONTENT_TYPE = ": \"content\" must be a string or null.";
-const HELPER_TOOLCALLS_TYPE = ": \"toolCalls\" must be an array of ToolCall.";
-const HELPER_ANSWER_NOT_PLAIN_OBJECT = " must be a plain object with callId and text.";
+const HELPER_REWRITE_VALUE = " must be a RewriteValue.";
+const HELPER_ANSWER_VALUE = " must be an AnswerValue.";
 const HELPER_UNKNOWN_CALL_ID_START = ": \"answer\" names unknown call id \"";
 const HELPER_UNKNOWN_CALL_ID_END = "\".";
-const HELPER_CHECKPOINT_SHAPE = " must be true or an object with a non-empty \"error\" string.";
+const HELPER_CHECKPOINT_VALUE = " must be a CheckpointValue.";
 const HELPER_HOOK_RETURN_NOT_ARRAY = " must return an array (possibly empty).";
 const HELPER_ON_MODEL_RESPONSE_FAILED = " (onModelResponse) failed: ";
 const HELPER_ON_TOOL_ROUND_FAILED = " (onToolRound) failed: ";
@@ -156,6 +154,46 @@ function requireHookReturnArray(value, label, hook) {
 }
 
 /**
+ * Require an Optional of string.
+ *
+ * @private
+ * @param {*} value The value to require.
+ * @param {string} name Name of the value, for error messages.
+ * @return {Optional<string>} The Optional.
+ * @throws {Error} If not an Optional of string.
+ */
+function requireOptionalString(value, name) {
+  if (!(value instanceof Optional)) {
+    throw new Error(`${name} must be an Optional of string.`);
+  }
+  if (value.getIsPresent() && typeof value.getValue() !== "string") {
+    throw new Error(`${name} must be an Optional of string.`);
+  }
+  return value;
+}
+
+/**
+ * Require an Optional of an array of tool calls.
+ *
+ * @private
+ * @param {*} value The value to require.
+ * @param {string} name Name of the value, for error messages.
+ * @return {Optional<Array<ToolCall>>} The Optional.
+ * @throws {Error} If not an Optional of an array of ToolCall.
+ */
+function requireOptionalToolCalls(value, name) {
+  if (!(value instanceof Optional)) {
+    throw new Error(`${name} must be an Optional of an array of ToolCall.`);
+  }
+  if (value.getIsPresent() &&
+      (!Array.isArray(value.getValue()) ||
+       !value.getValue().every((x) => x instanceof ToolCall))) {
+    throw new Error(`${name} must be an Optional of an array of ToolCall.`);
+  }
+  return value;
+}
+
+/**
  * Builder for the value a hook hands back to the agent.
  *
  * Hooks must return an array of their phase's narrow values (possibly empty); this builder
@@ -163,7 +201,7 @@ function requireHookReturnArray(value, label, hook) {
  *
  * @example
  * const result = new HookReturnValueBuilder()
- *   .setReturnValue({callId: "call_1", text: "cached"})
+ *   .setReturnValue(new AnswerValue("call_1", "cached"))
  *   .build();
  * return result;
  */
@@ -214,7 +252,8 @@ class HookReturnValueBuilder {
    */
   setReturnValues(values) {
     const self = this;
-    self._values = requireArray(values, "Values").slice();
+    requireArray(values, "Values");
+    self._values = values.slice();
     return self;
   }
 
@@ -287,6 +326,165 @@ function makePhaseCounters() {
     [PHASE_ADDITION]: 0,
     [PHASE_CHECKPOINT]: 0,
   };
+}
+
+/**
+ * A rewrite of the reply or its tool calls requested by a helper strategy.
+ *
+ * An empty `RewriteValue` changes nothing. `content` and `toolCalls` are independent:
+ * `content` present replaces the text (use `makeOptionalOf("")` to clear it), and
+ * `toolCalls` present replaces the calls of the round.
+ *
+ * @example
+ * // Change only the text of the reply.
+ * return [new RewriteValue(makeOptionalOf("Answer rewritten."))];
+ * // Change only the calls.
+ * return [new RewriteValue(makeEmpty(), makeOptionalOf([new ToolCall("call_1", "echo", "{}")]))];
+ */
+class RewriteValue {
+  /**
+   * @param {Optional<string>} content New content, or empty for no change.
+   * @param {Optional<Array<ToolCall>>} toolCalls New tool calls, or empty for no change.
+   * @throws {Error} If the values are of the wrong type.
+   */
+  constructor(content = makeEmpty(), toolCalls = makeEmpty()) {
+    const self = this;
+    /**
+     * New content, or empty for no change.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._content = requireOptionalString(content, "Content");
+    /**
+     * New tool calls, or empty for no change.
+     *
+     * @private
+     * @type {Optional<Array<ToolCall>>}
+     */
+    self._toolCalls = requireOptionalToolCalls(toolCalls, "Tool calls");
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the new content, if any.
+   *
+   * @return {Optional<string>} The content, empty for no change.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get the new tool calls, if any.
+   *
+   * @return {Optional<Array<ToolCall>>} The calls, empty for no change.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls;
+  }
+}
+
+/**
+ * A synthetic answer to a tool call requested by a helper strategy.
+ *
+ * The strategy answers the call on the model's behalf without executing it; the result
+ * flows through the normal tool-result path and the log entry carries `fromHelper: true`.
+ *
+ * @example
+ * return [new AnswerValue("call_1", "Cached result from earlier in this turn.")];
+ */
+class AnswerValue {
+  /**
+   * @param {string} callId Id of the call to answer.
+   * @param {string} text The synthetic result text.
+   * @throws {Error} If the call id or text is empty.
+   */
+  constructor(callId, text) {
+    const self = this;
+    /**
+     * Id of the call to answer.
+     *
+     * @private
+     * @type {string}
+     */
+    requireNonEmptyString(callId, "Call id");
+    self._callId = callId;
+    /**
+     * The synthetic result text.
+     *
+     * @private
+     * @type {string}
+     */
+    requireNonEmptyString(text, "Text");
+    self._text = text;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the id of the call to answer.
+   *
+   * @return {string} The call id.
+   */
+  getCallId() {
+    const self = this;
+    return self._callId;
+  }
+
+  /**
+   * Get the synthetic result text.
+   *
+   * @return {string} The text.
+   */
+  getText() {
+    const self = this;
+    return self._text;
+  }
+}
+
+/**
+ * A request to end the turn, from a checkpoint-phase strategy.
+ *
+ * An empty `CheckpointValue` ends the turn via the wrap-up round as a resumable checkpoint
+ * (like the turn max tools limit). A `CheckpointValue` with a non-empty error rejects the
+ * turn immediately with that error, without another model call.
+ *
+ * @example
+ * return [new CheckpointValue()];                    // resumable checkpoint
+ * return [new CheckpointValue(makeOptionalOf("stop"))];  // reject with "stop"
+ */
+class CheckpointValue {
+  /**
+   * @param {Optional<string>} error Empty for a resumable checkpoint, or a non-empty
+   *     message to reject the turn with.
+   * @throws {Error} If the error is present but empty.
+   */
+  constructor(error = makeEmpty()) {
+    const self = this;
+    /**
+     * Empty for a resumable checkpoint, or the message to reject the turn with.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._error = requireOptionalString(error, "Error");
+    if (self._error.getIsPresent() && self._error.getValue().trim() === "") {
+      throw new Error("Error must be a non-empty string when present.");
+    }
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the error to reject the turn with, if any.
+   *
+   * @return {Optional<string>} The error, empty for a resumable checkpoint.
+   */
+  getError() {
+    const self = this;
+    return self._error;
+  }
 }
 
 /**
@@ -380,8 +578,8 @@ class HookEntry {
  *
  * Returned by AgentBuilder#getHooks. Each adder registers one strategy at one phase of one
  * hook; later phases see the output of earlier ones, at the model-response seam
- * in the order repair → answer → reprompt → addition → checkpoint, and at the tool-round seam in
- * the order addition → checkpoint. A strategy may implement just one of the two seams. See
+ * in the order repair -> answer -> reprompt -> addition -> checkpoint, and at the tool-round
+ * seam in the order addition -> checkpoint. A strategy may implement one seam only. See
  * DEVELOPING.md for the context and return contracts.
  *
  * @example
@@ -438,11 +636,12 @@ class HookSet {
     let present = 0;
     for (const hook of hooks) {
       const method = strategy[hook];
-      if (method !== undefined && typeof method !== "function") {
+      const isFunction = typeof method === "function";
+      if (method !== undefined && !isFunction) {
         throw new Error(
           [label, HELPER_HOOK_FUNCTION_START, hook, HELPER_HOOK_FUNCTION_END].join(""));
       }
-      if (typeof method === "function") {
+      if (isFunction) {
         present += 1;
       }
     }
@@ -458,7 +657,7 @@ class HookSet {
    * Stack a strategy which rewrites the reply or its tool calls (model-response seam).
    *
    * The strategy's `onModelResponse(context)` returns an array of rewrite objects
-   * `{content?, toolCalls?}`, or an empty array to do nothing. See DEVELOPING.md.
+   * `RewriteValue`, or an empty array to do nothing. See DEVELOPING.md.
    *
    * @param {Object} strategy The rewrite strategy to stack.
    * @return {HookSet} The set, for chaining.
@@ -473,7 +672,7 @@ class HookSet {
    * Stack a strategy which answers a tool call without running it (model-response seam).
    *
    * The strategy's `onModelResponse(context)` returns an array of answer objects
-   * `{callId, text}` (one per call it answers), or an empty array to do nothing. See
+   * `AnswerValue` (one per call it answers), or an empty array to do nothing. See
    * DEVELOPING.md.
    *
    * @param {Object} strategy The answer strategy to stack.
@@ -523,8 +722,8 @@ class HookSet {
    * Stack a strategy which ends the turn as a resumable checkpoint (both seams).
    *
    * The strategy may implement `onModelResponse`, `onToolRound` or both; each returns an array of
-   * `true` (wrap up and resolve as a resumable checkpoint) or `{error: string}` (reject the turn
-   * immediately with that error, without another model call), or an empty array to do nothing.
+   * `CheckpointValue` (resumable checkpoint, or reject the turn with the value's error without
+   * another model call), or an empty array to do nothing.
    * At most one checkpoint takes effect per turn; the turn-max-tools limit wins a tie. See
    * DEVELOPING.md.
    *
@@ -1117,51 +1316,35 @@ class HelperToolRoundBuilder {
  * Apply one rewrite value returned at the repair phase.
  *
  * @private
- * @param {Object} value The returned value: `{content?, toolCalls?}`.
- * @param {Object} entry The strategy entry, for error messages.
+ * @param {RewriteValue} value The rewrite to apply.
+ * @param {HookEntry} entry The strategy entry, for error messages.
  * @param {HelperModelResponseBuilder} builder The round accumulator.
- * @throws {Error} If the value is not an object with valid content/toolCalls.
+ * @throws {Error} If the value is not a RewriteValue.
  */
 function applyRewrite(value, entry, builder) {
   const label = [entry.getLabel(), HELPER_REWRITE_LABEL].join(" ");
-  if (!isPlainObject(value)) {
-    throw new Error([label, HELPER_REWRITE_NOT_PLAIN_OBJECT].join(""));
+  if (!(value instanceof RewriteValue)) {
+    throw new Error([label, HELPER_REWRITE_VALUE].join(""));
   }
-  if (value.content !== undefined) {
-    if (value.content === undefined || value.content === null) {
-      builder.setContent(makeEmpty());
-    } else if (typeof value.content === "string") {
-      builder.setContent(makeOptionalOf(value.content));
-    } else {
-      throw new Error([label, HELPER_CONTENT_TYPE].join(""));
-    }
-  }
-  if (value.toolCalls !== undefined) {
-    const calls = value.toolCalls;
-    const isValid = Array.isArray(calls) && calls.every((x) => x instanceof ToolCall);
-    if (!isValid) {
-      throw new Error([label, HELPER_TOOLCALLS_TYPE].join(""));
-    }
-    builder.setToolCalls(calls);
-  }
+  value.getContent().doIfPresent((x) => builder.setContent(makeOptionalOf(x)));
+  value.getToolCalls().doIfPresent((x) => builder.setToolCalls(x));
 }
 
 /**
  * Apply one answer value returned at the answer phase.
  *
  * @private
- * @param {Object} value The returned value: `{callId, text}`.
- * @param {Object} entry The strategy entry, for error messages.
+ * @param {AnswerValue} value The answer to apply.
+ * @param {HookEntry} entry The strategy entry, for error messages.
  * @param {HelperModelResponseBuilder} builder The round accumulator.
- * @throws {Error} If the value is invalid or names an unknown call.
+ * @throws {Error} If the value is not an AnswerValue or names an unknown call.
  */
 function applyAnswer(value, entry, builder) {
   const label = [entry.getLabel(), HELPER_ANSWER_LABEL].join(" ");
-  if (!isPlainObject(value)) {
-    throw new Error([label, HELPER_ANSWER_NOT_PLAIN_OBJECT].join(""));
+  if (!(value instanceof AnswerValue)) {
+    throw new Error([label, HELPER_ANSWER_VALUE].join(""));
   }
-  const callId = requireHookReturnString(value.callId, "callId", label);
-  const text = requireHookReturnString(value.text, "text", label);
+  const callId = value.getCallId();
   if (!builder.getToolCalls().some((x) => x.getId() === callId)) {
     throw new Error(
       [
@@ -1172,15 +1355,15 @@ function applyAnswer(value, entry, builder) {
       ].join(""),
     );
   }
-  builder.addAnswer(callId, text);
+  builder.addAnswer(callId, value.getText());
 }
 
 /**
  * Apply one re-prompt value returned at the reprompt phase.
  *
  * @private
- * @param {*} value The returned value: a message string.
- * @param {Object} entry The strategy entry, for error messages.
+ * @param {string} value The returned value: a message string.
+ * @param {HookEntry} entry The strategy entry, for error messages.
  * @param {HelperModelResponseBuilder} builder The round accumulator.
  * @throws {Error} If the value is not a non-empty string.
  */
@@ -1192,8 +1375,8 @@ function applyReprompt(value, entry, builder) {
  * Apply one addition value returned at the addition phase.
  *
  * @private
- * @param {*} value The returned value: a message string.
- * @param {Object} entry The strategy entry, for error messages.
+ * @param {string} value The returned value: a message string.
+ * @param {HookEntry} entry The strategy entry, for error messages.
  * @param {HelperModelResponseBuilder|HelperToolRoundBuilder} builder The round accumulator.
  * @throws {Error} If the value is not a non-empty string.
  */
@@ -1206,10 +1389,10 @@ function applyAddition(value, entry, builder) {
  * Apply one checkpoint value returned at the checkpoint phase.
  *
  * @private
- * @param {*} value The returned value: true to checkpoint, or `{error: string}` to reject.
- * @param {Object} entry The strategy entry, for error messages.
+ * @param {CheckpointValue} value The checkpoint request to apply.
+ * @param {HookEntry} entry The strategy entry, for error messages.
  * @param {HelperModelResponseBuilder|HelperToolRoundBuilder} builder The round accumulator.
- * @throws {Error} If the value is not true or a plain object with an error string.
+ * @throws {Error} If the value is not a CheckpointValue.
  */
 function applyCheckpoint(value, entry, builder) {
   const label = [entry.getLabel(), HELPER_CHECKPOINT_LABEL].join(" ");
@@ -1217,15 +1400,13 @@ function applyCheckpoint(value, entry, builder) {
   if (state.getHelperCheckpointRequested() || state.getHelperStopError().getIsPresent()) {
     return;
   }
-  if (value === true) {
-    state.setHelperCheckpointRequested();
-    return;
+  if (!(value instanceof CheckpointValue)) {
+    throw new Error([label, HELPER_CHECKPOINT_VALUE].join(""));
   }
-  if (!isPlainObject(value)) {
-    throw new Error([label, HELPER_CHECKPOINT_SHAPE].join(""));
-  }
-  requireNonEmptyString(value.error, `${label} "error"`);
-  state.setHelperStopError(new Error(value.error));
+  value.getError().doIf(
+    (message) => state.setHelperStopError(new Error(message)),
+    () => state.setHelperCheckpointRequested(),
+  );
 }
 
 /** Applier per phase of the model-response seam. */
@@ -1434,8 +1615,11 @@ class HelperModelResponseOutcome {
 }
 
 export {
+  AnswerValue,
+  CheckpointValue,
   HookSet,
   HelperModelResponseBuilder,
+  RewriteValue,
   HelperModelResponseContext,
   HelperModelResponseOutcome,
   HelperRunner,
