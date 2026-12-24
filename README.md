@@ -214,7 +214,7 @@ Like with the model, there are lots of options to customize how an agent works. 
 | `setToolChoice(choice)` | `"auto"` | `"auto"`, `"required"` (first round only) or `"none"`. Sent only when tools exist; never sent by the Model layer. |
 | `setAutoApprove(flag)` | `true` | `false` routes every call through `onToolProposal`. |
 | `setMaxToolResultChars(n)` / `clearMaxToolResultChars()` | unset | Cap a tool result to `n` Unicode characters; longer results are truncated with an omitted-characters marker. Applies to the tool message, the turn log and the stored history. |
-| `getHooks()` | none | Get the agent's `HookSet`: stack helper strategies via typed adders (`addRewriteStrategy`, `addAnswerStrategy`, `addRepromptStrategy`, `addInjectStrategy`, `addCheckpointStrategy`). A strategy observes the turn at two seams (after the model responds, before tools run; and after each round of tool results) and may rewrite the reply, answer a call without running it, ask the model again, inject a transient message or end the turn as a resumable checkpoint. The pre-provided strategies are registered with `HelperStore` — see [Optional and helper strategies](#optional-and-helper-strategies). |
+| `getHooks()` | none | Get the agent's `HookSet`: stack helper strategies via typed adders (`addRewriteStrategy`, `addAnswerStrategy`, `addRepromptStrategy`, `addAdditionStrategy`, `addCheckpointStrategy`). A strategy observes the turn at two seams (after the model responds, before tools run; and after each round of tool results) and may rewrite the reply, answer a call without running it, ask the model again, add a transient message or end the turn as a resumable checkpoint. The pre-provided strategies are registered with `HelperStore` — see [Optional and helper strategies](#optional-and-helper-strategies). |
 
 Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnToolProposal(turn, request)`, `setOnToolExecuting(turn, request)`, `setOnToolResults`, `setOnResponse`, `setOnError`, `setOnRetry`, and `setOnCheckpoint` (fires once, after `onResponse`, when the turn resolves at the tool-call limit).
 
@@ -281,10 +281,10 @@ Call order is stacking order — the recommended order is repair → detect → 
 | `addAnnouncedCheck()` | Re-asks a final answer that announces a check it never ran, once per turn. |
 | `addRepeatedLookup()` | Answers a lookup called with the same arguments as an earlier success in the turn, instead of running it; marks entries `fromHelper: true`; two such skips end the turn as a resumable checkpoint. Lookups are marked with `ToolBuilder.setLookup(true)` or MCP's `readOnlyHint`. |
 | `addSameResult()` | Ends the turn as a checkpoint after 8 unbroken rounds with the same call and the same result. Applies to all tools, including lookups. |
-| `addAllToolFailsNudge(message)` | Injects `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
+| `addAllToolFailsNudge(message)` | Adds `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
 | `addStopOnFailedTurns(count, autoCheckpoint)` | Stops the turn after `count` consecutive all-failed rounds; `true` ends as a resumable checkpoint, `false` rejects with an error. |
 
-Custom strategies are plain objects with a `modelResponse(context)` and/or a `toolRound(context)` method, registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `modelResponse` runs after the reply is parsed and before any tool runs, `toolRound` after each round of results. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
+Custom strategies are plain objects with an `onModelResponse(context)` and/or an `onToolRound(context)` method, registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
 </details>
 
 ### Open Source

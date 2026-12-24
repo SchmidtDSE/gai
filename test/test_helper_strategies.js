@@ -100,11 +100,11 @@ function toolLogEntries(log) {
  */
 function buildHelperStrategyTests() {
   QUnit.module("Helper strategies", function () {
-    QUnit.test("the modelResponse hook runs before tools run", async function (assert) {
+    QUnit.test("the onModelResponse hook runs before tools run", async function (assert) {
       const seen = [];
       const executions = [];
       const blocker = {
-        modelResponse(context) {
+        onModelResponse(context) {
           seen.push(context.getPlan().isFinal());
           if (context.getToolCalls().length === 0) {
             return undefined;
@@ -131,11 +131,11 @@ function buildHelperStrategyTests() {
         {role: "tool", tool_call_id: "call_1", content: "answered by helper"});
     });
 
-    QUnit.test("the toolRound hook sees the entries and fires per answered round",
+    QUnit.test("the onToolRound hook sees the entries and fires per answered round",
       async function (assert) {
         const seen = [];
         const observer = {
-          toolRound(context) {
+          onToolRound(context) {
             seen.push(context.getEntries().map((x) => x.result));
           },
         };
@@ -144,17 +144,17 @@ function buildHelperStrategyTests() {
           {content: "done"},
         ]);
         const agent = makeAgent(model, [makeEchoTool("echo", "real")],
-          (builder) => builder.getHooks().addInjectStrategy(observer));
+          (builder) => builder.getHooks().addAdditionStrategy(observer));
         await agent.send("go").getCompleteLog();
         assert.deepEqual(seen, [["real"]]);
       });
 
     QUnit.test("rewrite values compose in registration order", async function (assert) {
       const first = {
-        modelResponse: () => ({content: "first"}),
+        onModelResponse: () => ({content: "first"}),
       };
       const second = {
-        modelResponse: (context) => {
+        onModelResponse: (context) => {
           assert.strictEqual(context.getContent().getValue(), "first",
             "second strategy sees the first rewrite");
           return {content: "second"};
@@ -171,7 +171,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("an invalid rewrite value fails the turn with a descriptive error",
       async function (assert) {
-        const bad = {modelResponse: () => "nope"};
+        const bad = {onModelResponse: () => "nope"};
         const model = makeMockModel([{content: "hi"}]);
         const agent = makeAgent(model, [],
           (builder) => builder.getHooks().addRewriteStrategy(bad));
@@ -185,15 +185,15 @@ function buildHelperStrategyTests() {
       assert.throws(() => hooks.addRewriteStrategy(null), /plain object/);
       assert.throws(() => hooks.addRewriteStrategy([]), /plain object/);
       assert.throws(() => hooks.addRewriteStrategy({}),
-        /needs a "modelResponse" method/);
-      assert.throws(() => hooks.addRewriteStrategy({modelResponse: 42}),
-        /"modelResponse" must be a function/);
-      assert.throws(() => hooks.addInjectStrategy({modelResponse: 42}),
-        /"modelResponse" must be a function/);
-      assert.throws(() => hooks.addInjectStrategy({}),
-        /needs a "modelResponse" or "toolRound" method/);
+        /needs a "onModelResponse" method/);
+      assert.throws(() => hooks.addRewriteStrategy({onModelResponse: 42}),
+        /"onModelResponse" must be a function/);
+      assert.throws(() => hooks.addAdditionStrategy({onModelResponse: 42}),
+        /"onModelResponse" must be a function/);
+      assert.throws(() => hooks.addAdditionStrategy({}),
+        /needs a "onModelResponse" or "onToolRound" method/);
       assert.strictEqual(hooks.getStrategies().length, 0);
-      hooks.addRewriteStrategy({modelResponse: () => undefined});
+      hooks.addRewriteStrategy({onModelResponse: () => undefined});
       assert.strictEqual(hooks.getStrategies().length, 1);
       hooks.clear();
       assert.strictEqual(hooks.getStrategies().length, 0);
@@ -218,7 +218,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("per-turn state is fresh for each turn", async function (assert) {
       const oncePerTurn = {
-        modelResponse(context) {
+        onModelResponse(context) {
           if (context.getPlan().isFinal()) {
             return undefined;
           }
@@ -248,7 +248,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a reprompt round stays out of the history", async function (assert) {
       const repromptOnce = {
-        modelResponse(context) {
+        onModelResponse(context) {
           const state = context.getState();
           if (state.used === true || context.getPlan().isFinal()) {
             return undefined;
@@ -268,9 +268,9 @@ function buildHelperStrategyTests() {
       assert.notOk(history.some((x) => x.content === "transient please"));
     });
 
-    QUnit.test("an inject value appends a transient user message", async function (assert) {
-      const injectOnce = {
-        toolRound(context) {
+    QUnit.test("an addition value appends a transient user message", async function (assert) {
+      const addOnce = {
+        onToolRound(context) {
           if (context.getEntries().length === 0) {
             return undefined;
           }
@@ -288,7 +288,7 @@ function buildHelperStrategyTests() {
       ]);
       const model = makeModel(transport);
       const agent = makeAgent(model, [makeEchoTool("echo", "real")],
-        (builder) => builder.getHooks().addInjectStrategy(injectOnce));
+        (builder) => builder.getHooks().addAdditionStrategy(addOnce));
       await agent.send("go").getCompleteLog();
       const secondRound = JSON.parse(transport.calls[1].message);
       assert.ok(secondRound.messages.some(
@@ -298,7 +298,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a checkpoint directive ends the turn as a resumable checkpoint",
       async function (assert) {
-        const stop = {toolRound: () => true};
+        const stop = {onToolRound: () => true};
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
           {content: "Wrapped up."},
@@ -314,7 +314,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a checkpoint directive with an error rejects without another model call",
       async function (assert) {
-        const stop = {toolRound: () => ({error: "stop right there"})};
+        const stop = {onToolRound: () => ({error: "stop right there"})};
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
           {content: "never reached"},
@@ -328,7 +328,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("helper strategies are ignored on the wrap-up round", async function (assert) {
       const noFinal = {
-        modelResponse(context) {
+        onModelResponse(context) {
           if (context.getPlan().isFinal()) {
             return "must not be asked";
           }

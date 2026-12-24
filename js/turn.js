@@ -168,13 +168,13 @@ class TurnState {
      */
     self._failedRounds = 0;
     /**
-     * Messages injected by the harness (for example the failed-round nudge).
+     * Messages added by the harness (for example the failed-round nudge).
      * Kept so they can be excluded from the recorded history.
      *
      * @private
      * @type {Array<Object>}
      */
-    self._injectedMessages = [];
+    self._additions = [];
     /**
      * Fresh state bag for helper strategies, discarded with the turn.
      *
@@ -382,23 +382,23 @@ class TurnState {
   }
 
   /**
-   * Register a message injected by the harness so it can be excluded from the history.
+   * Register a message added by the harness so it can be excluded from the history.
    *
-   * @param {Object} message The injected message.
+   * @param {Object} message The added message.
    */
-  addInjectedMessage(message) {
+  addAddition(message) {
     const self = this;
-    self._injectedMessages.push(message);
+    self._additions.push(message);
   }
 
   /**
-   * Get the messages injected by the harness so far.
+   * Get the messages added by the harness so far.
    *
-   * @return {Array<Object>} The injected messages.
+   * @return {Array<Object>} The added messages.
    */
-  getInjectedMessages() {
+  getAdditions() {
     const self = this;
-    return self._injectedMessages.slice();
+    return self._additions.slice();
   }
 
   /**

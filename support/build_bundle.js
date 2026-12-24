@@ -27,8 +27,11 @@ const SOURCE_DIR = "js/";
 /** Language level of the output. */
 const TARGET = "es2022";
 
-/** Largest size in bytes allowed for a bundle so that growth is noticed. */
-const MAX_BYTES = 100 * 1024;
+/** Largest size in bytes allowed for a bundle so that growth is noticed.
+ *
+ * Raised from 100 to 101 KiB when the Component 20 helper-strategy layer landed; the layer
+ * is opt-in at runtime but must ship in the single-file bundle. */
+const MAX_BYTES = 101 * 1024;
 
 /** Patterns which show that code meant for Node leaked into a bundle. */
 const FORBIDDEN_PATTERNS = [

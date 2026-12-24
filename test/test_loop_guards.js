@@ -230,7 +230,7 @@ function buildLoopGuardsTests() {
       assert.strictEqual(chat.getPayload(), "wrapped up");
     });
 
-    QUnit.test("the nudge is injected once per streak and kept out of the history",
+    QUnit.test("the nudge is added once per streak and kept out of the history",
       async function (assert) {
         const transport = makeMock([
           async () => toolBody("boom", 1),
@@ -247,7 +247,7 @@ function buildLoopGuardsTests() {
         const secondRound = JSON.parse(transport.calls[1].message);
         const nudges = secondRound.messages.filter(
           (x) => x.role === "user" && x.content === "Try something completely different.");
-        assert.strictEqual(nudges.length, 1, "nudge injected on the next round");
+        assert.strictEqual(nudges.length, 1, "nudge added on the next round");
         const thirdRound = JSON.parse(transport.calls[2].message);
         const nudgesThird = thirdRound.messages.filter(
           (x) => x.role === "user" && x.content === "Try something completely different.");
@@ -276,7 +276,7 @@ function buildLoopGuardsTests() {
       const thirdRound = JSON.parse(transport.calls[2].message);
       const nudges = thirdRound.messages.filter(
         (x) => x.role === "user" && x.content === "Try something completely different.");
-      assert.strictEqual(nudges.length, 1, "nudge re-injected on the new streak");
+      assert.strictEqual(nudges.length, 1, "nudge re-added on the new streak");
     });
 
     QUnit.test("the nudge is present in a checkpoint resume but not the history",

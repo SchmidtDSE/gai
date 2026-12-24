@@ -2,9 +2,9 @@
  * Helper strategies for agent turns, aimed at weaker models and experimental hosts.
  *
  * Each strategy is a plain object implementing one or both seams of the agent's helper layer:
- * - functions taking a model-response context (`modelResponse(context)`), run after the reply
+ * - functions taking a model-response context (`onModelResponse(context)`), run after the reply
  *   is parsed and before anything is logged, before any tool runs and before the wrap-up logic;
- * - functions taking a tool-round context (`toolRound(context)`), run after each round in which
+ * - functions taking a tool-round context (`onToolRound(context)`), run after each round in which
  *   at least one call was answered, before the turn's next step is decided.
  *
  * The context carries `getContent()`, `getToolCalls()`, `getFinishReason()`, `getPlan()`,
@@ -14,7 +14,7 @@
  *
  * Strategies never mutate the loop; they return one of the narrow shapes documented per seam,
  * or nothing. A strategy may implement only one seam; the phase order at the model-response seam
- * is repair → answer → reprompt → inject → checkpoint and at the tool-round seam inject →
+ * is repair → answer → reprompt → addition → checkpoint and at the tool-round seam addition →
  * checkpoint. A strategy which throws or returns an invalid value fails the turn with a
  * descriptive error. A strategy must bound itself: re-prompting unboundedly loops forever —
  * re-prompt rounds consume no tool budget by design. The built-ins re-prompt at most once per
@@ -33,19 +33,46 @@ import {
   tryParseJson,
 } from "./validation.js";
 
-/** Counter for synthetic call ids (frozen instances share it). */
-let helperCallCounter = 0;
+/** Prefix of the synthetic call ids the helper strategies mint. */
+const HELPER_CALL_ID_PREFIX = "call_helper_";
 
 /**
- * Make the next synthetic call id.
+ * Counter for synthetic call ids (frozen strategy instances share it).
  *
- * @return {string} A unique id of the form "call_helper_N".
+ * Ids only need to be unique within a turn, but a shared module-level counter is used so they
+ * never collide across strategies or across turns of the same frozen agent.
+ *
  * @private
  */
-function nextHelperCallId() {
-  helperCallCounter += 1;
-  return `call_helper_${helperCallCounter}`;
+class HelperCallCounter {
+  /**
+   * Create an empty counter.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * Number of ids handed out so far.
+     *
+     * @private
+     * @type {number}
+     */
+    self._count = 0;
+  }
+
+  /**
+   * Make the next synthetic call id.
+   *
+   * @return {string} A unique id of the form "call_helper_N".
+   */
+  next() {
+    const self = this;
+    self._count += 1;
+    return [HELPER_CALL_ID_PREFIX, self._count].join("");
+  }
 }
+
+/** Shared counter for synthetic call ids. */
+const helperCallCounter = new HelperCallCounter();
 
 /** Skip text used when a lookup call repeats an earlier successful one. */
 const LOOKUP_SKIP_TEXT = "This was already looked up above with the same arguments; " +
@@ -65,7 +92,9 @@ const SAME_RESULT_LIMIT = 8;
 /**
  * Canonical JSON text for a JSON value, with object keys sorted recursively.
  *
- * Used to compare calls by arguments. Returns null for values which are not JSON.
+ * Used to compare two tool calls for identical arguments, ignoring key order, so a model
+ * re-sending the same call compares equal to the original. Returns null for values which
+ * are not JSON (the caller treats null as "never matches").
  *
  * @param {*} value The parsed value.
  * @return {string|null} Canonical text, or null when value is not JSON-serializable.
@@ -189,7 +218,7 @@ class RepeatedLookupHelperStrategy {
    * @param {Object} context Model-response context.
    * @return {Array<Object>|undefined} Answer objects for the repeated calls, or undefined.
    */
-  modelResponse(context) {
+  onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
       return undefined;
@@ -208,7 +237,7 @@ class RepeatedLookupHelperStrategy {
       if (canon === null) {
         continue;
       }
-      const key = `${call.getName()} ${canon}`;
+      const key = [call.getName(), canon].join(" ");
       if (successes[key] === true) {
         skips += 1;
         answers.push({callId: call.getId(), text: LOOKUP_SKIP_TEXT});
@@ -248,7 +277,7 @@ class RepeatedLookupCheckpointStrategy {
    * @param {Object} context Model-response context.
    * @return {true|undefined} True to wrap up as a resumable checkpoint, else undefined.
    */
-  modelResponse(context) {
+  onModelResponse(context) {
     const self = this;
     const root = context.getState()[self._stateKey];
     if (isPlainObject(root) && typeof root.skips === "number" && root.skips >= 2) {
@@ -263,7 +292,7 @@ class RepeatedLookupCheckpointStrategy {
    * @param {Object} context Tool-round context.
    * @return {undefined} Nothing to return.
    */
-  toolRound(context) {
+  onToolRound(context) {
     const self = this;
     const state = stateSlice(context.getState(), self._stateKey);
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
@@ -272,7 +301,7 @@ class RepeatedLookupCheckpointStrategy {
         continue;
       }
       const canon = entryArgsKey(entry);
-      successes[`${entry.name} ${canon}`] = true;
+      successes[[entry.name, canon].join(" ")] = true;
     }
     return undefined;
   }
@@ -308,17 +337,17 @@ class SameResultHelperStrategy {
    * @param {Object} context Tool-round context.
    * @return {true|undefined} True to wrap up as a resumable checkpoint, else undefined.
    */
-  toolRound(context) {
+  onToolRound(context) {
     const self = this;
     const state = stateSlice(context.getState(), self._stateKey);
     const entries = context.getEntries();
     if (!isAllSuccess(entries)) {
-      state.key = null;
+      state.key = undefined;
       state.count = 0;
       return undefined;
     }
     const key = entries
-      .map((x) => `${x.name} ${entryArgsKey(x)} ${String(x.result)}`)
+      .map((x) => [x.name, entryArgsKey(x), String(x.result)].join(" "))
       .sort()
       .join("\n");
     if (key === state.key) {
@@ -363,7 +392,7 @@ class EmptyReplyHelperStrategy {
    * @param {Object} context Model-response context.
    * @return {string|undefined} The re-prompt message, or undefined to pass through.
    */
-  modelResponse(context) {
+  onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
       return undefined;
@@ -412,14 +441,14 @@ class TextToolCallHelperStrategy {
    *
    * @private
    * @param {*} value The parsed block.
-   * @return {Object|null} The call-like object, or null when unusable.
+   * @return {Object|undefined} The call-like object, or undefined when unusable.
    */
   _callLike(value) {
     if (!isPlainObject(value)) {
-      return null;
+      return undefined;
     }
     if (typeof value.name !== "string" || value.name.trim() === "") {
-      return null;
+      return undefined;
     }
     return value;
   }
@@ -441,7 +470,7 @@ class TextToolCallHelperStrategy {
     } else {
       argumentsJson = JSON.stringify(raw);
     }
-    return new ToolCall(nextHelperCallId(), value.name, argumentsJson);
+    return new ToolCall(helperCallCounter.next(), value.name, argumentsJson);
   }
 
   /**
@@ -450,7 +479,7 @@ class TextToolCallHelperStrategy {
    * @param {Object} context Model-response context.
    * @return {Object|undefined} A rewrite object with the content and calls, or undefined.
    */
-  modelResponse(context) {
+  onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
       return undefined;
@@ -468,15 +497,15 @@ class TextToolCallHelperStrategy {
     let match;
     while ((match = markup.exec(text)) !== null) {
       const block = match[1];
-      let values = null;
+      let values = undefined;
       const parsed = tryParseJson(block);
       if (parsed.getIsValid()) {
         const value = parsed.getValue();
         values = Array.isArray(value) ? value : [value];
       }
-      const usable = values === null ?
+      const usable = values === undefined ?
         [] :
-        values.map((x) => self._callLike(x)).filter((x) => x !== null);
+        values.map((x) => self._callLike(x)).filter((x) => x !== undefined);
       if (usable.length === 0) {
         continue;
       }
@@ -601,7 +630,7 @@ class ArgumentRepairHelperStrategy {
    * @param {Object} context Model-response context.
    * @return {Object|undefined} A rewrite object with the repaired calls, or undefined.
    */
-  modelResponse(context) {
+  onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
       return undefined;
@@ -650,7 +679,7 @@ class AnnouncedCheckHelperStrategy {
    * @param {Object} context Model-response context.
    * @return {string|undefined} The re-prompt message, or undefined to pass through.
    */
-  modelResponse(context) {
+  onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
       return undefined;
@@ -732,7 +761,7 @@ class StopOnFailedTurnsHelperStrategy {
    * @return {boolean|Object|undefined} True to checkpoint, or an object with an error string,
    *     or undefined to keep going.
    */
-  toolRound(context) {
+  onToolRound(context) {
     const self = this;
     const entries = context.getEntries();
     if (!isAllFailure(entries)) {
@@ -761,13 +790,13 @@ function makeStopOnFailedTurnsMessage(count) {
 }
 
 /**
- * Helper strategy which injects a nudge once per streak of all-failed rounds.
+ * Helper strategy which adds a nudge once per streak of all-failed rounds.
  *
  * When a round fails (it answered at least one call and every entry failed) and it is the
  * first all-failed round of a streak, the strategy appends `message` as a transient user
  * message: it stays in the working conversation for the rest of the turn (and in any resumed
  * checkpoint) but is never recorded in history. Gai ships no default text — the application
- * owns the wording. Registered as an inject strategy at the tool-round seam.
+ * owns the wording. Registered as an addition strategy at the tool-round seam.
  */
 class AllToolFailsNudgeHelperStrategy {
   /**
@@ -779,7 +808,7 @@ class AllToolFailsNudgeHelperStrategy {
     const self = this;
     requireNonEmptyString(message, "Message");
     /**
-     * The nudge text to inject once per streak.
+     * The nudge text to add once per streak.
      *
      * @private
      * @type {string}
@@ -789,12 +818,12 @@ class AllToolFailsNudgeHelperStrategy {
   }
 
   /**
-   * Inject the nudge at the start of an all-failed streak.
+   * Add the nudge at the start of an all-failed streak.
    *
    * @param {Object} context Tool-round context.
    * @return {string|undefined} The nudge text at the start of a streak, else undefined.
    */
-  toolRound(context) {
+  onToolRound(context) {
     const self = this;
     const entries = context.getEntries();
     if (!isAllFailure(entries)) {
@@ -958,7 +987,7 @@ class HelperStore {
    */
   addAllToolFailsNudge(message) {
     const self = this;
-    self._hooks.addInjectStrategy(new AllToolFailsNudgeHelperStrategy(message));
+    self._hooks.addAdditionStrategy(new AllToolFailsNudgeHelperStrategy(message));
     return self;
   }
 }
