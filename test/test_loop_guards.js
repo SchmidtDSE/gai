@@ -4,7 +4,7 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {AgentBuilder, ToolBuilder} from "gai";
+import {AgentBuilder, HelperStore, ToolBuilder} from "gai";
 import {
   getRejection,
   makeMock,
@@ -154,7 +154,7 @@ function buildLoopGuardsTests() {
       ]);
       const errors = [];
       const agent = makeAgent(model, [makeFailingTool("boom", executions)], (builder) => {
-        builder.setStopOnFailedTurns(2, false);
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
         builder.setOnError((turn) => errors.push(turn.getError()));
       });
       const error = await getRejection(agent.send("go").getCompleteLog());
@@ -171,7 +171,7 @@ function buildLoopGuardsTests() {
           {content: "Summary of attempts."},
         ]);
         const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
-          builder.setStopOnFailedTurns(2, true);
+          new HelperStore(builder).addStopOnFailedTurns(2, true);
         });
         const turn = agent.send("go");
         const log = await turn.getCompleteLog();
@@ -193,7 +193,7 @@ function buildLoopGuardsTests() {
         {content: "done"},
       ]);
       const agent = makeAgent(model, [makeFailingTool("boom"), ok.build()], (builder) => {
-        builder.setStopOnFailedTurns(2, false);
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
       });
       const log = await agent.send("go").getCompleteLog();
       const chat = log[log.length - 1];
@@ -206,7 +206,7 @@ function buildLoopGuardsTests() {
         {content: "recovered"},
       ]);
       const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
-        builder.setStopOnFailedTurns(2, false);
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
       });
       const log = await agent.send("go").getCompleteLog();
       const chat = log[log.length - 1];
@@ -221,7 +221,7 @@ function buildLoopGuardsTests() {
       ]);
       const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
         builder.setTurnMaxTools(2);
-        builder.setStopOnFailedTurns(2, false);
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
       });
       const turn = agent.send("go");
       const log = await turn.getCompleteLog();
@@ -230,7 +230,7 @@ function buildLoopGuardsTests() {
       assert.strictEqual(chat.getPayload(), "wrapped up");
     });
 
-    QUnit.test("the nudge is injected once per streak and kept out of the history",
+    QUnit.test("the nudge is added once per streak and kept out of the history",
       async function (assert) {
         const transport = makeMock([
           async () => toolBody("boom", 1),
@@ -239,14 +239,15 @@ function buildLoopGuardsTests() {
         ]);
         const model = makeModel(transport);
         const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
-          builder.setStopOnFailedTurns(5, false);
-          builder.setMessageOnAllToolFails("Try something completely different.");
+          new HelperStore(builder)
+            .addAllToolFailsNudge("Try something completely different.")
+            .addStopOnFailedTurns(5, false);
         });
         await agent.send("go").getCompleteLog();
         const secondRound = JSON.parse(transport.calls[1].message);
         const nudges = secondRound.messages.filter(
           (x) => x.role === "user" && x.content === "Try something completely different.");
-        assert.strictEqual(nudges.length, 1, "nudge injected on the next round");
+        assert.strictEqual(nudges.length, 1, "nudge added on the next round");
         const thirdRound = JSON.parse(transport.calls[2].message);
         const nudgesThird = thirdRound.messages.filter(
           (x) => x.role === "user" && x.content === "Try something completely different.");
@@ -269,13 +270,13 @@ function buildLoopGuardsTests() {
       ]);
       const model = makeModel(transport);
       const agent = makeAgent(model, [makeFailingTool("boom"), ok.build()], (builder) => {
-        builder.setMessageOnAllToolFails("Try something completely different.");
+        new HelperStore(builder).addAllToolFailsNudge("Try something completely different.");
       });
       await agent.send("go").getCompleteLog();
       const thirdRound = JSON.parse(transport.calls[2].message);
       const nudges = thirdRound.messages.filter(
         (x) => x.role === "user" && x.content === "Try something completely different.");
-      assert.strictEqual(nudges.length, 1, "nudge re-injected on the new streak");
+      assert.strictEqual(nudges.length, 1, "nudge re-added on the new streak");
     });
 
     QUnit.test("the nudge is present in a checkpoint resume but not the history",
@@ -287,8 +288,9 @@ function buildLoopGuardsTests() {
           {content: "Continued."},
         ]);
         const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
-          builder.setStopOnFailedTurns(2, true);
-          builder.setMessageOnAllToolFails("Try something completely different.");
+          new HelperStore(builder)
+            .addAllToolFailsNudge("Try something completely different.")
+            .addStopOnFailedTurns(2, true);
         });
         const turn = agent.send("go");
         await turn.getCompleteLog();
@@ -303,29 +305,31 @@ function buildLoopGuardsTests() {
 
     QUnit.test("stop on failed turns settings are validated", function (assert) {
       const builder = new AgentBuilder();
-      assert.throws(() => builder.setStopOnFailedTurns(0, false), /Stop on failed turns/);
-      assert.throws(() => builder.setStopOnFailedTurns(1.5, false), /Stop on failed turns/);
-      assert.throws(() => builder.setStopOnFailedTurns("2", false), /Stop on failed turns/);
-      assert.throws(() => builder.setStopOnFailedTurns(2, "yes"), /Auto checkpoint/);
-      assert.strictEqual(builder.getStopOnFailedTurns().getIsPresent(), false);
-      builder.setStopOnFailedTurns(2, true);
-      const stop = builder.getStopOnFailedTurns().getValue();
-      assert.strictEqual(stop.getCount(), 2);
-      assert.true(stop.getShouldAutoCheckpoint());
-      builder.disableStopOnFailedTurns();
-      assert.strictEqual(builder.getStopOnFailedTurns().getIsPresent(), false);
+      const store = new HelperStore(builder);
+      const badArgs = /Count must be a positive integer/;
+      assert.throws(() => store.addStopOnFailedTurns(0, false), badArgs);
+      assert.throws(() => store.addStopOnFailedTurns(1.5, false), badArgs);
+      assert.throws(() => store.addStopOnFailedTurns("2", false), badArgs);
+      assert.throws(() => store.addStopOnFailedTurns(2, "yes"),
+        /Auto checkpoint must be a boolean/);
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+      store.addStopOnFailedTurns(2, true);
+      assert.strictEqual(builder.getHelperStrategies().length, 1);
+      builder.getHooks().clear();
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
     });
 
     QUnit.test("the nudge message is validated", function (assert) {
       const builder = new AgentBuilder();
-      assert.throws(() => builder.setMessageOnAllToolFails(""), /Message on all tool fails/);
-      assert.throws(() => builder.setMessageOnAllToolFails("   "), /Message on all tool fails/);
-      assert.throws(() => builder.setMessageOnAllToolFails(42), /Message on all tool fails/);
-      assert.strictEqual(builder.getMessageOnAllToolFails().getIsPresent(), false);
-      builder.setMessageOnAllToolFails("Try something else.");
-      assert.strictEqual(builder.getMessageOnAllToolFails().getValue(), "Try something else.");
-      builder.disableMessageOnAllToolFails();
-      assert.strictEqual(builder.getMessageOnAllToolFails().getIsPresent(), false);
+      const store = new HelperStore(builder);
+      assert.throws(() => store.addAllToolFailsNudge(""), /Message must be a non-empty string/);
+      assert.throws(() => store.addAllToolFailsNudge("   "), /Message must be a non-empty string/);
+      assert.throws(() => store.addAllToolFailsNudge(42), /Message must be a non-empty string/);
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+      store.addAllToolFailsNudge("Try something else.");
+      assert.strictEqual(builder.getHelperStrategies().length, 1);
+      builder.getHooks().clear();
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
     });
 
     QUnit.test("the failed turn is not recorded by default but is with the flag",
@@ -338,7 +342,7 @@ function buildLoopGuardsTests() {
           builder.setHistoryIncludeFailedTurns(true);
         });
         const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
-          builder.setStopOnFailedTurns(2, false);
+          new HelperStore(builder).addStopOnFailedTurns(2, false);
         });
         await getRejection(agent.send("go").getCompleteLog());
         const roles = model.getHistory().map((x) => x.role);

@@ -168,13 +168,34 @@ class TurnState {
      */
     self._failedRounds = 0;
     /**
-     * Messages injected by the harness (for example the failed-round nudge).
+     * Messages added by the harness (for example the failed-round nudge).
      * Kept so they can be excluded from the recorded history.
      *
      * @private
      * @type {Array<Object>}
      */
-    self._injectedMessages = [];
+    self._additions = [];
+    /**
+     * Fresh state bag for helper strategies, discarded with the turn.
+     *
+     * @private
+     * @type {Object}
+     */
+    self._helperState = {};
+    /**
+     * Whether a helper strategy asked the turn to wrap up and end as a checkpoint.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._helperCheckpointRequested = false;
+    /**
+     * Error a helper strategy asked the turn to reject with, or empty.
+     *
+     * @private
+     * @type {Optional<Error>}
+     */
+    self._helperStopError = makeEmpty();
     /**
      * Resolves the complete log.
      *
@@ -361,23 +382,74 @@ class TurnState {
   }
 
   /**
-   * Register a message injected by the harness so it can be excluded from the history.
+   * Register a message added by the harness so it can be excluded from the history.
    *
-   * @param {Object} message The injected message.
+   * @param {Object} message The added message.
    */
-  addInjectedMessage(message) {
+  addAddition(message) {
     const self = this;
-    self._injectedMessages.push(message);
+    self._additions.push(message);
   }
 
   /**
-   * Get the messages injected by the harness so far.
+   * Get the messages added by the harness so far.
    *
-   * @return {Array<Object>} The injected messages.
+   * @return {Array<Object>} The added messages.
    */
-  getInjectedMessages() {
+  getAdditions() {
     const self = this;
-    return self._injectedMessages.slice();
+    return self._additions.slice();
+  }
+
+  /**
+   * Get the per-turn state bag for helper strategies.
+   *
+   * A fresh object per turn; helper strategies key their own slice of it and it is never
+   * carried across resume().
+   *
+   * @return {Object} The mutable state bag.
+   */
+  getHelperState() {
+    const self = this;
+    return self._helperState;
+  }
+
+  /**
+   * Record that a helper strategy asked the turn to wrap up as a checkpoint.
+   */
+  setHelperCheckpointRequested() {
+    const self = this;
+    self._helperCheckpointRequested = true;
+  }
+
+  /**
+   * Determine if a helper strategy asked the turn to wrap up as a checkpoint.
+   *
+   * @return {boolean} True if a wrap-up as a checkpoint was requested.
+   */
+  getHelperCheckpointRequested() {
+    const self = this;
+    return self._helperCheckpointRequested;
+  }
+
+  /**
+   * Record the error a helper strategy asked the turn to reject with.
+   *
+   * @param {Error} error The error to reject with.
+   */
+  setHelperStopError(error) {
+    const self = this;
+    self._helperStopError = makeOptionalOf(error);
+  }
+
+  /**
+   * Get the error a helper strategy asked the turn to reject with, if any.
+   *
+   * @return {Optional<Error>} The error, or empty if none was requested.
+   */
+  getHelperStopError() {
+    const self = this;
+    return self._helperStopError;
   }
 
   /**

@@ -214,12 +214,11 @@ Like with the model, there are lots of options to customize how an agent works. 
 | `setToolChoice(choice)` | `"auto"` | `"auto"`, `"required"` (first round only) or `"none"`. Sent only when tools exist; never sent by the Model layer. |
 | `setAutoApprove(flag)` | `true` | `false` routes every call through `onToolProposal`. |
 | `setMaxToolResultChars(n)` / `clearMaxToolResultChars()` | unset | Cap a tool result to `n` Unicode characters; longer results are truncated with an omitted-characters marker. Applies to the tool message, the turn log and the stored history. |
-| `setStopOnFailedTurns(count, autoCheckpoint)` / `disableStopOnFailedTurns()` | unset | Stop the turn after `count` consecutive rounds in which every tool call failed; `autoCheckpoint: true` ends as a resumable checkpoint (like the tool-call limit), `false` rejects with an error. |
-| `setMessageOnAllToolFails(text)` / `disableMessageOnAllToolFails()` | unset | Inject a `user` nudge message once per failing streak, kept out of the stored history. |
+| `getHooks()` | none | Get the agent's `HookSet`: stack helper strategies via typed adders (`addRewriteStrategy`, `addAnswerStrategy`, `addRepromptStrategy`, `addAdditionStrategy`, `addCheckpointStrategy`). A strategy observes the turn at two seams (after the model responds, before tools run; and after each round of tool results) and may rewrite the reply, answer a call without running it, ask the model again, add a transient message or end the turn as a resumable checkpoint. The pre-provided strategies are registered with `HelperStore` — see [Optional and helper strategies](#optional-and-helper-strategies). |
 
 Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `setOnThinkingEnd`, `setOnReasoning`, `setOnToolProposal(turn, request)`, `setOnToolExecuting(turn, request)`, `setOnToolResults`, `setOnResponse`, `setOnError`, `setOnRetry`, and `setOnCheckpoint` (fires once, after `onResponse`, when the turn resolves at the tool-call limit).
 
-The built `Agent` is immutable and has getters for these values. `agent.send(message)` returns a `Turn` immediately. A `Turn` has `cancel()`, `isCancelled()`, `isCheckpoint()`, `isResumable()`, `getConversation()`, `getChatId()`, `getUserMessage()`, `getResponses()`, `getError()`, `getRetryCount()` and `getCompleteLog(): Promise<TurnResponse[]>`. Each `TurnResponse` has `getType()` (`"reasoning"`, `"chat"` or `"toolCall"`) and `getPayload()` (for `"toolCall"`, a JSON string `{id, name, arguments, result, error}`). A turn that resolved at the tool limit can be continued with `agent.resume(turn, "message")`.
+The built `Agent` is immutable and has getters for these values. `agent.send(message)` returns a `Turn` immediately. A `Turn` has `cancel()`, `isCancelled()`, `isCheckpoint()`, `isResumable()`, `getConversation()`, `getChatId()`, `getUserMessage()`, `getResponses()`, `getError()`, `getRetryCount()` and `getCompleteLog(): Promise<TurnResponse[]>`. Each `TurnResponse` has `getType()` (`"reasoning"`, `"chat"` or `"toolCall"`) and `getPayload()` (for `"toolCall"`, a JSON string `{id, name, arguments, result, error, fromHelper}` where `fromHelper` marks a result a helper strategy answered without running the tool). A turn that resolved at the tool limit can be continued with `agent.resume(turn, "message")`.
 </details>
 
 <br>
@@ -229,6 +228,64 @@ Convinced? Interested in contributing to Gai or putting Gai into your own projec
 
 ### Developing
 Gai is pure JS in the [js directory](https://github.com/SchmidtDSE/gai/tree/main/js). See [DEVELOPING.md](DEVELOPING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Optional and helper strategies
+
+<details>
+<summary>Optional: how unsettable values are represented</summary>
+
+Getters for values which may be unset return an [`Optional`](https://schmidtdse.github.io/gai/jsdoc/Optional.html) instead of null. Check `getIsPresent()` and read the value with `getValue()` (throws when empty), or fall back with `getValueOrDefault(defaultValue)` / `getValueOrDo(callback)`. Setters take plain values, and there is no `null`/`undefined` ambiguity to guess at: an absent value is an absent `Optional`. `Optional`, `makeEmpty()` and `makeOptionalOf(value)` are exported from the entry point like everything else.
+
+```javascript
+const turnMax = agent.getTurnMaxTools();
+if (turnMax.getIsPresent()) {
+  console.log("capped at", turnMax.getValue());
+}
+const includeReasoning = model.getHistoryIncludeReasoning();  // boolean, not optional
+```
+</details>
+
+<details>
+<summary>Helper strategies: guards for weak models and experimental hosts</summary>
+
+Weak or self-hosted models can fall into loops a capable model would not: re-sending the same lookup over and over, answering with empty replies, or announcing a check they never run. Helper strategies are stackable, opt-in guards that observe the turn at two seams and correct it.
+
+```javascript
+import {AgentBuilder, HelperStore} from "./gai.min.js";
+
+const agentBuilder = new AgentBuilder();
+agentBuilder.setModel(model);
+agentBuilder.addTool(readLookupTool);
+
+const helpers = new HelperStore(agentBuilder);
+helpers
+  .addArgumentRepair()     // broken JSON tool arguments are repaired before they enter history
+  .addTextToolCall()       // <tool_call>...</tool_call> in the reply text is recovered and run
+  .addEmptyReply()         // an empty reply is re-asked once
+  .addAnnouncedCheck()     // "Let me verify..." with no tool call is re-asked once
+  .addRepeatedLookup()     // an identical lookup is answered with the earlier result
+  .addSameResult()         // 8 identical (args, result) rounds end the turn
+  .addAllToolFailsNudge("Try something completely different.")  // once per failing streak
+  .addStopOnFailedTurns(3, true);                              // 3 failing rounds end the turn
+
+const agent = agentBuilder.build();
+```
+
+Call order is stacking order — the recommended order is repair -> detect -> stop as shown. The built-in strategies:
+
+| Strategy (HelperStore method) | What it does |
+| --- | --- |
+| `addArgumentRepair()` | Rewrites arguments that are not valid JSON before they enter history; unrepairable arguments become `"{}"`. |
+| `addTextToolCall()` | Recovers `<tool_call>{...}</tool_call>` written into the reply text and runs it. |
+| `addEmptyReply()` | Re-asks a reply with no text and no tool calls, once per turn. |
+| `addAnnouncedCheck()` | Re-asks a final answer that announces a check it never ran, once per turn. |
+| `addRepeatedLookup()` | Answers a lookup called with the same arguments as an earlier success in the turn, instead of running it; marks entries `fromHelper: true`; two such skips end the turn as a resumable checkpoint. Lookups are marked with `ToolBuilder.setReadOnly(true)` or MCP's `readOnlyHint`. |
+| `addSameResult()` | Ends the turn as a checkpoint after 8 unbroken rounds with the same call and the same result. Applies to all tools, including lookups. |
+| `addAllToolFailsNudge(message)` | Adds `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
+| `addStopOnFailedTurns(count, autoCheckpoint)` | Stops the turn after `count` consecutive all-failed rounds; `true` ends as a resumable checkpoint, `false` rejects with an error. |
+
+Custom strategies are plain objects with an `onModelResponse(context)` and/or an `onToolRound(context)` method, registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. Hook methods must return an array of the phase's narrow values (possibly empty); `HookReturnValueBuilder` (exported from the entry point) builds it fluently. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
+</details>
 
 ### Open Source
 Uses open source:

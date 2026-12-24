@@ -87,6 +87,30 @@ This writes `_site-docs/jsdoc/` (JSDoc, configured in `jsdoc.json`). `bash ./sup
 
 <br>
 
+## Helper strategies
+`js/helper_strategies.js` holds the pre-provided helper strategies registered through `HelperStore`; `AgentBuilder.getHooks()` returning a `HookSet` (in `js/helper_infra.js`, along with the seam contexts, the `HelperRunner` automaton that drives each seam, the phase appliers and `HookEntry`) is the path for custom ones. A strategy is a plain object with an `onModelResponse(context)` and/or an `onToolRound(context)` method; the adder validates at registration time that every method present is a function and at least one is present. Strategies never mutate the loop: each returns an array of the phase's narrow values (possibly empty), which the agent applies after every strategy at the phase has run (rewrites see each other in registration order). `HookReturnValueBuilder` (exported from the entry point) builds the array fluently for the common cases — `new HookReturnValueBuilder().setNoReturn().build()`, `.setReturnValue(x).build()`, `.setReturnValues(xs).build()`.
+
+**Hook 1 — `onModelResponse(context)`** runs after the reply is parsed and finish-reason routing has settled, before anything is logged, before any tool runs, and before the wrap-up/checkpoint logic can trigger. The context carries `getContent(): Optional<string>`, `getToolCalls(): Array<ToolCall>` (raw, possibly malformed, with any earlier rewrites applied), `getFinishReason(): Optional<string>`, `getPlan(): RoundPlan` (`isFinal()` is true for the wrap-up round), `getRound(): number`, `getBudget(): HelperStrategyBudgetState` with `getToolCallsRemaining()` (`Infinity` without a cap) and `getFailedRoundStreak()`, `getTools(): {isReadOnly(name): boolean}` and `getState()`.
+
+**Hook 2 — `onToolRound(context)`** runs after each round in which at least one call was answered (where the round outcome is recorded), when the turn is not cancelled. The context carries `getEntries(): Array<Object>` (frozen copies of the log entries: `id`, `name`, `arguments`, `result`, `error`, `fromHelper`), `getRound()`, `getBudget()` and `getState()`.
+
+**`getState()`** returns a fresh, mutable per-turn bag keyed by the strategy; it is never carried across `resume()`. Key your own slice (`state.myKey = ...`) and guard for it being absent.
+
+**Phase order** (fixed; registration order only breaks ties within a phase):
+ - Hook 1: repair -> answer -> reprompt -> addition -> checkpoint.
+ - Hook 2: addition -> checkpoint.
+
+**Return values per phase.**
+ - `addRewriteStrategy` — an array of `RewriteValue` (possibly empty). `content` is `Optional<string>` (absent for no change; `makeOptionalOf("")` clears the text); `toolCalls` is `Optional<Array<ToolCall>>` (absent for no change). Compose in registration order.
+ - `addAnswerStrategy` — an array of `AnswerValue` (possibly empty). Answer the call with a synthetic result without executing it; it flows through the normal `{role: "tool"}` path, counts toward the turn's budget, and the log entry carries `fromHelper: true`. The call id must name a call of the round. Only at hook 1.
+ - `addRepromptStrategy` — an array of non-empty strings (the re-ask message(s)), possibly empty. The first message takes effect; appends the message as a transient user message (never recorded in history) and re-asks the model instead of running this round's calls. Ignored on the wrap-up round; at most one re-prompt takes effect per round (first registered wins). Re-prompt rounds consume no tool budget and reset the failed-round streak. Strategies must bound themselves — there is no hidden cap; the backstop is the caller's `cancel()`.
+ - `addAdditionStrategy` — an array of non-empty strings, possibly empty. Each message is appended as a transient user message without re-asking; accumulates in registration order.
+ - `addCheckpointStrategy` — an array of `CheckpointValue` (possibly empty): a `CheckpointValue` with an empty error ends the turn via the wrap-up round as a resumable checkpoint (like the tool-call limit); one with a non-empty error rejects the turn immediately with that error, without another model call. First registered wins; the turn-max-tools limit wins a tie; ignored once the turn is cancelled or denied.
+
+Custom strategies import the value classes from the entry point: `RewriteValue`, `AnswerValue` and `CheckpointValue` build the per-phase values (their constructors validate, and a throwing strategy fails the turn with a descriptive error), and `HookReturnValueBuilder` covers the array shapes (`setNoReturn()` / `setReturnValue(x)` / `setReturnValues(xs)` / `build()`).
+
+Hook 2 honours only `addition` and `checkpoint`. Any strategy which throws or returns an invalid value fails the turn with a descriptive error (including the adder's label and the strategy's index) rather than letting a weak model loop. A strategy should stay silent on the wrap-up round (`getPlan().isFinal()`): re-prompting there can loop. Strategies run before logging and history, so a rewrite is what later strategies, the log, the model and the stored history all see.
+
 ## Style
 ```bash
 pnpm exec eslint ./js/*.js

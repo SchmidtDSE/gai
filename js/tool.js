@@ -390,6 +390,13 @@ class Tool {
      * @type {TimerHooks}
      */
     self._timer = builder.getTimer();
+    /**
+     * Whether the tool is a pure read whose result depends only on its arguments.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._readOnly = builder.getReadOnly();
     Object.freeze(self);
   }
 
@@ -461,6 +468,16 @@ class Tool {
   getTimer() {
     const self = this;
     return self._timer;
+  }
+
+  /**
+   * Whether this tool is a pure read whose result depends only on its arguments.
+   *
+   * @return {boolean} True if the tool is marked as read-only.
+   */
+  getIsReadOnly() {
+    const self = this;
+    return self._readOnly;
   }
 
   /**
@@ -719,6 +736,13 @@ class ToolBuilder {
      * @type {TimerHooks}
      */
     self._timer = DEFAULT_TIMER;
+    /**
+     * Whether the tool is a pure read whose result depends only on its arguments.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._readOnly = false;
   }
 
   /**
@@ -789,6 +813,16 @@ class ToolBuilder {
   getTimer() {
     const self = this;
     return self._timer;
+  }
+
+  /**
+   * Get whether the tool is marked as read-only.
+   *
+   * @return {boolean} True if the tool is marked as a pure read.
+   */
+  getReadOnly() {
+    const self = this;
+    return self._readOnly;
   }
 
   /**
@@ -876,6 +910,21 @@ class ToolBuilder {
   clearExecuteTimeout() {
     const self = this;
     self._executeTimeout = makeEmpty();
+  }
+
+  /**
+   * Mark the tool as read-only: a pure read whose result depends only on its arguments.
+   *
+   * Read-only tools are exempt from nothing by default; the marker exists so agent helper
+   * strategies may allow re-calling them with different arguments while suppressing repeated
+   * identical ones. Defaults to false.
+   *
+   * @param {boolean} flag True to mark the tool as read-only.
+   */
+  setReadOnly(flag) {
+    const self = this;
+    requireBoolean(flag, "Read only");
+    self._readOnly = flag;
   }
 
   /**

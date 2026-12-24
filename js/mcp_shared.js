@@ -465,8 +465,11 @@ class McpToolDefinition {
    * @param {string} description What the tool does, which may be blank.
    * @param {Object} inputSchema JSON schema of the arguments, copied and deep frozen. A value
    *     which is not an object schema is replaced by an empty object schema.
+   * @param {Object|undefined} annotations Annotations of the tool, copied and deep frozen. A
+   *     value which is not an object is ignored. Callers which do not read annotations may omit
+   *     the parameter.
    */
-  constructor(name, description, inputSchema) {
+  constructor(name, description, inputSchema, annotations) {
     const self = this;
     requireNonEmptyString(name, "Name");
     const hasSchema = isObject(inputSchema) && inputSchema.type === "object";
@@ -491,6 +494,16 @@ class McpToolDefinition {
      * @type {Object}
      */
     self._inputSchema = hasSchema ? deepFreezeJsonCopy(inputSchema, "Input schema") : EMPTY_SCHEMA;
+    /**
+     * Deep frozen annotations of the tool, empty if the server gave none or they were not
+     * an object.
+     *
+     * @private
+     * @type {Optional<Object>}
+     */
+    self._annotations = isObject(annotations) ?
+      makeOptionalOf(deepFreezeJsonCopy(annotations, "Annotations")) :
+      makeEmpty();
     Object.freeze(self);
   }
 
@@ -522,6 +535,29 @@ class McpToolDefinition {
   getInputSchema() {
     const self = this;
     return self._inputSchema;
+  }
+
+  /**
+   * Get the annotations of the tool.
+   *
+   * @return {Optional<Object>} Deep frozen annotations, or null if the server gave none.
+   */
+  getAnnotations() {
+    const self = this;
+    return self._annotations;
+  }
+
+  /**
+   * Determine if the server annotates the tool as read-only.
+   *
+   * @return {boolean} True if annotations mark the tool read-only (readOnlyHint is true).
+   */
+  getIsReadOnlyHint() {
+    const self = this;
+    return self._annotations.doIf(
+      (x) => x.readOnlyHint === true,
+      () => false,
+    );
   }
 }
 
@@ -693,7 +729,8 @@ class ToolEnumerator {
         throw new McpError("Server listed a tool without a name.");
       } else {
         self._definitions.push(
-          new McpToolDefinition(entry.name, entry.description, entry.inputSchema),
+          new McpToolDefinition(entry.name, entry.description, entry.inputSchema,
+            entry.annotations),
         );
       }
     });
@@ -727,6 +764,9 @@ function buildMcpTool(client, definition) {
   builder.setDescription(getStringOrDefault(definition.getDescription(), name, false));
   builder.setParams(definition.getInputSchema());
   builder.setExecute((args, signal) => client.callTool(name, args, signal));
+  if (definition.getIsReadOnlyHint()) {
+    builder.setReadOnly(true);
+  }
   return builder.build();
 }
 
