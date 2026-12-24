@@ -12,9 +12,10 @@
  * is a fresh, mutable per-turn bag shared by every strategy of the turn; key your own slice of
  * it and delete nothing.
  *
- * Strategies never mutate the loop; they return one of the narrow shapes documented per seam,
- * or nothing. A strategy may implement only one seam; the phase order at the model-response seam
- * is repair → answer → reprompt → addition → checkpoint and at the tool-round seam addition →
+ * Strategies never mutate the loop; they return an array of the narrow shapes documented
+ * per seam (possibly empty). A strategy may implement only one seam; the phase order at the
+ * model-response seam is repair → answer → reprompt → addition → checkpoint and at the
+ * tool-round seam addition →
  * checkpoint. A strategy which throws or returns an invalid value fails the turn with a
  * descriptive error. A strategy must bound itself: re-prompting unboundedly loops forever —
  * re-prompt rounds consume no tool budget by design. The built-ins re-prompt at most once per
@@ -171,12 +172,12 @@ class RepeatedLookupHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Array<Object>|undefined} Answer objects for the repeated calls, or undefined.
+   * @return {Array<Object>} Answer objects for the repeated calls.
    */
   onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
-      return undefined;
+      return [];
     }
     const state = stateSlice(context.getState(), self._stateKey);
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
@@ -199,7 +200,7 @@ class RepeatedLookupHelperStrategy {
       }
     }
     state.skips = skips;
-    return answers.length > 0 ? answers : undefined;
+    return answers;
   }
 }
 
@@ -230,22 +231,23 @@ class RepeatedLookupCheckpointStrategy {
    * End the turn once two lookups were skipped in the turn.
    *
    * @param {Object} context Model-response context.
-   * @return {true|undefined} True to wrap up as a resumable checkpoint, else undefined.
+   * @return {Array<boolean>} Array with `true` to wrap up as a resumable checkpoint,
+   *     or an empty array to keep going.
    */
   onModelResponse(context) {
     const self = this;
     const root = context.getState()[self._stateKey];
     if (isPlainObject(root) && typeof root.skips === "number" && root.skips >= 2) {
-      return true;
+      return [true];
     }
-    return undefined;
+    return [];
   }
 
   /**
    * Record successful lookups of the round.
    *
    * @param {Object} context Tool-round context.
-   * @return {undefined} Nothing to return.
+   * @return {Array<*>} An empty array.
    */
   onToolRound(context) {
     const self = this;
@@ -258,7 +260,7 @@ class RepeatedLookupCheckpointStrategy {
       const canon = entryArgsKey(entry);
       successes[[entry.name, canon].join(" ")] = true;
     }
-    return undefined;
+    return [];
   }
 }
 
@@ -290,7 +292,8 @@ class SameResultHelperStrategy {
    * Watch the round's results for an unbroken repetition streak.
    *
    * @param {Object} context Tool-round context.
-   * @return {true|undefined} True to wrap up as a resumable checkpoint, else undefined.
+   * @return {Array<boolean>} Array with `true` to wrap up as a resumable checkpoint,
+   *     or an empty array to keep going.
    */
   onToolRound(context) {
     const self = this;
@@ -299,7 +302,7 @@ class SameResultHelperStrategy {
     if (!isAllSuccess(entries)) {
       state.key = undefined;
       state.count = 0;
-      return undefined;
+      return [];
     }
     const key = entries
       .map((x) => [x.name, entryArgsKey(x), String(x.result)].join(" "))
@@ -313,9 +316,9 @@ class SameResultHelperStrategy {
     }
     if (state.count >= SAME_RESULT_LIMIT) {
       state.count = 0;
-      return true;
+      return [true];
     }
-    return undefined;
+    return [];
   }
 }
 
@@ -345,24 +348,24 @@ class EmptyReplyHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {string|undefined} The re-prompt message, or undefined to pass through.
+   * @return {Array<string>} The re-prompt message, or an empty array to pass through.
    */
   onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
-      return undefined;
+      return [];
     }
     const state = stateSlice(context.getState(), self._stateKey);
     if (state.reprompted === true) {
-      return undefined;
+      return [];
     }
     const content = context.getContent();
     const hasText = content.getIsPresent() && content.getValue().trim() !== "";
     if (hasText || context.getToolCalls().length > 0) {
-      return undefined;
+      return [];
     }
     state.reprompted = true;
-    return EMPTY_REPLY_REPROMPT;
+    return [EMPTY_REPLY_REPROMPT];
   }
 }
 
@@ -400,10 +403,10 @@ class TextToolCallHelperStrategy {
    */
   _callLike(value) {
     if (!isPlainObject(value)) {
-      return undefined;
+      return [];
     }
     if (typeof value.name !== "string" || value.name.trim() === "") {
-      return undefined;
+      return [];
     }
     return value;
   }
@@ -432,16 +435,16 @@ class TextToolCallHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Object|undefined} A rewrite object with the content and calls, or undefined.
+   * @return {Array<Object>} A rewrite object with the content and calls, or an empty array.
    */
   onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
-      return undefined;
+      return [];
     }
     const content = context.getContent();
     if (!content.getIsPresent()) {
-      return undefined;
+      return [];
     }
     const text = content.getValue();
     const markup = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
@@ -471,13 +474,13 @@ class TextToolCallHelperStrategy {
       }
     }
     if (recovered.length === 0) {
-      return undefined;
+      return [];
     }
     stripped.push(text.slice(lastIndex));
-    return {
+    return [{
       content: stripped.join("").trim(),
       toolCalls: [...calls, ...recovered],
-    };
+    }];
   }
 }
 
@@ -583,12 +586,12 @@ class ArgumentRepairHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {Object|undefined} A rewrite object with the repaired calls, or undefined.
+   * @return {Array<Object>} A rewrite object with the repaired calls, or an empty array.
    */
   onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
-      return undefined;
+      return [];
     }
     const calls = context.getToolCalls();
     let changed = false;
@@ -600,7 +603,7 @@ class ArgumentRepairHelperStrategy {
       }
       return x;
     });
-    return changed ? {toolCalls: rewritten} : undefined;
+    return changed ? [{toolCalls: rewritten}] : [];
   }
 }
 
@@ -632,31 +635,31 @@ class AnnouncedCheckHelperStrategy {
    * Observe the model's reply before any tool runs.
    *
    * @param {Object} context Model-response context.
-   * @return {string|undefined} The re-prompt message, or undefined to pass through.
+   * @return {Array<string>} The re-prompt message, or an empty array to pass through.
    */
   onModelResponse(context) {
     const self = this;
     if (context.getPlan().isFinal()) {
-      return undefined;
+      return [];
     }
     if (context.getToolCalls().length > 0) {
-      return undefined;
+      return [];
     }
     const state = stateSlice(context.getState(), self._stateKey);
     if (state.reprompted === true) {
-      return undefined;
+      return [];
     }
     const content = context.getContent();
     if (!content.getIsPresent()) {
-      return undefined;
+      return [];
     }
     const text = content.getValue();
     const announced = PATTERNS.some((x) => x.test(text));
     if (!announced) {
-      return undefined;
+      return [];
     }
     state.reprompted = true;
-    return ANNOUNCED_CHECK_REPROMPT;
+    return [ANNOUNCED_CHECK_REPROMPT];
   }
 }
 
@@ -713,22 +716,22 @@ class StopOnFailedTurnsHelperStrategy {
    * Watch the failing streak of the round.
    *
    * @param {Object} context Tool-round context.
-   * @return {boolean|Object|undefined} True to checkpoint, or an object with an error string,
-   *     or undefined to keep going.
+   * @return {Array<boolean|Object>} True in an array to checkpoint, or an object with an error
+   *     string in an array, or an empty array to keep going.
    */
   onToolRound(context) {
     const self = this;
     const entries = context.getEntries();
     if (!isAllFailure(entries)) {
-      return undefined;
+      return [];
     }
     if (context.getBudget().getFailedRoundStreak() < self._count) {
-      return undefined;
+      return [];
     }
     if (self._autoCheckpoint) {
-      return true;
+      return [true];
     } else {
-      return {error: makeStopOnFailedTurnsMessage(self._count)};
+      return [{error: makeStopOnFailedTurnsMessage(self._count)}];
     }
   }
 }
@@ -776,18 +779,18 @@ class AllToolFailsNudgeHelperStrategy {
    * Add the nudge at the start of an all-failed streak.
    *
    * @param {Object} context Tool-round context.
-   * @return {string|undefined} The nudge text at the start of a streak, else undefined.
+   * @return {Array<string>} The nudge text at the start of a streak, else an empty array.
    */
   onToolRound(context) {
     const self = this;
     const entries = context.getEntries();
     if (!isAllFailure(entries)) {
-      return undefined;
+      return [];
     }
     if (context.getBudget().getFailedRoundStreak() !== 1) {
-      return undefined;
+      return [];
     }
-    return self._message;
+    return [self._message];
   }
 }
 

@@ -484,17 +484,17 @@ Addresses [#19](https://github.com/SchmidtDSE/gai/issues/19). Experimental self-
 **Interface.** One duck-typed interface (in the spirit of `TransportStrategy`) for custom strategies, plus a `HookSet` registration object from `AgentBuilder#getHooks()` with one adder per phase, and `HelperStore` for the pre-provided ones:
 
 ```
-// A HelperStrategy observes the turn and returns its narrow value or nothing.
+// A HelperStrategy observes the turn and returns an array of narrow values (possibly empty).
 // The two seams:
 //   onModelResponse(context)  — before anything is logged or run
 //   onToolRound(context)      — after each round of tool results
 const hooks = agentBuilder.getHooks();
 hooks
-  .addRewriteStrategy(argumentRepair)     // {content?, toolCalls?} or arrays of those
-  .addAnswerStrategy(repeatedLookup)      // {callId, text} or arrays of those
-  .addRepromptStrategy(emptyReply)        // string (the re-ask message)
-  .addAdditionStrategy(allFailsNudge)      // string (transient user message)
-  .addCheckpointStrategy(sameResult);     // true (checkpoint) or {error: string} (reject)
+  .addRewriteStrategy(argumentRepair)     // array of {content?, toolCalls?}
+  .addAnswerStrategy(repeatedLookup)      // array of {callId, text}
+  .addRepromptStrategy(emptyReply)        // array of string (the re-ask message)
+  .addAdditionStrategy(allFailsNudge)     // array of string (transient user message)
+  .addCheckpointStrategy(sameResult);     // array of true (checkpoint) or {error: string}
 agentBuilder.getHelperStrategies()        // builder getter; strategies stacked so far, per phase
 ```
 
@@ -517,12 +517,12 @@ Each adder validates its strategy at registration time (plain object; the phase'
 - `getEntries(): Array<{id, name, arguments, result, error, fromHelper}>` — the log entries `_makeEntry` builds, now exposed.
 - `getRound()`, `getBudget()`, `getState()`.
 
-**Return values per phase.** A hook returns nothing (undefined/null pass through), a single value or an array of values, processed in registration order; helper strategies never mutate the loop directly. Each phase has its own narrow contract:
+**Return values.** A hook must return an array of its phase's narrow values (possibly empty), processed in registration order; helper strategies never mutate the loop directly. `HookReturnValueBuilder` (exported from the entry point) builds the array fluently for the common cases. Each phase has its own narrow contract:
 
-- `addRewriteStrategy` — a rewrite object `{content?, toolCalls?}` (or an array of those) replaces the content and/or the calls before logging, history or execution. Since `ToolCall` is immutable, rewritten calls are new `ToolCall`s. Covers malformed-argument repair and `<tool_call>` recovery.
-- `addAnswerStrategy` — an answer object `{callId, text}` (or an array of those) answers the call with a synthetic tool result without executing it; flows through the normal `{role: "tool"}` path so history stays well-formed. Counts as answered and as a log entry (`error: false`, `fromHelper: true` — see below), counts toward the turn's tool budget. Covers the repeated-lookup skip.
-- `addRepromptStrategy` — a message string (or an array of them) appends `message` as a transient user message via the existing added-message machinery (never recorded in `getHistory()`, present in a checkpoint's resume context, same rule as Component 15's nudge) and run another round instead of executing this round's calls. Re-prompt rounds consume no tool budget and reset the failed-round streak, so a strategy that re-prompts unboundedly would loop forever: strategies must bound themselves (the built-ins re-prompt at most once per turn each), and the backstop for a misbehaving strategy is the caller's `cancel()` — there is no hidden global re-prompt cap by design. Covers the empty-reply and announced-check re-prompts.
-- `addAdditionStrategy` — a message string (or an array of them) appends `message` as a transient user message via the existing added-message machinery (never recorded in `getHistory()`, present in a checkpoint's resume context). Unlike `reprompt`, the round is not re-asked. Covers the all-fails nudge.
+- `addRewriteStrategy` — a rewrite object `{content?, toolCalls?}` returned in an array (possibly empty) replaces the content and/or the calls before logging, history or execution. Since `ToolCall` is immutable, rewritten calls are new `ToolCall`s. Covers malformed-argument repair and `<tool_call>` recovery.
+- `addAnswerStrategy` — an answer object `{callId, text}` returned in an array (possibly empty) answers the call with a synthetic tool result without executing it; flows through the normal `{role: "tool"}` path so history stays well-formed. Counts as answered and as a log entry (`error: false`, `fromHelper: true` — see below), counts toward the turn's tool budget. Covers the repeated-lookup skip.
+- `addRepromptStrategy` — an array of message strings (possibly empty) appends `message` as a transient user message via the existing added-message machinery (never recorded in `getHistory()`, present in a checkpoint's resume context, same rule as Component 15's nudge) and run another round instead of executing this round's calls. Re-prompt rounds consume no tool budget and reset the failed-round streak, so a strategy that re-prompts unboundedly would loop forever: strategies must bound themselves (the built-ins re-prompt at most once per turn each), and the backstop for a misbehaving strategy is the caller's `cancel()` — there is no hidden global re-prompt cap by design. Covers the empty-reply and announced-check re-prompts.
+- `addAdditionStrategy` — an array of message strings (possibly empty) appends `message` as a transient user message via the existing added-message machinery (never recorded in `getHistory()`, present in a checkpoint's resume context). Unlike `reprompt`, the round is not re-asked. Covers the all-fails nudge.
 - `addCheckpointStrategy` — `true` ends the turn via the existing wrap-up + resumable-checkpoint machinery (`setStopOnFailedTurns(n, true)` equivalent). If `error` (a string) is given, the turn instead rejects immediately with that error without another model call (`setStopOnFailedTurns(n, false)` equivalent). The turn-max-tools limit still wins a tie.
 
 **From-helper results in the log.** Log entries gain an additive frozen `fromHelper: boolean` field (default false). Entries produced by the `answer` phase carry `fromHelper: true`, so `getCompleteLog()` can distinguish "the tool ran" from "a helper strategy answered for it" — the log exists for debugging exactly these weak-model deployments. The `{role: "tool"}` message sent to the model is unchanged (no markers in the model's context); the flag is log-only.

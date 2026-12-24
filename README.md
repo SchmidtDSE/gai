@@ -284,7 +284,7 @@ Call order is stacking order — the recommended order is repair → detect → 
 | `addAllToolFailsNudge(message)` | Adds `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
 | `addStopOnFailedTurns(count, autoCheckpoint)` | Stops the turn after `count` consecutive all-failed rounds; `true` ends as a resumable checkpoint, `false` rejects with an error. |
 
-Custom strategies are plain objects with an `onModelResponse(context)` and/or an `onToolRound(context)` method, registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
+Custom strategies are plain objects with an `onModelResponse(context)` and/or an `onToolRound(context)` method, registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. Hook methods must return an array of the phase's narrow values (possibly empty); `HookReturnValueBuilder` (exported from the entry point) builds it fluently. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
 </details>
 
 ### Open Source

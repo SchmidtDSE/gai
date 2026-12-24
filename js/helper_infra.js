@@ -13,7 +13,7 @@
 import {AgentTurnResponseBuilder} from "./agent.js";
 import {makeEmpty, makeOptionalOf} from "./support.js";
 import {ToolCall} from "./tool.js";
-import {isPlainObject, requireNonEmptyString} from "./validation.js";
+import {isPlainObject, requireArray, requireNonEmptyString} from "./validation.js";
 
 /**
  * Pieces of the error messages the helper-strategy layer throws, joined at the throw
@@ -35,6 +35,7 @@ const HELPER_ANSWER_NOT_PLAIN_OBJECT = " must be a plain object with callId and 
 const HELPER_UNKNOWN_CALL_ID_START = ": \"answer\" names unknown call id \"";
 const HELPER_UNKNOWN_CALL_ID_END = "\".";
 const HELPER_CHECKPOINT_SHAPE = " must be true or an object with a non-empty \"error\" string.";
+const HELPER_HOOK_RETURN_NOT_ARRAY = " must return an array (possibly empty).";
 const HELPER_ON_MODEL_RESPONSE_FAILED = " (onModelResponse) failed: ";
 const HELPER_ON_TOOL_ROUND_FAILED = " (onToolRound) failed: ";
 const HELPER_REWRITE_LABEL = "(rewrite)";
@@ -52,11 +53,10 @@ const HELPER_CHECKPOINT_LABEL = "(checkpoint)";
  * @return {number} The remaining tool calls, or Infinity when there is no maximum.
  */
 function calculateToolCallsRemaining(turnMaxTools, state) {
-  if (turnMaxTools.getIsPresent()) {
-    return Math.max(0, turnMaxTools.getValue() - state.getToolCallCount());
-  } else {
-    return Infinity;
-  }
+  return turnMaxTools.doIf(
+    (max) => Math.max(0, max - state.getToolCallCount()),
+    () => Infinity,
+  );
 }
 
 /**
@@ -71,9 +71,13 @@ function calculateToolCallsRemaining(turnMaxTools, state) {
  */
 function requireHookReturnString(value, what, label) {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(
-      [label, HELPER_NON_EMPTY_STRING_START, what, HELPER_NON_EMPTY_STRING_END]
-        .join(""));
+    const contents = [
+      label,
+      HELPER_NON_EMPTY_STRING_START,
+      what,
+      HELPER_NON_EMPTY_STRING_END,
+    ].join("");
+    throw new Error(contents);
   }
   return value;
 }
@@ -132,19 +136,97 @@ class HelperStrategyBudgetState {
 }
 
 /**
- * Collect the values returned by a hook into a flat list.
+ * Require the return value of a hook to be an array.
  *
- * A hook may return nothing (undefined/null), a single value or an array of values.
+ * Hooks must return an array of their phase's narrow values, possibly empty.
  *
  * @private
  * @param {*} value The value the strategy returned.
+ * @param {string} label Label for error messages.
+ * @param {string} hook Hook the strategy implements ("onModelResponse" or "onToolRound").
  * @return {Array<*>} The values to apply.
+ * @throws {Error} If the value is not an array.
  */
-function hookValues(value) {
-  if (value === null || value === undefined) {
-    return [];
+function requireHookReturnArray(value, label, hook) {
+  if (!Array.isArray(value)) {
+    throw new Error(
+      [label, " (", hook, ")", HELPER_HOOK_RETURN_NOT_ARRAY].join(""));
   }
-  return Array.isArray(value) ? value.slice() : [value];
+  return value.slice();
+}
+
+/**
+ * Builder for the value a hook hands back to the agent.
+ *
+ * Hooks must return an array of their phase's narrow values (possibly empty); this builder
+ * keeps the common cases (return nothing, one value or many) readable for strategy authors.
+ *
+ * @example
+ * const result = new HookReturnValueBuilder()
+ *   .setReturnValue({callId: "call_1", text: "cached"})
+ *   .build();
+ * return result;
+ */
+class HookReturnValueBuilder {
+  /**
+   * Create an empty builder.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * The values to return, in order.
+     *
+     * @private
+     * @type {Array<*>}
+     */
+    self._values = [];
+  }
+
+  /**
+   * Return nothing.
+   *
+   * @return {HookReturnValueBuilder} The builder, for chaining.
+   */
+  setNoReturn() {
+    const self = this;
+    self._values = [];
+    return self;
+  }
+
+  /**
+   * Return exactly one value.
+   *
+   * @param {*} value The value to return.
+   * @return {HookReturnValueBuilder} The builder, for chaining.
+   */
+  setReturnValue(value) {
+    const self = this;
+    self._values = [value];
+    return self;
+  }
+
+  /**
+   * Return several values, in order.
+   *
+   * @param {Array<*>} values The values to return, applied in order.
+   * @return {HookReturnValueBuilder} The builder, for chaining.
+   * @throws {Error} If the value is not an array.
+   */
+  setReturnValues(values) {
+    const self = this;
+    self._values = requireArray(values, "Values").slice();
+    return self;
+  }
+
+  /**
+   * Build the value to return.
+   *
+   * @return {Array<*>} A frozen copy of the values.
+   */
+  build() {
+    const self = this;
+    return Object.freeze(self._values.slice());
+  }
 }
 
 /**
@@ -190,6 +272,22 @@ const MODEL_RESPONSE_PHASES = Object.freeze([
  * @private
  */
 const TOOL_ROUND_PHASES = Object.freeze([PHASE_ADDITION, PHASE_CHECKPOINT]);
+
+/**
+ * Make the per-phase registration counters, pre-initialized to zero.
+ *
+ * @private
+ * @return {Object<string, number>} The counters.
+ */
+function makePhaseCounters() {
+  return {
+    [PHASE_REWRITE]: 0,
+    [PHASE_ANSWER]: 0,
+    [PHASE_REPROMPT]: 0,
+    [PHASE_ADDITION]: 0,
+    [PHASE_CHECKPOINT]: 0,
+  };
+}
 
 /**
  * One strategy registered on the set, tagged with its phase and registration index.
@@ -310,10 +408,12 @@ class HookSet {
     /**
      * Number of strategies registered per phase, for error labels and getHelperStrategies.
      *
+     * Pre-initialized to zero for every phase.
+     *
      * @private
      * @type {Object<string, number>}
      */
-    self._counters = {};
+    self._counters = makePhaseCounters();
   }
 
   /**
@@ -329,9 +429,7 @@ class HookSet {
    */
   _add(phase, hooks, strategy) {
     const self = this;
-    const counters = self._counters;
-    const counter = counters[phase];
-    const index = counter === undefined ? 1 : counter + 1;
+    const index = self._counters[phase] + 1;
     self._counters[phase] = index;
     const label = `${PHASE_ADDERS[phase]} strategy ${index}`;
     if (!isPlainObject(strategy)) {
@@ -359,8 +457,8 @@ class HookSet {
   /**
    * Stack a strategy which rewrites the reply or its tool calls (model-response seam).
    *
-   * The strategy's `onModelResponse(context)` may return nothing, a rewrite object
-   * `{content?, toolCalls?}`, or an array of them. See DEVELOPING.md.
+   * The strategy's `onModelResponse(context)` returns an array of rewrite objects
+   * `{content?, toolCalls?}`, or an empty array to do nothing. See DEVELOPING.md.
    *
    * @param {Object} strategy The rewrite strategy to stack.
    * @return {HookSet} The set, for chaining.
@@ -374,8 +472,9 @@ class HookSet {
   /**
    * Stack a strategy which answers a tool call without running it (model-response seam).
    *
-   * The strategy's `onModelResponse(context)` may return nothing, an answer object
-   * `{callId, text}`, or an array of them (one per call it answers). See DEVELOPING.md.
+   * The strategy's `onModelResponse(context)` returns an array of answer objects
+   * `{callId, text}` (one per call it answers), or an empty array to do nothing. See
+   * DEVELOPING.md.
    *
    * @param {Object} strategy The answer strategy to stack.
    * @return {HookSet} The set, for chaining.
@@ -389,9 +488,9 @@ class HookSet {
   /**
    * Stack a strategy which asks the model to try again (model-response seam).
    *
-   * The strategy's `onModelResponse(context)` may return nothing, a message string to re-ask the
-   * model with, or an array of them; the first non-empty message takes effect. The wrap-up
-   * round ignores re-prompt strategies. See DEVELOPING.md.
+   * The strategy's `onModelResponse(context)` returns an array of message strings to re-ask the
+   * model with, or an empty array to do nothing; the first non-empty message takes effect. The
+   * wrap-up round ignores re-prompt strategies. See DEVELOPING.md.
    *
    * @param {Object} strategy The re-prompt strategy to stack.
    * @return {HookSet} The set, for chaining.
@@ -406,8 +505,8 @@ class HookSet {
    * Stack a strategy which adds a transient user message (both seams).
    *
    * The strategy may implement `onModelResponse` (message added before tools run), `onToolRound`
-   * (message added after the round, e.g. the all-failed-round nudge), or both; each returns
-   * nothing, a message string or an array of message strings. The message never enters the
+   * (message added after the round, e.g. the all-failed-round nudge), or both; each returns an
+   * array of message strings, or an empty array to do nothing. The message never enters the
    * stored history. See DEVELOPING.md.
    *
    * @param {Object} strategy The addition strategy to stack.
@@ -423,10 +522,11 @@ class HookSet {
   /**
    * Stack a strategy which ends the turn as a resumable checkpoint (both seams).
    *
-   * The strategy may implement `onModelResponse`, `onToolRound` or both; each returns nothing,
-   * `true` (wrap up and resolve as a resumable checkpoint) or `{error: string}` (reject the
-   * turn immediately with that error, without another model call). At most one checkpoint takes
-   * effect per turn; the turn-max-tools limit wins a tie. See DEVELOPING.md.
+   * The strategy may implement `onModelResponse`, `onToolRound` or both; each returns an array of
+   * `true` (wrap up and resolve as a resumable checkpoint) or `{error: string}` (reject the turn
+   * immediately with that error, without another model call), or an empty array to do nothing.
+   * At most one checkpoint takes effect per turn; the turn-max-tools limit wins a tie. See
+   * DEVELOPING.md.
    *
    * @param {Object} strategy The checkpoint strategy to stack.
    * @return {HookSet} The set, for chaining.
@@ -465,7 +565,7 @@ class HookSet {
   clear() {
     const self = this;
     self._entries = [];
-    self._counters = {};
+    self._counters = makePhaseCounters();
   }
 }
 
@@ -1221,7 +1321,8 @@ class HelperRunner {
           const message = error instanceof Error ? error.message : String(error);
           throw new Error([entry.getLabel(), self._failureLabel, message].join(""));
         }
-        hookValues(raw).forEach((value) => apply(value, entry, builder));
+        requireHookReturnArray(raw, entry.getLabel(), self._hook)
+          .forEach((value) => apply(value, entry, builder));
       }
     });
   }
@@ -1351,6 +1452,6 @@ export {
   PHASE_CHECKPOINT,
   PHASE_REPROMPT,
   PHASE_REWRITE,
-  hookValues,
+  HookReturnValueBuilder,
   requireHookReturnString,
 };
