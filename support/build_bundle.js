@@ -29,11 +29,11 @@ const TARGET = "es2022";
 
 /** Largest size in bytes allowed for a bundle so that growth is noticed.
  *
- * Raised twice for the Component 20 helper-strategy layer: 100 to 101 KiB when the layer
- * landed, and 101 to 104 KiB when review moved the helper machinery into a formalized
- * automaton and HookEntry/HelperRunner classes. The layer is opt-in at runtime but must
- * ship in the single-file bundle. */
-const MAX_BYTES = 104 * 1024;
+ * Raised to 120 KiB for the Component 20 helper-strategy layer: the layer is opt-in at
+ * runtime but must ship in the single-file bundle, and review-driven formalization
+ * (HelperRunner, HookEntry, CallAnswerAutomaton) grew it past the earlier 100/101/104 KiB
+ * tripwires. */
+const MAX_BYTES = 120 * 1024;
 
 /** Patterns which show that code meant for Node leaked into a bundle. */
 const FORBIDDEN_PATTERNS = [
