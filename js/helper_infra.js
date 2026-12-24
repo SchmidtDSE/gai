@@ -10,7 +10,10 @@
  * @license BSD, see LICENSE.md.
  */
 
-import {isPlainObject} from "./validation.js";
+import {AgentTurnResponseBuilder} from "./agent.js";
+import {makeEmpty, makeOptionalOf} from "./support.js";
+import {ToolCall} from "./tool.js";
+import {isPlainObject, requireNonEmptyString} from "./validation.js";
 
 /**
  * Pieces of the error messages the helper-strategy layer throws, joined at the throw
@@ -34,6 +37,11 @@ const HELPER_UNKNOWN_CALL_ID_END = "\".";
 const HELPER_CHECKPOINT_SHAPE = " must be true or an object with a non-empty \"error\" string.";
 const HELPER_ON_MODEL_RESPONSE_FAILED = " (onModelResponse) failed: ";
 const HELPER_ON_TOOL_ROUND_FAILED = " (onToolRound) failed: ";
+const HELPER_REWRITE_LABEL = "(rewrite)";
+const HELPER_ANSWER_LABEL = "(answer)";
+const HELPER_REPROMPT_LABEL = "(reprompt)";
+const HELPER_ADDITION_LABEL = "(addition)";
+const HELPER_CHECKPOINT_LABEL = "(checkpoint)";
 
 /**
  * Calculate the tool calls the turn may still answer.
@@ -61,7 +69,7 @@ function calculateToolCallsRemaining(turnMaxTools, state) {
  * @return {string} The string.
  * @throws {Error} If the value is not a non-empty string.
  */
-function requireHookString(value, what, label) {
+function requireHookReturnString(value, what, label) {
   if (typeof value !== "string" || value.trim() === "") {
     throw new Error(
       [label, HELPER_NON_EMPTY_STRING_START, what, HELPER_NON_EMPTY_STRING_END]
@@ -184,6 +192,92 @@ const MODEL_RESPONSE_PHASES = Object.freeze([
 const TOOL_ROUND_PHASES = Object.freeze([PHASE_ADDITION, PHASE_CHECKPOINT]);
 
 /**
+ * One strategy registered on the set, tagged with its phase and registration index.
+ *
+ * @private
+ */
+class HookEntry {
+  /**
+   * @param {string} phase Phase the strategy is registered at.
+   * @param {number} index 1-based index within the phase.
+   * @param {string} label Human-readable label used in error messages.
+   * @param {Object} strategy The registered strategy.
+   */
+  constructor(phase, index, label, strategy) {
+    const self = this;
+    /**
+     * Phase the strategy is registered at.
+     *
+     * @private
+     * @type {string}
+     */
+    self._phase = phase;
+    /**
+     * 1-based index within the phase.
+     *
+     * @private
+     * @type {number}
+     */
+    self._index = index;
+    /**
+     * Label used in error messages.
+     *
+     * @private
+     * @type {string}
+     */
+    self._label = label;
+    /**
+     * The registered strategy.
+     *
+     * @private
+     * @type {Object}
+     */
+    self._strategy = strategy;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the phase the strategy is registered at.
+   *
+   * @return {string} The phase.
+   */
+  getPhase() {
+    const self = this;
+    return self._phase;
+  }
+
+  /**
+   * Get the 1-based index of the strategy within its phase.
+   *
+   * @return {number} The index.
+   */
+  getIndex() {
+    const self = this;
+    return self._index;
+  }
+
+  /**
+   * Get the label used in error messages.
+   *
+   * @return {string} The label.
+   */
+  getLabel() {
+    const self = this;
+    return self._label;
+  }
+
+  /**
+   * Get the registered strategy.
+   *
+   * @return {Object} The strategy.
+   */
+  getStrategy() {
+    const self = this;
+    return self._strategy;
+  }
+}
+
+/**
  * Stacks helper strategies for the agent to run at its two seams.
  *
  * Returned by AgentBuilder#getHooks. Each adder registers one strategy at one phase of one
@@ -210,7 +304,7 @@ class HookSet {
      * Registered strategies, in registration order, tagged with their phase and index.
      *
      * @private
-     * @type {Array<Object>}
+     * @type {Array<HookEntry>}
      */
     self._entries = [];
     /**
@@ -258,7 +352,7 @@ class HookSet {
       const names = hooks.map((x) => `"${x}"`).join(" or ");
       throw new Error([label, HELPER_NEEDS_A, names, HELPER_METHOD].join(""));
     }
-    self._entries.push(Object.freeze({phase, index, label, strategy}));
+    self._entries.push(new HookEntry(phase, index, label, strategy));
     return self;
   }
 
@@ -351,14 +445,14 @@ class HookSet {
    */
   getStrategies() {
     const self = this;
-    return self._entries.map((x) => x.strategy);
+    return self._entries.map((x) => x.getStrategy());
   }
 
   /**
    * Get the entries registered on the set, frozen, in phase order.
    *
    * @private
-   * @return {Array<Object>} Frozen entries.
+   * @return {Array<HookEntry>} Frozen entries.
    */
   _getEntries() {
     const self = this;
@@ -634,6 +728,506 @@ class HelperToolRoundContext {
 }
 
 /**
+ * Builder for one round's model-response helper strategies.
+ *
+ * The appliers set the strategy values onto this builder while the phases run; when the
+ * phases finish, `build` produces the `HelperModelResponseOutcome` the round settles with.
+ *
+ * @private
+ */
+class HelperModelResponseBuilder {
+  /**
+   * @param {TurnState} state State of the turn.
+   * @param {number} round Number of the round starting at 1.
+   * @param {RoundPlan} plan Plan of the round.
+   * @param {Optional<string>} finishReason Provider finish reason, if reported.
+   * @param {Optional<string>} content Reply text, if any.
+   * @param {Array<ToolCall>} toolCalls Effective tool calls of the round.
+   */
+  constructor(state, round, plan, finishReason, content, toolCalls) {
+    const self = this;
+    /**
+     * State of the turn.
+     *
+     * @private
+     * @type {TurnState}
+     */
+    self._state = state;
+    /**
+     * Number of the round, starting at 1.
+     *
+     * @private
+     * @type {number}
+     */
+    self._round = round;
+    /**
+     * Plan of the round.
+     *
+     * @private
+     * @type {RoundPlan}
+     */
+    self._plan = plan;
+    /**
+     * True for the wrap-up round.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._isFinal = plan.isFinal();
+    /**
+     * Provider finish reason, if reported.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._finishReason = finishReason;
+    /**
+     * Effective reply text of the round.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._content = content;
+    /**
+     * Effective tool calls of the round.
+     *
+     * @private
+     * @type {Array<ToolCall>}
+     */
+    self._toolCalls = toolCalls.slice();
+    /**
+     * Synthetic answers by call id.
+     *
+     * @private
+     * @type {Map<string, string>}
+     */
+    self._answers = new Map();
+    /**
+     * Transient user messages to add before the round proceeds.
+     *
+     * @private
+     * @type {Array<string>}
+     */
+    self._additions = [];
+    /**
+     * Message to re-ask the model with, if any.
+     *
+     * @private
+     * @type {Optional<string>}
+     */
+    self._reprompt = makeEmpty();
+  }
+
+  /**
+   * Get the state of the turn.
+   *
+   * @return {TurnState} The state.
+   */
+  getState() {
+    const self = this;
+    return self._state;
+  }
+
+  /**
+   * Get the number of the round.
+   *
+   * @return {number} The round, starting at 1.
+   */
+  getRound() {
+    const self = this;
+    return self._round;
+  }
+
+  /**
+   * Get the plan of the round.
+   *
+   * @return {RoundPlan} The plan.
+   */
+  getPlan() {
+    const self = this;
+    return self._plan;
+  }
+
+  /**
+   * Get the provider finish reason.
+   *
+   * @return {Optional<string>} The finish reason, empty if unreported.
+   */
+  getFinishReason() {
+    const self = this;
+    return self._finishReason;
+  }
+
+  /**
+   * Get the effective reply text.
+   *
+   * @return {Optional<string>} The content, empty if the model wrote none.
+   */
+  getContent() {
+    const self = this;
+    return self._content;
+  }
+
+  /**
+   * Get the effective tool calls of the round.
+   *
+   * @return {Array<ToolCall>} The calls, possibly rewritten by earlier strategies.
+   */
+  getToolCalls() {
+    const self = this;
+    return self._toolCalls.slice();
+  }
+
+  /**
+   * Replace the reply text.
+   *
+   * @param {Optional<string>} content The new content, empty for no text.
+   */
+  setContent(content) {
+    const self = this;
+    self._content = content;
+  }
+
+  /**
+   * Replace the tool calls of the round.
+   *
+   * @param {Array<ToolCall>} toolCalls The new calls.
+   */
+  setToolCalls(toolCalls) {
+    const self = this;
+    self._toolCalls = toolCalls.slice();
+  }
+
+  /**
+   * Record a synthetic answer for a call. The first answer per call wins.
+   *
+   * @param {string} callId The call to answer.
+   * @param {string} text The synthetic result text.
+   */
+  addAnswer(callId, text) {
+    const self = this;
+    if (!self._answers.has(callId)) {
+      self._answers.set(callId, text);
+    }
+  }
+
+  /**
+   * Ask the model again this round, or skip when the round is the wrap-up round or an
+   * earlier strategy already re-asked.
+   *
+   * @param {*} value The value the strategy returned, required to be a non-empty string.
+   * @param {string} label Label for the error message when the value is invalid.
+   * @throws {Error} If the value is not a non-empty string.
+   */
+  setReprompt(value, label) {
+    const self = this;
+    if (self._isFinal || self._reprompt.getIsPresent()) {
+      return;
+    }
+    self._reprompt = makeOptionalOf(requireHookReturnString(value, "message", label));
+  }
+
+  /**
+   * Add a transient user message.
+   *
+   * @param {string} message The message to add.
+   */
+  addAddition(message) {
+    const self = this;
+    self._additions.push(message);
+  }
+
+  /**
+   * Build the outcome the round settles with.
+   *
+   * @param {AgentTurnResponse} modelResponse The response from the model call.
+   * @return {HelperModelResponseOutcome} The effective response, calls, answers and additions.
+   */
+  build(modelResponse) {
+    const self = this;
+    const turnResponseBuilder = new AgentTurnResponseBuilder();
+    turnResponseBuilder.setPlan(self._plan);
+    modelResponse.getPrompt().doIfPresent((x) => turnResponseBuilder.setPrompt(x));
+    self._content.doIfPresent((x) => turnResponseBuilder.setContent(x));
+    modelResponse.getError().doIfPresent((x) => turnResponseBuilder.setError(x));
+    turnResponseBuilder.setToolCalls(self._toolCalls);
+    self._reprompt.doIfPresent(() => turnResponseBuilder.setIsReprompt(true));
+    return new HelperModelResponseOutcome(
+      turnResponseBuilder.build(),
+      self._toolCalls,
+      self._answers,
+      self._reprompt,
+      self._additions,
+    );
+  }
+}
+
+/**
+ * Accumulator for one round's tool-round helper strategies.
+ *
+ * @private
+ */
+class HelperToolRoundBuilder {
+  /**
+   * @param {TurnState} state State of the turn.
+   * @param {Array<Object>} messages Conversation to extend.
+   */
+  constructor(state, messages) {
+    const self = this;
+    /**
+     * State of the turn.
+     *
+     * @private
+     * @type {TurnState}
+     */
+    self._state = state;
+    /**
+     * Conversation to extend.
+     *
+     * @private
+     * @type {Array<Object>}
+     */
+    self._messages = messages;
+  }
+
+  /**
+   * Get the state of the turn.
+   *
+   * @return {TurnState} The state.
+   */
+  getState() {
+    const self = this;
+    return self._state;
+  }
+
+  /**
+   * Add a transient user message.
+   *
+   * @param {string} message The message to add.
+   */
+  addAddition(message) {
+    const self = this;
+    const addition = {role: "user", content: message};
+    self._messages.push(addition);
+    self._state.addAddition(addition);
+  }
+}
+
+/**
+ * Apply one rewrite value returned at the repair phase.
+ *
+ * @private
+ * @param {Object} value The returned value: `{content?, toolCalls?}`.
+ * @param {Object} entry The strategy entry, for error messages.
+ * @param {HelperModelResponseBuilder} builder The round accumulator.
+ * @throws {Error} If the value is not an object with valid content/toolCalls.
+ */
+function applyRewrite(value, entry, builder) {
+  const label = [entry.getLabel(), HELPER_REWRITE_LABEL].join(" ");
+  if (!isPlainObject(value)) {
+    throw new Error([label, HELPER_REWRITE_NOT_PLAIN_OBJECT].join(""));
+  }
+  if (value.content !== undefined) {
+    if (value.content === undefined || value.content === null) {
+      builder.setContent(makeEmpty());
+    } else if (typeof value.content === "string") {
+      builder.setContent(makeOptionalOf(value.content));
+    } else {
+      throw new Error([label, HELPER_CONTENT_TYPE].join(""));
+    }
+  }
+  if (value.toolCalls !== undefined) {
+    const calls = value.toolCalls;
+    const isValid = Array.isArray(calls) && calls.every((x) => x instanceof ToolCall);
+    if (!isValid) {
+      throw new Error([label, HELPER_TOOLCALLS_TYPE].join(""));
+    }
+    builder.setToolCalls(calls);
+  }
+}
+
+/**
+ * Apply one answer value returned at the answer phase.
+ *
+ * @private
+ * @param {Object} value The returned value: `{callId, text}`.
+ * @param {Object} entry The strategy entry, for error messages.
+ * @param {HelperModelResponseBuilder} builder The round accumulator.
+ * @throws {Error} If the value is invalid or names an unknown call.
+ */
+function applyAnswer(value, entry, builder) {
+  const label = [entry.getLabel(), HELPER_ANSWER_LABEL].join(" ");
+  if (!isPlainObject(value)) {
+    throw new Error([label, HELPER_ANSWER_NOT_PLAIN_OBJECT].join(""));
+  }
+  const callId = requireHookReturnString(value.callId, "callId", label);
+  const text = requireHookReturnString(value.text, "text", label);
+  if (!builder.getToolCalls().some((x) => x.getId() === callId)) {
+    throw new Error(
+      [
+        label,
+        HELPER_UNKNOWN_CALL_ID_START,
+        callId,
+        HELPER_UNKNOWN_CALL_ID_END,
+      ].join(""),
+    );
+  }
+  builder.addAnswer(callId, text);
+}
+
+/**
+ * Apply one re-prompt value returned at the reprompt phase.
+ *
+ * @private
+ * @param {*} value The returned value: a message string.
+ * @param {Object} entry The strategy entry, for error messages.
+ * @param {HelperModelResponseBuilder} builder The round accumulator.
+ * @throws {Error} If the value is not a non-empty string.
+ */
+function applyReprompt(value, entry, builder) {
+  builder.setReprompt(value, [entry.getLabel(), HELPER_REPROMPT_LABEL].join(" "));
+}
+
+/**
+ * Apply one addition value returned at the addition phase.
+ *
+ * @private
+ * @param {*} value The returned value: a message string.
+ * @param {Object} entry The strategy entry, for error messages.
+ * @param {HelperModelResponseBuilder|HelperToolRoundBuilder} builder The round accumulator.
+ * @throws {Error} If the value is not a non-empty string.
+ */
+function applyAddition(value, entry, builder) {
+  const label = [entry.getLabel(), HELPER_ADDITION_LABEL].join(" ");
+  builder.addAddition(requireHookReturnString(value, "message", label));
+}
+
+/**
+ * Apply one checkpoint value returned at the checkpoint phase.
+ *
+ * @private
+ * @param {*} value The returned value: true to checkpoint, or `{error: string}` to reject.
+ * @param {Object} entry The strategy entry, for error messages.
+ * @param {HelperModelResponseBuilder|HelperToolRoundBuilder} builder The round accumulator.
+ * @throws {Error} If the value is not true or a plain object with an error string.
+ */
+function applyCheckpoint(value, entry, builder) {
+  const label = [entry.getLabel(), HELPER_CHECKPOINT_LABEL].join(" ");
+  const state = builder.getState();
+  if (state.getHelperCheckpointRequested() || state.getHelperStopError().getIsPresent()) {
+    return;
+  }
+  if (value === true) {
+    state.setHelperCheckpointRequested();
+    return;
+  }
+  if (!isPlainObject(value)) {
+    throw new Error([label, HELPER_CHECKPOINT_SHAPE].join(""));
+  }
+  requireNonEmptyString(value.error, `${label} "error"`);
+  state.setHelperStopError(new Error(value.error));
+}
+
+/** Applier per phase of the model-response seam. */
+const MODEL_RESPONSE_APPLIERS = Object.freeze({
+  [PHASE_REWRITE]: applyRewrite,
+  [PHASE_ANSWER]: applyAnswer,
+  [PHASE_REPROMPT]: applyReprompt,
+  [PHASE_ADDITION]: applyAddition,
+  [PHASE_CHECKPOINT]: applyCheckpoint,
+});
+
+/** Applier per phase of the tool-round seam. */
+const TOOL_ROUND_APPLIERS = Object.freeze({
+  [PHASE_ADDITION]: applyAddition,
+  [PHASE_CHECKPOINT]: applyCheckpoint,
+});
+
+/**
+ * Automaton which runs the helper strategies registered at one seam of a round.
+ *
+ * Mirrors how `RoundProcessor` drives a round: the phases of the seam are the states, run in
+ * the seam's fixed order and never revisited. Each state runs every strategy registered at
+ * its phase, in registration order, and applies each returned value with the phase's applier.
+ * A strategy throwing fails the turn with a descriptive error.
+ *
+ * @private
+ */
+class HelperRunner {
+  /**
+   * @param {Array<HookEntry>} entries The entries registered at this seam.
+   * @param {Array<string>} phases The seam's phases, in run order.
+   * @param {Object<string, function(*, HookEntry, Object): void>} appliers
+   *     Applier per phase, taking the returned value, the entry (for error labels) and the
+   *     builder.
+   * @param {string} hook Hook the strategies implement ("onModelResponse" or "onToolRound").
+   * @param {string} failureLabel Suffix of the error thrown when a strategy throws.
+   */
+  constructor(entries, phases, appliers, hook, failureLabel) {
+    const self = this;
+    /**
+     * Applier per phase.
+     *
+     * @private
+     * @type {Object<string, function(*, HookEntry, Object): void>}
+     */
+    self._appliers = appliers;
+    /**
+     * Hook the strategies implement.
+     *
+     * @private
+     * @type {string}
+     */
+    self._hook = hook;
+    /**
+     * Suffix of the error thrown when a strategy throws.
+     *
+     * @private
+     * @type {string}
+     */
+    self._failureLabel = failureLabel;
+    /**
+     * Entries per phase (in run order), in registration order within each phase.
+     *
+     * @private
+     * @type {Array<Array<HookEntry>>}
+     */
+    self._states = phases.map((phase) => entries.filter((entry) =>
+      entry.getPhase() === phase && typeof entry.getStrategy()[hook] === "function"));
+    /**
+     * Phase names, in run order.
+     *
+     * @private
+     * @type {Array<string>}
+     */
+    self._phases = phases;
+  }
+
+  /**
+   * Run every phase against the builder.
+   *
+   * @param {Object} builder The round accumulator the appliers set values on.
+   * @param {function(): Object} makeContext Make the context for one strategy call.
+   */
+  run(builder, makeContext) {
+    const self = this;
+    self._phases.forEach((phase, index) => {
+      const apply = self._appliers[phase];
+      for (const entry of self._states[index]) {
+        let raw;
+        try {
+          raw = entry.getStrategy()[self._hook](makeContext());
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error([entry.getLabel(), self._failureLabel, message].join(""));
+        }
+        hookValues(raw).forEach((value) => apply(value, entry, builder));
+      }
+    });
+  }
+}
+
+/**
  * Outcome of running the model-response helper strategies of one round.
  *
  * @private
@@ -740,25 +1334,23 @@ class HelperModelResponseOutcome {
 
 export {
   HookSet,
+  HelperModelResponseBuilder,
   HelperModelResponseContext,
   HelperModelResponseOutcome,
+  HelperRunner,
+  HelperToolRoundBuilder,
   HelperToolRoundContext,
+  MODEL_RESPONSE_APPLIERS,
   MODEL_RESPONSE_PHASES,
+  TOOL_ROUND_APPLIERS,
   TOOL_ROUND_PHASES,
+  HELPER_ON_MODEL_RESPONSE_FAILED,
+  HELPER_ON_TOOL_ROUND_FAILED,
   PHASE_ADDITION,
   PHASE_ANSWER,
   PHASE_CHECKPOINT,
   PHASE_REPROMPT,
   PHASE_REWRITE,
-  HELPER_ANSWER_NOT_PLAIN_OBJECT,
-  HELPER_CHECKPOINT_SHAPE,
-  HELPER_CONTENT_TYPE,
-  HELPER_ON_MODEL_RESPONSE_FAILED,
-  HELPER_ON_TOOL_ROUND_FAILED,
-  HELPER_REWRITE_NOT_PLAIN_OBJECT,
-  HELPER_TOOLCALLS_TYPE,
-  HELPER_UNKNOWN_CALL_ID_END,
-  HELPER_UNKNOWN_CALL_ID_START,
   hookValues,
-  requireHookString,
+  requireHookReturnString,
 };
