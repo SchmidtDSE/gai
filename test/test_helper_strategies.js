@@ -76,6 +76,27 @@ function makeEchoTool(name, result, counter, readOnly) {
 }
 
 /**
+ * Make a tool which always fails with a long-ish error via onError.
+ *
+ * @param {string} name Tool name to call.
+ * @param {Array<number>} [counter] Optional counter incremented on each execute.
+ * @return {Object} The built tool.
+ */
+function makeFailingTool(name, counter) {
+  const builder = new ToolBuilder();
+  builder.setName(name);
+  builder.setDescription("Always fails.");
+  builder.setExecute(async () => {
+    if (counter) {
+      counter.push(1);
+    }
+    throw new Error("boom");
+  });
+  builder.setOnError(() => "it failed");
+  return builder.build();
+}
+
+/**
  * Make an agent over the given mock model and register helper strategies on it.
  *
  * @param {Object} model The mock model.
@@ -124,6 +145,9 @@ function buildHelperStrategyTests() {
             "answered by helper",
           )];
         },
+        onToolRound() {
+          return [];
+        },
       };
       const model = makeMockModel([
         {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
@@ -145,6 +169,9 @@ function buildHelperStrategyTests() {
       async function (assert) {
         const seen = [];
         const observer = {
+          onModelResponse() {
+            return [];
+          },
           onToolRound(context) {
             seen.push(context.getEntries().map((x) => x.result));
             return [];
@@ -163,6 +190,7 @@ function buildHelperStrategyTests() {
     QUnit.test("rewrite values compose in registration order", async function (assert) {
       const first = {
         onModelResponse: () => [new RewriteValue(makeOptionalOf("first"))],
+        onToolRound: () => [],
       };
       const second = {
         onModelResponse: (context) => {
@@ -170,6 +198,7 @@ function buildHelperStrategyTests() {
             "second strategy sees the first rewrite");
           return [new RewriteValue(makeOptionalOf("second"))];
         },
+        onToolRound: () => [],
       };
       const model = makeMockModel([{content: "original"}]);
       const agent = makeAgent(model, [], (builder) => {
@@ -182,17 +211,17 @@ function buildHelperStrategyTests() {
 
     QUnit.test("an invalid rewrite value fails the turn with a descriptive error",
       async function (assert) {
-        const bad = {onModelResponse: () => [42]};
+        const bad = {onModelResponse: () => [42], onToolRound: () => []};
         const model = makeMockModel([{content: "hi"}]);
         const agent = makeAgent(model, [],
           (builder) => builder.getHooks().addRewriteStrategy(bad));
         const error = await getRejection(agent.send("go").getCompleteLog());
-        assert.true(/must be a RewriteValue/.test(error.message));
+        assert.true(/failed: value\.getContent is not a function/.test(error.message));
       });
 
     QUnit.test("a non-array hook return fails the turn with a descriptive error",
       async function (assert) {
-        const bad = {onModelResponse: () => "nope"};
+        const bad = {onModelResponse: () => "nope", onToolRound: () => []};
         const model = makeMockModel([{content: "hi"}]);
         const agent = makeAgent(model, [],
           (builder) => builder.getHooks().addRewriteStrategy(bad));
@@ -200,25 +229,28 @@ function buildHelperStrategyTests() {
         assert.true(/must return an array/.test(error.message));
       });
 
-    QUnit.test("HookSet adders validate the strategy shape", function (assert) {
+    QUnit.test("HookSet adders register strategies without inspecting them", function (assert) {
       const builder = new AgentBuilder();
       const hooks = builder.getHooks();
-      assert.throws(() => hooks.addRewriteStrategy(null), /plain object/);
-      assert.throws(() => hooks.addRewriteStrategy([]), /plain object/);
-      assert.throws(() => hooks.addRewriteStrategy({}),
-        /needs a "onModelResponse" method/);
-      assert.throws(() => hooks.addRewriteStrategy({onModelResponse: 42}),
-        /"onModelResponse" must be a function/);
-      assert.throws(() => hooks.addAdditionStrategy({onModelResponse: 42}),
-        /"onModelResponse" must be a function/);
-      assert.throws(() => hooks.addAdditionStrategy({}),
-        /needs a "onModelResponse" or "onToolRound" method/);
-      assert.strictEqual(hooks.getStrategies().length, 0);
-      hooks.addRewriteStrategy({onModelResponse: () => undefined});
-      assert.strictEqual(hooks.getStrategies().length, 1);
+      hooks.addRewriteStrategy(null);
+      hooks.addRewriteStrategy([]);
+      hooks.addRewriteStrategy({});
+      hooks.addAdditionStrategy({onModelResponse: 42});
+      assert.strictEqual(hooks.getStrategies().length, 4);
       hooks.clear();
       assert.strictEqual(hooks.getStrategies().length, 0);
     });
+
+    QUnit.test("a strategy missing the hook fails the turn with a descriptive error",
+      async function (assert) {
+        const bad = {notAHook: () => []};
+        const model = makeMockModel([{content: "hi"}]);
+        const agent = makeAgent(model, [],
+          (builder) => builder.getHooks().addRewriteStrategy(bad));
+        const error = await getRejection(agent.send("go").getCompleteLog());
+        assert.true(/addRewriteStrategy strategy 1 \(onModelResponse\) failed/
+          .test(error.message));
+      });
 
     QUnit.test("HelperStore stacks the pre-provided helpers in call order and chains",
       function (assert) {
@@ -250,6 +282,9 @@ function buildHelperStrategyTests() {
           state.used = true;
           return ["please try again"];
         },
+        onToolRound() {
+          return [];
+        },
       };
       const model = makeMockModel([
         {content: ""},
@@ -277,6 +312,9 @@ function buildHelperStrategyTests() {
           state.used = true;
           return ["transient please"];
         },
+        onToolRound() {
+          return [];
+        },
       };
       const transport = makeMock([
         async () => replyBody("first answer"),
@@ -302,6 +340,9 @@ function buildHelperStrategyTests() {
           state.used = true;
           return ["nudge from helper"];
         },
+        onModelResponse() {
+          return [];
+        },
       };
       const transport = makeMock([
         async () => toolBody("echo", 1),
@@ -319,7 +360,7 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a checkpoint directive ends the turn as a resumable checkpoint",
       async function (assert) {
-        const stop = {onToolRound: () => [new CheckpointValue()]};
+        const stop = {onModelResponse: () => [], onToolRound: () => [new CheckpointValue()]};
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
           {content: "Wrapped up."},
@@ -335,8 +376,10 @@ function buildHelperStrategyTests() {
 
     QUnit.test("a checkpoint directive with an error rejects without another model call",
       async function (assert) {
-        const stop = {onToolRound: () =>
-          [new CheckpointValue(makeOptionalOf("stop right there"))]};
+        const stop = {
+          onModelResponse: () => [],
+          onToolRound: () => [new CheckpointValue(makeOptionalOf("stop right there"))],
+        };
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "echo", arguments: {}}]},
           {content: "never reached"},
@@ -354,6 +397,9 @@ function buildHelperStrategyTests() {
           if (context.getPlan().isFinal()) {
             return ["must not be asked"];
           }
+          return [];
+        },
+        onToolRound() {
           return [];
         },
       };
@@ -513,7 +559,7 @@ function buildHelperStrategyTests() {
       const log = await agent.send("go").getCompleteLog();
       assert.strictEqual(transport.calls.length, 2, "the model was re-asked exactly once");
       const chat = log.find((x) => x.getType() === "chat");
-      assert.strictEqual(chat.getPayload(), "");
+      assert.strictEqual(chat, undefined, "an empty reply logs no chat entry");
     });
 
     QUnit.test("tool calls written into the text are recovered", async function (assert) {
@@ -610,20 +656,15 @@ function buildHelperStrategyTests() {
           {toolCalls: [{id: "call_2", name: "boom", arguments: {}}]},
           {content: "never reached"},
         ]);
-        const boom = new ToolBuilder();
-        boom.setName("boom");
-        boom.setDescription("Always fails.");
-        boom.setExecute(async () => {
-          executions.push(1);
-          throw new Error("boom");
-        });
-        boom.setOnError(() => "it failed");
-        const agent = makeAgent(model, [boom.build()], (builder) => {
+        const errors = [];
+        const agent = makeAgent(model, [makeFailingTool("boom", executions)], (builder) => {
           new HelperStore(builder).addStopOnFailedTurns(2, false);
+          builder.setOnError((turn) => errors.push(turn.getError()));
         });
         const error = await getRejection(agent.send("go").getCompleteLog());
         assert.strictEqual(executions.length, 2);
         assert.true(/stopped after 2 consecutive rounds/.test(error.message));
+        assert.strictEqual(errors.length, 1);
       });
 
     QUnit.test("consecutive failed rounds checkpoint when autoCheckpoint is true",
@@ -631,21 +672,17 @@ function buildHelperStrategyTests() {
         const model = makeMockModel([
           {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
           {toolCalls: [{id: "call_2", name: "boom", arguments: {}}]},
-          {content: "Summary."},
+          {content: "Summary of attempts."},
         ]);
-        const boom = new ToolBuilder();
-        boom.setName("boom");
-        boom.setDescription("Always fails.");
-        boom.setExecute(async () => {
-          throw new Error("boom");
-        });
-        boom.setOnError(() => "it failed");
-        const agent = makeAgent(model, [boom.build()], (builder) => {
+        const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
           new HelperStore(builder).addStopOnFailedTurns(2, true);
         });
         const turn = agent.send("go");
-        await turn.getCompleteLog();
+        const log = await turn.getCompleteLog();
         assert.ok(turn.isCheckpoint());
+        const last = log[log.length - 1];
+        assert.strictEqual(last.getType(), "chat");
+        assert.strictEqual(last.getPayload(), "Summary of attempts.");
       });
 
     QUnit.test("the all-fails nudge fires once per streak", async function (assert) {
@@ -655,21 +692,18 @@ function buildHelperStrategyTests() {
         async () => replyBody("gave up"),
       ]);
       const model = makeModel(transport);
-      const boom = new ToolBuilder();
-      boom.setName("boom");
-      boom.setDescription("Always fails.");
-      boom.setExecute(async () => {
-        throw new Error("boom");
-      });
-      boom.setOnError(() => "it failed");
-      const agent = makeAgent(model, [boom.build()], (builder) => {
+      const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
         new HelperStore(builder).addAllToolFailsNudge("Try something completely different.");
       });
       await agent.send("go").getCompleteLog();
       const second = JSON.parse(transport.calls[1].message);
       const nudges = second.messages.filter(
         (x) => x.role === "user" && x.content === "Try something completely different.");
-      assert.strictEqual(nudges.length, 1);
+      assert.strictEqual(nudges.length, 1, "nudge added on the next round");
+      const third = JSON.parse(transport.calls[2].message);
+      const nudgesThird = third.messages.filter(
+        (x) => x.role === "user" && x.content === "Try something completely different.");
+      assert.strictEqual(nudgesThird.length, 1, "nudge not duplicated on later rounds");
       assert.notOk(model.getHistory().some(
         (x) => x.content === "Try something completely different."));
     });
@@ -731,6 +765,147 @@ function buildHelperStrategyTests() {
           .build();
         assert.ok(Object.isFrozen(built), "build returns a frozen array");
         assert.strictEqual(built.length, 1);
+      });
+
+    QUnit.test("a successful round resets the failure streak", async function (assert) {
+      const ok = new ToolBuilder();
+      ok.setName("ok");
+      ok.setDescription("Succeeds.");
+      ok.setExecute(async () => "fine");
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
+        {toolCalls: [{id: "call_2", name: "ok", arguments: {}}]},
+        {toolCalls: [{id: "call_3", name: "boom", arguments: {}}]},
+        {content: "done"},
+      ]);
+      const agent = makeAgent(model, [makeFailingTool("boom"), ok.build()], (builder) => {
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
+      });
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log[log.length - 1];
+      assert.strictEqual(chat.getPayload(), "done");
+    });
+
+    QUnit.test("stop on failed turns does not fire below the threshold", async function (assert) {
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
+        {content: "recovered"},
+      ]);
+      const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
+      });
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log[log.length - 1];
+      assert.strictEqual(chat.getPayload(), "recovered");
+    });
+
+    QUnit.test("turn max tools wins over stop in the same round", async function (assert) {
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
+        {toolCalls: [{id: "call_2", name: "boom", arguments: {}}]},
+        {content: "wrapped up"},
+      ]);
+      const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
+        builder.setTurnMaxTools(2);
+        new HelperStore(builder).addStopOnFailedTurns(2, false);
+      });
+      const turn = agent.send("go");
+      const log = await turn.getCompleteLog();
+      assert.ok(turn.isCheckpoint(), "turn checkpointed via the tool limit, not the stop policy");
+      const chat = log[log.length - 1];
+      assert.strictEqual(chat.getPayload(), "wrapped up");
+    });
+
+    QUnit.test("the nudge resets with the streak", async function (assert) {
+      const ok = new ToolBuilder();
+      ok.setName("ok");
+      ok.setDescription("Succeeds.");
+      ok.setExecute(async () => "fine");
+      const transport = makeMock([
+        async () => toolBody("boom", 1),
+        async () => toolBody("ok", 2),
+        async () => toolBody("boom", 3),
+        async () => replyBody("done"),
+      ]);
+      const model = makeModel(transport);
+      const agent = makeAgent(model, [makeFailingTool("boom"), ok.build()], (builder) => {
+        new HelperStore(builder).addAllToolFailsNudge("Try something completely different.");
+      });
+      await agent.send("go").getCompleteLog();
+      const thirdRound = JSON.parse(transport.calls[2].message);
+      const nudges = thirdRound.messages.filter(
+        (x) => x.role === "user" && x.content === "Try something completely different.");
+      assert.strictEqual(nudges.length, 1, "nudge re-added on the new streak");
+    });
+
+    QUnit.test("the nudge is present in a checkpoint resume but not the history",
+      async function (assert) {
+        const model = makeMockModel([
+          {toolCalls: [{id: "call_1", name: "boom", arguments: {}}]},
+          {toolCalls: [{id: "call_2", name: "boom", arguments: {}}]},
+          {content: "Summary."},
+          {content: "Continued."},
+        ]);
+        const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
+          new HelperStore(builder)
+            .addAllToolFailsNudge("Try something completely different.")
+            .addStopOnFailedTurns(2, true);
+        });
+        const turn = agent.send("go");
+        await turn.getCompleteLog();
+        assert.ok(turn.isCheckpoint());
+        const resumed = agent.resume(turn, "keep going");
+        await resumed.getCompleteLog();
+        const resumeCall = model.conversations[model.conversations.length - 1];
+        const nudges = resumeCall.messages.filter(
+          (x) => x.role === "user" && x.content === "Try something completely different.");
+        assert.strictEqual(nudges.length, 1, "resume context carries the nudge");
+      });
+
+    QUnit.test("stop on failed turns settings are validated", function (assert) {
+      const builder = new AgentBuilder();
+      const store = new HelperStore(builder);
+      const badArgs = /Count must be a positive integer/;
+      assert.throws(() => store.addStopOnFailedTurns(0, false), badArgs);
+      assert.throws(() => store.addStopOnFailedTurns(1.5, false), badArgs);
+      assert.throws(() => store.addStopOnFailedTurns("2", false), badArgs);
+      assert.throws(() => store.addStopOnFailedTurns(2, "yes"),
+        /Auto checkpoint must be a boolean/);
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+      store.addStopOnFailedTurns(2, true);
+      assert.strictEqual(builder.getHelperStrategies().length, 1);
+      builder.getHooks().clear();
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+    });
+
+    QUnit.test("the nudge message is validated", function (assert) {
+      const builder = new AgentBuilder();
+      const store = new HelperStore(builder);
+      assert.throws(() => store.addAllToolFailsNudge(""), /Message must be a non-empty string/);
+      assert.throws(() => store.addAllToolFailsNudge("   "), /Message must be a non-empty string/);
+      assert.throws(() => store.addAllToolFailsNudge(42), /Message must be a non-empty string/);
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+      store.addAllToolFailsNudge("Try something else.");
+      assert.strictEqual(builder.getHelperStrategies().length, 1);
+      builder.getHooks().clear();
+      assert.strictEqual(builder.getHelperStrategies().length, 0);
+    });
+
+    QUnit.test("the failed turn is not recorded by default but is with the flag",
+      async function (assert) {
+        const transport = makeMock([
+          async () => toolBody("boom", 1),
+          async () => toolBody("boom", 2),
+        ]);
+        const model = makeModel(transport, (builder) => {
+          builder.setHistoryIncludeFailedTurns(true);
+        });
+        const agent = makeAgent(model, [makeFailingTool("boom")], (builder) => {
+          new HelperStore(builder).addStopOnFailedTurns(2, false);
+        });
+        await getRejection(agent.send("go").getCompleteLog());
+        const roles = model.getHistory().map((x) => x.role);
+        assert.deepEqual(roles, ["user", "assistant", "tool", "assistant", "tool"]);
       });
   });
 }

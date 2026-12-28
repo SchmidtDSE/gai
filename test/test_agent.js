@@ -49,6 +49,16 @@ function makeToolAgent(model, tools) {
   return builder.build();
 }
 
+/**
+ * Build a real model over a mocked transport with scripted reply bodies.
+ *
+ * @param {Array<string>} bodies Bodies, one per call (the last repeats).
+ * @return {Object} The model.
+ */
+function makeScriptedModel(bodies) {
+  return makeModel(makeMock(bodies.map((body) => async () => body)));
+}
+
 /** Reply asking for the calculate tool with 5 + 5. */
 const ASK_CALCULATE = {toolCalls: [{id: "call_1", name: "calculate", arguments: {
   expression: "5 + 5",
@@ -225,7 +235,7 @@ function buildAgentTests() {
       assert.strictEqual(log[1].getPayload(), "5 + 5 = 10");
     });
 
-    QUnit.test("reasoning, text and tool call are in order", async function (assert) {
+    QUnit.test("reasoning, tool call and chat are in order", async function (assert) {
       const model = makeMockModel([
         {content: "Let me check.", reasoning: "Need math.", ...ASK_CALCULATE},
         {content: "10", reasoning: "Done."},
@@ -233,9 +243,9 @@ function buildAgentTests() {
       const log = await makeToolAgent(model, [makeKalkerTool()]).send("hi").getCompleteLog();
       assert.deepEqual(
         log.map((x) => x.getType()),
-        ["reasoning", "chat", "toolCall", "reasoning", "chat"],
+        ["reasoning", "toolCall", "reasoning", "chat"],
       );
-      assert.strictEqual(log[1].getPayload(), "Let me check.");
+      assert.strictEqual(log[3].getPayload(), "10");
       assert.strictEqual(model.conversations[1].messages[1].content, "Let me check.");
     });
 
@@ -587,7 +597,7 @@ function buildAgentTests() {
       assert.strictEqual(turn.getError().getValue(), error);
       assert.deepEqual(
         turn.getResponses().map((x) => x.getType()),
-        ["toolCall", "toolCall", "chat"],
+        ["toolCall", "toolCall"],
       );
       assert.strictEqual(model.conversations.length, 3);
       assert.strictEqual(seen.length, 2);
@@ -803,6 +813,95 @@ function buildAgentTests() {
       assert.notOk(turn.isCancelled());
       assert.strictEqual(turn.getError().getIsPresent(), false);
     });
+  });
+
+  QUnit.module("Agent finish reason", function () {
+    QUnit.test("finish_reason length with tool calls rejects", async function (assert) {
+      const executions = [];
+      const tool = new ToolBuilder();
+      tool.setName("echo");
+      tool.setDescription("Records calls.");
+      tool.setExecute(async () => {
+        executions.push(1);
+        return "ok";
+      });
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "echo", arguments: {}}], finishReason: "length"},
+      ]);
+      const errors = [];
+      const builder = new AgentBuilder();
+      builder.setModel(model);
+      builder.addTool(tool.build());
+      builder.setOnError((turn) => errors.push(turn.getError()));
+      const agent = builder.build();
+      const error = await getRejection(agent.send("go").getCompleteLog());
+      assert.strictEqual(executions.length, 0, "no tool ran");
+      assert.strictEqual(errors.length, 1, "onError fired once");
+      assert.true(/output limit/.test(error.message));
+    });
+
+    QUnit.test("finish_reason length with text marks the answer", async function (assert) {
+      const model = makeMockModel([{content: "The answer is cut", finishReason: "length"}]);
+      const agent = makeToolAgent(model, []);
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.strictEqual(
+        chat.getPayload(),
+        "The answer is cut\n\n*(This answer was cut off at the model's output limit.)*");
+    });
+
+    QUnit.test("finish_reason length is recorded with the marker", async function (assert) {
+      const model = makeScriptedModel([
+        JSON.stringify({
+          choices: [{message: {role: "assistant", content: "Cut short"}, finish_reason: "length"}],
+        }),
+      ]);
+      const agent = makeToolAgent(model, []);
+      await agent.send("go").getCompleteLog();
+      const history = model.getHistory();
+      assert.strictEqual(history.length, 2);
+      assert.ok(history[1].content.endsWith(
+        "*(This answer was cut off at the model's output limit.)*"));
+    });
+
+    QUnit.test("a missing finish_reason behaves as before", async function (assert) {
+      const body = JSON.stringify({choices: [{message: {role: "assistant", content: "Plain"}}]});
+      const model = makeScriptedModel([body]);
+      const agent = makeToolAgent(model, []);
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.strictEqual(chat.getPayload(), "Plain");
+    });
+
+    QUnit.test("a length finish on a tool-call response rejects the turn and runs nothing",
+      async function (assert) {
+        const executed = [];
+        const tool = new ToolBuilder();
+        tool.setName("echo");
+        tool.setDescription("Records calls.");
+        tool.setExecute(async () => {
+          executed.push(1);
+          return "ok";
+        });
+        const body = JSON.stringify({
+          choices: [{
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {id: "call_1", type: "function", function: {name: "echo", arguments: "{\"a\":"}},
+              ],
+            },
+            finish_reason: "length",
+          }],
+        });
+        const model = makeScriptedModel([body]);
+        const agent = makeToolAgent(model, [tool.build()]);
+        const error = await getRejection(agent.send("go").getCompleteLog());
+        assert.strictEqual(executed.length, 0);
+        assert.true(/output limit/.test(error.message));
+        assert.deepEqual(model.getHistory(), []);
+      });
   });
 }
 

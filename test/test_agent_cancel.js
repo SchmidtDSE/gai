@@ -178,7 +178,7 @@ function buildAgentCancelTests() {
       await getRejection(turn.getCompleteLog());
       assert.deepEqual(
         turn.getResponses().map((x) => x.getType()),
-        ["reasoning", "chat", "toolCall"],
+        ["reasoning", "toolCall"],
       );
     });
 

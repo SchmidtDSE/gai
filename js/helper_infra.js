@@ -3,8 +3,9 @@
  *
  * Holds the registration and application machinery the helper strategies use but the agent
  * needs: the `HookSet` returned by `AgentBuilder#getHooks()`, the immutable contexts handed to
- * strategies at the two seams, the outcome of the model-response seam and the phases the two
- * seams run in. The pre-provided strategies live in `helper_strategies.js`; see DEVELOPING.md
+ * strategies at the two seams, the outcome of the model-response seam, the phases the two
+ * seams run in and the `PhaseRunnerStrategy` per phase that runs one seam's strategies with
+ * its applier. The pre-provided strategies live in `helper_strategies.js`; see DEVELOPING.md
  * for the strategy contract.
  *
  * @license BSD, see LICENSE.md.
@@ -12,8 +13,7 @@
 
 import {AgentTurnResponseBuilder} from "./agent.js";
 import {Optional, makeEmpty, makeOptionalOf} from "./support.js";
-import {ToolCall} from "./tool.js";
-import {isPlainObject, requireArray, requireNonEmptyString} from "./validation.js";
+import {requireArray, requireNonEmptyString, requireOptionalString} from "./validation.js";
 
 /**
  * Pieces of the error messages the helper-strategy layer throws, joined at the throw
@@ -21,26 +21,35 @@ import {isPlainObject, requireArray, requireNonEmptyString} from "./validation.j
  *
  * @private
  */
-const HELPER_STRATEGY_NOT_PLAIN_OBJECT = " must be a plain object.";
-const HELPER_HOOK_FUNCTION_START = "'s \"";
-const HELPER_HOOK_FUNCTION_END = "\" must be a function.";
-const HELPER_NEEDS_A = " needs a ";
-const HELPER_METHOD = " method.";
 const HELPER_NON_EMPTY_STRING_START = ": \"";
 const HELPER_NON_EMPTY_STRING_END = "\" must be a non-empty string.";
-const HELPER_REWRITE_VALUE = " must be a RewriteValue.";
-const HELPER_ANSWER_VALUE = " must be an AnswerValue.";
 const HELPER_UNKNOWN_CALL_ID_START = ": \"answer\" names unknown call id \"";
 const HELPER_UNKNOWN_CALL_ID_END = "\".";
-const HELPER_CHECKPOINT_VALUE = " must be a CheckpointValue.";
 const HELPER_HOOK_RETURN_NOT_ARRAY = " must return an array (possibly empty).";
 const HELPER_ON_MODEL_RESPONSE_FAILED = " (onModelResponse) failed: ";
 const HELPER_ON_TOOL_ROUND_FAILED = " (onToolRound) failed: ";
-const HELPER_REWRITE_LABEL = "(rewrite)";
 const HELPER_ANSWER_LABEL = "(answer)";
 const HELPER_REPROMPT_LABEL = "(reprompt)";
 const HELPER_ADDITION_LABEL = "(addition)";
-const HELPER_CHECKPOINT_LABEL = "(checkpoint)";
+
+/** Wrap-up message for a turn a helper strategy asked to stop. */
+const HELPER_CHECKPOINT_WRAP_UP = "A helper strategy asked to stop the turn. Summarize " +
+  "what you tried, what failed, and what remains to be done without calling more tools.";
+
+/** Error message for a turn that asked for more tools in its wrap-up round after a helper
+ * strategy requested the stop. */
+const HELPER_CHECKPOINT_STOP_ERROR = "Agent stopped by a helper strategy in the wrap-up round.";
+
+/**
+ * Make the error for a turn that asked for more tools in its wrap-up round after a helper
+ * strategy requested the stop.
+ *
+ * @return {Error} The error describing why the turn stopped.
+ * @private
+ */
+function makeHelperCheckpointStopError() {
+  return new Error(HELPER_CHECKPOINT_STOP_ERROR);
+}
 
 /**
  * Calculate the tool calls the turn may still answer.
@@ -154,25 +163,6 @@ function requireHookReturnArray(value, label, hook) {
 }
 
 /**
- * Require an Optional of string.
- *
- * @private
- * @param {*} value The value to require.
- * @param {string} name Name of the value, for error messages.
- * @return {Optional<string>} The Optional.
- * @throws {Error} If not an Optional of string.
- */
-function requireOptionalString(value, name) {
-  if (!(value instanceof Optional)) {
-    throw new Error(`${name} must be an Optional of string.`);
-  }
-  if (value.getIsPresent() && typeof value.getValue() !== "string") {
-    throw new Error(`${name} must be an Optional of string.`);
-  }
-  return value;
-}
-
-/**
  * Require an Optional of an array of tool calls.
  *
  * @private
@@ -185,9 +175,7 @@ function requireOptionalToolCalls(value, name) {
   if (!(value instanceof Optional)) {
     throw new Error(`${name} must be an Optional of an array of ToolCall.`);
   }
-  if (value.getIsPresent() &&
-      (!Array.isArray(value.getValue()) ||
-       !value.getValue().every((x) => x instanceof ToolCall))) {
+  if (value.getIsPresent() && !Array.isArray(value.getValue())) {
     throw new Error(`${name} must be an Optional of an array of ToolCall.`);
   }
   return value;
@@ -284,7 +272,7 @@ const PHASE_CHECKPOINT = "checkpoint";
  *
  * @private
  */
-const PHASE_ADDERS = Object.freeze({
+const PHASE_ADDER_NAMES = Object.freeze({
   [PHASE_REWRITE]: "addRewriteStrategy",
   [PHASE_ANSWER]: "addAnswerStrategy",
   [PHASE_REPROMPT]: "addRepromptStrategy",
@@ -313,18 +301,18 @@ const MODEL_RESPONSE_PHASES = Object.freeze([
 const TOOL_ROUND_PHASES = Object.freeze([PHASE_ADDITION, PHASE_CHECKPOINT]);
 
 /**
- * Make the per-phase registration counters, pre-initialized to zero.
+ * Make the per-phase registration lists, one empty array per phase.
  *
  * @private
- * @return {Object<string, number>} The counters.
+ * @return {Object<string, Array<HookEntry>>} The lists.
  */
-function makePhaseCounters() {
+function makePhaseArrays() {
   return {
-    [PHASE_REWRITE]: 0,
-    [PHASE_ANSWER]: 0,
-    [PHASE_REPROMPT]: 0,
-    [PHASE_ADDITION]: 0,
-    [PHASE_CHECKPOINT]: 0,
+    [PHASE_REWRITE]: [],
+    [PHASE_ANSWER]: [],
+    [PHASE_REPROMPT]: [],
+    [PHASE_ADDITION]: [],
+    [PHASE_CHECKPOINT]: [],
   };
 }
 
@@ -579,8 +567,9 @@ class HookEntry {
  * Returned by AgentBuilder#getHooks. Each adder registers one strategy at one phase of one
  * hook; later phases see the output of earlier ones, at the model-response seam
  * in the order repair -> answer -> reprompt -> addition -> checkpoint, and at the tool-round
- * seam in the order addition -> checkpoint. A strategy may implement one seam only. See
- * DEVELOPING.md for the context and return contracts.
+ * seam in the order addition -> checkpoint. A strategy implements both `onModelResponse` and
+ * `onToolRound` (return an empty array to stay silent at a seam); see DEVELOPING.md for the
+ * context and return contracts.
  *
  * @example
  * const hooks = agentBuilder.getHooks();
@@ -597,60 +586,46 @@ class HookSet {
   constructor() {
     const self = this;
     /**
-     * Registered strategies, in registration order, tagged with their phase and index.
+     * Registered strategies per phase, in registration order within each phase.
      *
      * @private
-     * @type {Array<HookEntry>}
+     * @type {Object<string, Array<HookEntry>>}
      */
-    self._entries = [];
-    /**
-     * Number of strategies registered per phase, for error labels and getHelperStrategies.
-     *
-     * Pre-initialized to zero for every phase.
-     *
-     * @private
-     * @type {Object<string, number>}
-     */
-    self._counters = makePhaseCounters();
+    self._byPhase = makePhaseArrays();
   }
 
   /**
    * Register one strategy at one phase.
    *
+   * No shape inspection happens here; a strategy missing the hook it is run with fails the
+   * turn at the seam with a descriptive error instead.
+   *
    * @private
    * @param {string} phase Phase to register at.
-   * @param {Array<string>} hooks Hook methods the strategy may implement; at least one must be
-   *     present and every one present must be a function.
    * @param {Object} strategy The strategy to stack.
    * @return {HookSet} The set, for chaining.
-   * @throws {Error} If the strategy is not an object with the required function methods.
    */
-  _add(phase, hooks, strategy) {
+  _add(phase, strategy) {
     const self = this;
-    const index = self._counters[phase] + 1;
-    self._counters[phase] = index;
-    const label = `${PHASE_ADDERS[phase]} strategy ${index}`;
-    if (!isPlainObject(strategy)) {
-      throw new Error([label, HELPER_STRATEGY_NOT_PLAIN_OBJECT].join(""));
-    }
-    let present = 0;
-    for (const hook of hooks) {
-      const method = strategy[hook];
-      const isFunction = typeof method === "function";
-      if (method !== undefined && !isFunction) {
-        throw new Error(
-          [label, HELPER_HOOK_FUNCTION_START, hook, HELPER_HOOK_FUNCTION_END].join(""));
-      }
-      if (isFunction) {
-        present += 1;
-      }
-    }
-    if (present === 0) {
-      const names = hooks.map((x) => `"${x}"`).join(" or ");
-      throw new Error([label, HELPER_NEEDS_A, names, HELPER_METHOD].join(""));
-    }
-    self._entries.push(new HookEntry(phase, index, label, strategy));
+    const index = self._byPhase[phase].length + 1;
+    const label = `${PHASE_ADDER_NAMES[phase]} strategy ${index}`;
+    self._byPhase[phase].push(new HookEntry(phase, index, label, strategy));
     return self;
+  }
+
+  /**
+   * Get the entries across every phase, in the seams' fixed run order.
+   *
+   * @private
+   * @return {Array<HookEntry>} The entries, phases in MODEL_RESPONSE_PHASES order.
+   */
+  _getEntriesInOrder() {
+    const self = this;
+    const entries = [];
+    for (const phase of MODEL_RESPONSE_PHASES) {
+      entries.push(...self._byPhase[phase]);
+    }
+    return entries;
   }
 
   /**
@@ -661,11 +636,10 @@ class HookSet {
    *
    * @param {Object} strategy The rewrite strategy to stack.
    * @return {HookSet} The set, for chaining.
-   * @throws {Error} If the strategy is not an object with a function `onModelResponse`.
    */
   addRewriteStrategy(strategy) {
     const self = this;
-    return self._add(PHASE_REWRITE, ["onModelResponse"], strategy);
+    return self._add(PHASE_REWRITE, strategy);
   }
 
   /**
@@ -677,11 +651,10 @@ class HookSet {
    *
    * @param {Object} strategy The answer strategy to stack.
    * @return {HookSet} The set, for chaining.
-   * @throws {Error} If the strategy is not an object with a function `onModelResponse`.
    */
   addAnswerStrategy(strategy) {
     const self = this;
-    return self._add(PHASE_ANSWER, ["onModelResponse"], strategy);
+    return self._add(PHASE_ANSWER, strategy);
   }
 
   /**
@@ -693,35 +666,32 @@ class HookSet {
    *
    * @param {Object} strategy The re-prompt strategy to stack.
    * @return {HookSet} The set, for chaining.
-   * @throws {Error} If the strategy is not an object with a function `onModelResponse`.
    */
   addRepromptStrategy(strategy) {
     const self = this;
-    return self._add(PHASE_REPROMPT, ["onModelResponse"], strategy);
+    return self._add(PHASE_REPROMPT, strategy);
   }
 
   /**
    * Stack a strategy which adds a transient user message (both seams).
    *
-   * The strategy may implement `onModelResponse` (message added before tools run), `onToolRound`
-   * (message added after the round, e.g. the all-failed-round nudge), or both; each returns an
-   * array of message strings, or an empty array to do nothing. The message never enters the
-   * stored history. See DEVELOPING.md.
+   * The strategy implements both `onModelResponse` (message added before tools run) and
+   * `onToolRound` (message added after the round, e.g. the all-failed-round nudge); each
+   * returns an array of message strings, or an empty array to do nothing. The message never
+   * enters the stored history. See DEVELOPING.md.
    *
    * @param {Object} strategy The addition strategy to stack.
    * @return {HookSet} The set, for chaining.
-   * @throws {Error} If the strategy provides neither a function `onModelResponse` nor a function
-   *     `onToolRound`.
    */
   addAdditionStrategy(strategy) {
     const self = this;
-    return self._add(PHASE_ADDITION, ["onModelResponse", "onToolRound"], strategy);
+    return self._add(PHASE_ADDITION, strategy);
   }
 
   /**
    * Stack a strategy which ends the turn as a resumable checkpoint (both seams).
    *
-   * The strategy may implement `onModelResponse`, `onToolRound` or both; each returns an array of
+   * The strategy implements both `onModelResponse` and `onToolRound`; each returns an array of
    * `CheckpointValue` (resumable checkpoint, or reject the turn with the value's error without
    * another model call), or an empty array to do nothing.
    * At most one checkpoint takes effect per turn; the turn-max-tools limit wins a tie. See
@@ -729,33 +699,30 @@ class HookSet {
    *
    * @param {Object} strategy The checkpoint strategy to stack.
    * @return {HookSet} The set, for chaining.
-   * @throws {Error} If the strategy provides neither a function `onModelResponse` nor a function
-   *     `onToolRound`.
    */
   addCheckpointStrategy(strategy) {
     const self = this;
-    return self._add(PHASE_CHECKPOINT, ["onModelResponse", "onToolRound"], strategy);
+    return self._add(PHASE_CHECKPOINT, strategy);
   }
 
   /**
-   * Get the strategies on the set, flattened across phases, in registration order per phase.
+   * Get the strategies on the set, in the seams' fixed phase order.
    *
    * @return {Array<Object>} A copy of the registered strategies.
    */
   getStrategies() {
     const self = this;
-    return self._entries.map((x) => x.getStrategy());
+    return self._getEntriesInOrder().map((x) => x.getStrategy());
   }
 
   /**
-   * Get the entries registered on the set, frozen, in phase order.
+   * Get the entries registered on the set, frozen, in the seams' fixed phase order.
    *
-   * @private
    * @return {Array<HookEntry>} Frozen entries.
    */
-  _getEntries() {
+  getEntries() {
     const self = this;
-    return Object.freeze(self._entries.slice());
+    return Object.freeze(self._getEntriesInOrder());
   }
 
   /**
@@ -763,8 +730,7 @@ class HookSet {
    */
   clear() {
     const self = this;
-    self._entries = [];
-    self._counters = makePhaseCounters();
+    self._byPhase = makePhaseArrays();
   }
 }
 
@@ -1317,15 +1283,10 @@ class HelperToolRoundBuilder {
  *
  * @private
  * @param {RewriteValue} value The rewrite to apply.
- * @param {HookEntry} entry The strategy entry, for error messages.
+ * @param {HookEntry} entry The strategy entry.
  * @param {HelperModelResponseBuilder} builder The round accumulator.
- * @throws {Error} If the value is not a RewriteValue.
  */
 function applyRewrite(value, entry, builder) {
-  const label = [entry.getLabel(), HELPER_REWRITE_LABEL].join(" ");
-  if (!(value instanceof RewriteValue)) {
-    throw new Error([label, HELPER_REWRITE_VALUE].join(""));
-  }
   value.getContent().doIfPresent((x) => builder.setContent(makeOptionalOf(x)));
   value.getToolCalls().doIfPresent((x) => builder.setToolCalls(x));
 }
@@ -1337,13 +1298,10 @@ function applyRewrite(value, entry, builder) {
  * @param {AnswerValue} value The answer to apply.
  * @param {HookEntry} entry The strategy entry, for error messages.
  * @param {HelperModelResponseBuilder} builder The round accumulator.
- * @throws {Error} If the value is not an AnswerValue or names an unknown call.
+ * @throws {Error} If the value names an unknown call.
  */
 function applyAnswer(value, entry, builder) {
   const label = [entry.getLabel(), HELPER_ANSWER_LABEL].join(" ");
-  if (!(value instanceof AnswerValue)) {
-    throw new Error([label, HELPER_ANSWER_VALUE].join(""));
-  }
   const callId = value.getCallId();
   if (!builder.getToolCalls().some((x) => x.getId() === callId)) {
     throw new Error(
@@ -1390,23 +1348,106 @@ function applyAddition(value, entry, builder) {
  *
  * @private
  * @param {CheckpointValue} value The checkpoint request to apply.
- * @param {HookEntry} entry The strategy entry, for error messages.
+ * @param {HookEntry} entry The strategy entry.
  * @param {HelperModelResponseBuilder|HelperToolRoundBuilder} builder The round accumulator.
- * @throws {Error} If the value is not a CheckpointValue.
  */
 function applyCheckpoint(value, entry, builder) {
-  const label = [entry.getLabel(), HELPER_CHECKPOINT_LABEL].join(" ");
   const state = builder.getState();
   if (state.getHelperCheckpointRequested() || state.getHelperStopError().getIsPresent()) {
     return;
-  }
-  if (!(value instanceof CheckpointValue)) {
-    throw new Error([label, HELPER_CHECKPOINT_VALUE].join(""));
   }
   value.getError().doIf(
     (message) => state.setHelperStopError(new Error(message)),
     () => state.setHelperCheckpointRequested(),
   );
+}
+
+/**
+ * Runner for one phase of one seam.
+ *
+ * Knows the hook its strategies implement and applies what they return with the phase's
+ * applier; the seams are fixed arrays of these runners, in run order. A strategy which throws
+ * or returns an invalid value fails the turn with a descriptive error naming the strategy.
+ *
+ * @private
+ */
+class PhaseRunnerStrategy {
+  /**
+   * @param {string} phase Phase the runner covers.
+   * @param {string} hook Hook the strategies at the phase implement
+   *     ("onModelResponse" or "onToolRound").
+   * @param {string} failureLabel Suffix of the error thrown when a strategy fails.
+   * @param {function(*, HookEntry, Object): void} applier Apply one returned value;
+   *     takes the value, the entry (for error labels) and the builder.
+   */
+  constructor(phase, hook, failureLabel, applier) {
+    const self = this;
+    /**
+     * Phase the runner covers.
+     *
+     * @private
+     * @type {string}
+     */
+    self._phase = phase;
+    /**
+     * Hook the strategies at the phase implement.
+     *
+     * @private
+     * @type {string}
+     */
+    self._hook = hook;
+    /**
+     * Suffix of the error thrown when a strategy fails.
+     *
+     * @private
+     * @type {string}
+     */
+    self._failureLabel = failureLabel;
+    /**
+     * Apply one returned value.
+     *
+     * @private
+     * @type {function(*, HookEntry, Object): void}
+     */
+    self._applier = applier;
+    Object.freeze(self);
+  }
+
+  /**
+   * Get the phase the runner covers.
+   *
+   * @return {string} The phase.
+   */
+  getPhase() {
+    const self = this;
+    return self._phase;
+  }
+
+  /**
+   * Run the phase's strategies in registration order.
+   *
+   * @param {Array<HookEntry>} entries Every entry registered on the set, in any order;
+   *     entries outside the phase are skipped.
+   * @param {Object} builder The round accumulator the applier sets values on.
+   * @param {function(): Object} makeContext Make the context for one strategy call.
+   * @throws {Error} If a strategy throws or returns an invalid value.
+   */
+  run(entries, builder, makeContext) {
+    const self = this;
+    for (const entry of entries) {
+      if (entry.getPhase() !== self._phase) {
+        continue;
+      }
+      try {
+        const raw = entry.getStrategy()[self._hook](makeContext());
+        requireHookReturnArray(raw, entry.getLabel(), self._hook)
+          .forEach((value) => self._applier(value, entry, builder));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error([entry.getLabel(), self._failureLabel, message].join(""));
+      }
+    }
+  }
 }
 
 /** Applier per phase of the model-response seam. */
@@ -1424,64 +1465,45 @@ const TOOL_ROUND_APPLIERS = Object.freeze({
   [PHASE_CHECKPOINT]: applyCheckpoint,
 });
 
+/** The model-response seam's runners, in run order. */
+const MODEL_RESPONSE_RUNNERS = Object.freeze(MODEL_RESPONSE_PHASES.map((phase) =>
+  new PhaseRunnerStrategy(
+    phase, "onModelResponse", HELPER_ON_MODEL_RESPONSE_FAILED, MODEL_RESPONSE_APPLIERS[phase])));
+
+/** The tool-round seam's runners, in run order. */
+const TOOL_ROUND_RUNNERS = Object.freeze(TOOL_ROUND_PHASES.map((phase) =>
+  new PhaseRunnerStrategy(
+    phase, "onToolRound", HELPER_ON_TOOL_ROUND_FAILED, TOOL_ROUND_APPLIERS[phase])));
+
 /**
- * Automaton which runs the helper strategies registered at one seam of a round.
+ * Runs the PhaseRunnerStrategies of one seam of a round, in the seam's fixed order.
  *
- * Mirrors how `RoundProcessor` drives a round: the phases of the seam are the states, run in
- * the seam's fixed order and never revisited. Each state runs every strategy registered at
- * its phase, in registration order, and applies each returned value with the phase's applier.
- * A strategy throwing fails the turn with a descriptive error.
+ * The phases of the seam are never revisited; within a phase strategies run in registration
+ * order. A strategy throwing fails the turn with a descriptive error.
  *
  * @private
  */
 class HelperRunner {
   /**
-   * @param {Array<HookEntry>} entries The entries registered at this seam.
-   * @param {Array<string>} phases The seam's phases, in run order.
-   * @param {Object<string, function(*, HookEntry, Object): void>} appliers
-   *     Applier per phase, taking the returned value, the entry (for error labels) and the
-   *     builder.
-   * @param {string} hook Hook the strategies implement ("onModelResponse" or "onToolRound").
-   * @param {string} failureLabel Suffix of the error thrown when a strategy throws.
+   * @param {Array<HookEntry>} entries Every entry registered on the set, frozen.
+   * @param {Array<PhaseRunnerStrategy>} runners The phases of the seam, in run order.
    */
-  constructor(entries, phases, appliers, hook, failureLabel) {
+  constructor(entries, runners) {
     const self = this;
     /**
-     * Applier per phase.
+     * Every entry registered on the set.
      *
      * @private
-     * @type {Object<string, function(*, HookEntry, Object): void>}
+     * @type {Array<HookEntry>}
      */
-    self._appliers = appliers;
+    self._entries = entries;
     /**
-     * Hook the strategies implement.
+     * The seam's phases, in run order.
      *
      * @private
-     * @type {string}
+     * @type {Array<PhaseRunnerStrategy>}
      */
-    self._hook = hook;
-    /**
-     * Suffix of the error thrown when a strategy throws.
-     *
-     * @private
-     * @type {string}
-     */
-    self._failureLabel = failureLabel;
-    /**
-     * Entries per phase (in run order), in registration order within each phase.
-     *
-     * @private
-     * @type {Array<Array<HookEntry>>}
-     */
-    self._states = phases.map((phase) => entries.filter((entry) =>
-      entry.getPhase() === phase && typeof entry.getStrategy()[hook] === "function"));
-    /**
-     * Phase names, in run order.
-     *
-     * @private
-     * @type {Array<string>}
-     */
-    self._phases = phases;
+    self._runners = runners;
   }
 
   /**
@@ -1492,20 +1514,9 @@ class HelperRunner {
    */
   run(builder, makeContext) {
     const self = this;
-    self._phases.forEach((phase, index) => {
-      const apply = self._appliers[phase];
-      for (const entry of self._states[index]) {
-        let raw;
-        try {
-          raw = entry.getStrategy()[self._hook](makeContext());
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new Error([entry.getLabel(), self._failureLabel, message].join(""));
-        }
-        requireHookReturnArray(raw, entry.getLabel(), self._hook)
-          .forEach((value) => apply(value, entry, builder));
-      }
-    });
+    for (const runner of self._runners) {
+      runner.run(self._entries, builder, makeContext);
+    }
   }
 }
 
@@ -1625,17 +1636,15 @@ export {
   HelperRunner,
   HelperToolRoundBuilder,
   HelperToolRoundContext,
-  MODEL_RESPONSE_APPLIERS,
-  MODEL_RESPONSE_PHASES,
-  TOOL_ROUND_APPLIERS,
-  TOOL_ROUND_PHASES,
-  HELPER_ON_MODEL_RESPONSE_FAILED,
-  HELPER_ON_TOOL_ROUND_FAILED,
+  MODEL_RESPONSE_RUNNERS,
+  TOOL_ROUND_RUNNERS,
   PHASE_ADDITION,
   PHASE_ANSWER,
   PHASE_CHECKPOINT,
   PHASE_REPROMPT,
   PHASE_REWRITE,
   HookReturnValueBuilder,
+  HELPER_CHECKPOINT_WRAP_UP,
+  makeHelperCheckpointStopError,
   requireHookReturnString,
 };

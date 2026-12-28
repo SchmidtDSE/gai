@@ -212,6 +212,22 @@ function requireFiniteInRange(value, name, min, max, minExclusive) {
 }
 
 /**
+ * Require an Optional of string.
+ *
+ * @private
+ * @param {*} value The value to require.
+ * @param {string} name Name of the value, for error messages.
+ * @return {Optional<string>} The Optional.
+ * @throws {Error} If not an Optional of string.
+ */
+function requireOptionalString(value, name) {
+  if (!(value instanceof Optional)) {
+    throw new Error(`${name} must be an Optional of string.`);
+  }
+  return value;
+}
+
+/**
  * Check that a value is a function.
  *
  * @param {*} value The value to check.
@@ -615,12 +631,12 @@ function canonicalJson(value) {
 }
 
 /**
- * Canonical arguments text for a raw JSON arguments string.
+ * Get the canonical arguments text for a raw JSON arguments string.
  *
  * @param {string} raw Raw JSON text of the arguments.
  * @return {string|null} Canonical text, or null when the arguments are not valid JSON.
  */
-function canonicalArguments(raw) {
+function getCanonicalArguments(raw) {
   const parsed = tryParseJson(getStringOrDefault(raw, "{}", false));
   return parsed.getIsValid() ? canonicalJson(parsed.getValue()) : null;
 }
@@ -959,7 +975,7 @@ function raceAbort(promise, signal) {
 
 export {
   AgentToolChoice,
-  canonicalArguments,
+  getCanonicalArguments,
   canonicalJson,
 
   DEFAULT_TIMER,
@@ -981,6 +997,7 @@ export {
   parseJsonOrDefault,
   getJsonTextOrDefault,
   requireNonEmptyString,
+  requireOptionalString,
   requireString,
   getIfNoneOrDefault,
   getStringOrDefault,

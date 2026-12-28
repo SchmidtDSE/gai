@@ -1,11 +1,14 @@
 /**
  * Helper strategies for agent turns, aimed at weaker models and experimental hosts.
  *
- * Each strategy is a plain object implementing one or both seams of the agent's helper layer:
- * - functions taking a model-response context (`onModelResponse(context)`), run after the reply
- *   is parsed and before anything is logged, before any tool runs and before the wrap-up logic;
- * - functions taking a tool-round context (`onToolRound(context)`), run after each round in which
+ * Each strategy is a plain object implementing both seams of the agent's helper layer:
+ * - `onModelResponse(context)`, run after the reply is parsed and before anything is logged,
+ *   before any tool runs and before the wrap-up logic;
+ * - `onToolRound(context)`, run after each round in which
  *   at least one call was answered, before the turn's next step is decided.
+ *
+ * A strategy which does not care about a seam implements the callback as an empty function
+ * returning an empty array.
  *
  * The context carries `getContent()`, `getToolCalls()`, `getFinishReason()`, `getPlan()`,
  * `getRound()`, `getBudget()`, `getTools()` (model-response only) and `getState()`. `getState()`
@@ -13,13 +16,12 @@
  * it and delete nothing.
  *
  * Strategies never mutate the loop; they return an array of the narrow shapes documented
- * per seam (possibly empty). A strategy may implement only one seam; the phase order at the
- * model-response seam is repair -> answer -> reprompt -> addition -> checkpoint and at the
- * tool-round seam addition ->
- * checkpoint. A strategy which throws or returns an invalid value fails the turn with a
- * descriptive error. A strategy must bound itself: re-prompting unboundedly loops forever —
- * re-prompt rounds consume no tool budget by design. The built-ins re-prompt at most once per
- * turn each; the backstop is the caller's `cancel()`.
+ * per seam (possibly empty). The phase order at the model-response seam is
+ * repair -> answer -> reprompt -> addition -> checkpoint and at the
+ * tool-round seam addition -> checkpoint. A strategy which throws or returns an invalid value
+ * fails the turn with a descriptive error. A strategy must bound itself: re-prompting
+ * unboundedly loops forever — re-prompt rounds consume no tool budget by design. The built-ins
+ * re-prompt at most once per turn each; the backstop is the caller's `cancel()`.
  *
  * @license BSD, see LICENSE.md.
  */
@@ -28,8 +30,8 @@ import {AnswerValue, CheckpointValue, RewriteValue} from "./helper_infra.js";
 import {makeEmpty, makeOptionalOf} from "./support.js";
 import {ToolCall} from "./tool.js";
 import {
-  canonicalArguments,
   canonicalJson,
+  getCanonicalArguments,
   getStringOrDefault,
   isPlainObject,
   requireBoolean,
@@ -183,26 +185,36 @@ class RepeatedLookupHelperStrategy {
     }
     const state = stateSlice(context.getState(), self._stateKey);
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
-    const skipsStart = state.skips === undefined ? 0 : state.skips;
-    let skips = skipsStart;
+    let skips = state.skips === undefined ? 0 : state.skips;
     const isReadOnly = context.getTools().isReadOnly;
-    const answers = [];
-    for (const call of context.getToolCalls()) {
+    const answers = context.getToolCalls().map((call) => {
       if (!isReadOnly(call.getName())) {
-        continue;
+        return makeEmpty();
       }
-      const canon = canonicalArguments(call.getArguments());
-      if (canon === null) {
-        continue;
+      const canonical = getCanonicalArguments(call.getArguments());
+      if (canonical === null) {
+        return makeEmpty();
       }
-      const key = [call.getName(), canon].join(" ");
-      if (successes[key] === true) {
-        skips += 1;
-        answers.push(new AnswerValue(call.getId(), LOOKUP_SKIP_TEXT));
+      const key = [call.getName(), canonical].join(" ");
+      if (successes[key] !== true) {
+        return makeEmpty();
       }
-    }
+      skips += 1;
+      return makeOptionalOf(new AnswerValue(call.getId(), LOOKUP_SKIP_TEXT));
+    });
     state.skips = skips;
-    return answers;
+    return answers
+      .filter((x) => x.getIsPresent())
+      .map((x) => x.getValue());
+  }
+
+  /**
+   * Stay silent at the tool-round seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onToolRound() {
+    return [];
   }
 }
 
@@ -255,13 +267,12 @@ class RepeatedLookupCheckpointStrategy {
     const self = this;
     const state = stateSlice(context.getState(), self._stateKey);
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
-    for (const entry of context.getEntries()) {
-      if (entry.error) {
-        continue;
-      }
-      const canon = entryArgsKey(entry);
-      successes[[entry.name, canon].join(" ")] = true;
-    }
+    context.getEntries()
+      .filter((x) => !x.error)
+      .forEach((x) => {
+        const canonical = entryArgsKey(x);
+        successes[[x.name, canonical].join(" ")] = true;
+      });
     return [];
   }
 }
@@ -322,6 +333,15 @@ class SameResultHelperStrategy {
     }
     return [];
   }
+
+  /**
+   * Stay silent at the model-response seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onModelResponse() {
+    return [];
+  }
 }
 
 /**
@@ -369,6 +389,219 @@ class EmptyReplyHelperStrategy {
     state.reprompted = true;
     return [EMPTY_REPLY_REPROMPT];
   }
+
+  /**
+   * Stay silent at the tool-round seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onToolRound() {
+    return [];
+  }
+}
+
+/** States of the text-tool-call extraction automaton. */
+const STATE_TEXT_TOOL_CALL_SEEK = 0;
+const STATE_TEXT_TOOL_CALL_DONE = 1;
+
+/** Start of the error for an unrecognized text-tool-call automaton state. */
+const UNKNOWN_TEXT_TOOL_CALL_STATE = "Unknown text-tool-call automaton state: ";
+
+/**
+ * Determine if one parsed block is a usable tool call description.
+ *
+ * @private
+ * @param {*} value The parsed block.
+ * @return {Object|undefined} The call-like object, or undefined when unusable.
+ */
+function callLikeFromValue(value) {
+  if (!isPlainObject(value)) {
+    return undefined;
+  }
+  if (typeof value.name !== "string" || value.name.trim() === "") {
+    return undefined;
+  }
+  return value;
+}
+
+/**
+ * Determine the usable tool call descriptions inside one markup block.
+ *
+ * @private
+ * @param {string} block The text inside one `<tool_call>` block.
+ * @return {Array<Object>} The usable call-like objects, possibly empty.
+ */
+function usableCallsFromBlock(block) {
+  const parsed = tryParseJson(block);
+  if (!parsed.getIsValid()) {
+    return [];
+  }
+  const value = parsed.getValue();
+  const values = Array.isArray(value) ? value : [value];
+  return values.map(callLikeFromValue).filter((x) => x !== undefined);
+}
+
+/**
+ * Build one ToolCall from a call-like object.
+ *
+ * @private
+ * @param {Object} value The call-like object with name and arguments.
+ * @return {ToolCall} The new call with a synthetic id.
+ */
+function makeCallFromLike(value) {
+  const raw = value.arguments;
+  let argumentsJson;
+  if (typeof raw === "string") {
+    argumentsJson = raw;
+  } else if (raw === undefined || raw === null) {
+    argumentsJson = "{}";
+  } else {
+    argumentsJson = JSON.stringify(raw);
+  }
+  return new ToolCall(helperCallCounter.next(), value.name, argumentsJson);
+}
+
+/**
+ * Automaton which walks the reply text and splits out usable `<tool_call>` blocks.
+ *
+ * Mirrors `RoundProcessor` in the agent: states, a handler per state and a run loop. The SEEK
+ * state matches the next block when there is one, recording it when it is usable, and the
+ * automaton settles to DONE when the text is scanned. Unusable blocks are left in the text.
+ *
+ * @private
+ */
+class TextToolCallAutomaton {
+  /**
+   * @param {string} text The reply text to scan.
+   */
+  constructor(text) {
+    const self = this;
+    /**
+     * The reply text being scanned.
+     *
+     * @private
+     * @type {string}
+     */
+    self._text = text;
+    /**
+     * The markup matcher, kept across SEEK steps.
+     *
+     * @private
+     * @type {RegExp}
+     */
+    self._markup = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
+    /**
+     * The tool calls recovered from the text, in text order.
+     *
+     * @private
+     * @type {Array<ToolCall>}
+     */
+    self._recovered = [];
+    /**
+     * The text segments outside recovered blocks, in order of the blocks.
+     *
+     * @private
+     * @type {Array<string>}
+     */
+    self._stripped = [];
+    /**
+     * Index past the last recovered block.
+     *
+     * @private
+     * @type {number}
+     */
+    self._lastIndex = 0;
+    /**
+     * Current state of the automaton.
+     *
+     * @private
+     * @type {number}
+     */
+    self._automaton_state = STATE_TEXT_TOOL_CALL_SEEK;
+    /**
+     * Handler per state.
+     *
+     * @private
+     * @type {Object<number, function(): number>}
+     */
+    self._handlers = {
+      [STATE_TEXT_TOOL_CALL_SEEK]: () => self._processSeek(),
+    };
+  }
+
+  /**
+   * Determine if the automaton has settled.
+   *
+   * @return {boolean} True if the text has been fully scanned.
+   */
+  getIsDone() {
+    const self = this;
+    return self._automaton_state === STATE_TEXT_TOOL_CALL_DONE;
+  }
+
+  /**
+   * Run the automaton until the text is scanned.
+   *
+   * @return {void}
+   */
+  run() {
+    const self = this;
+    while (!self.getIsDone()) {
+      const handler = self._handlers[self._automaton_state];
+      if (handler === undefined) {
+        const error = [UNKNOWN_TEXT_TOOL_CALL_STATE, self._automaton_state, "."].join("");
+        throw new Error(error);
+      }
+      self._automaton_state = handler();
+    }
+  }
+
+  /**
+   * Match the next block, recording it when usable.
+   *
+   * @private
+   * @return {number} The next state.
+   */
+  _processSeek() {
+    const self = this;
+    const match = self._markup.exec(self._text);
+    if (match === null) {
+      if (self._recovered.length > 0) {
+        self._stripped.push(self._text.slice(self._lastIndex));
+      }
+      return STATE_TEXT_TOOL_CALL_DONE;
+    }
+    const usable = usableCallsFromBlock(match[1]);
+    if (usable.length === 0) {
+      return STATE_TEXT_TOOL_CALL_SEEK;
+    }
+    self._stripped.push(self._text.slice(self._lastIndex, match.index));
+    self._lastIndex = match.index + match[0].length;
+    for (const x of usable) {
+      self._recovered.push(makeCallFromLike(x));
+    }
+    return STATE_TEXT_TOOL_CALL_SEEK;
+  }
+
+  /**
+   * Get the tool calls recovered from the text.
+   *
+   * @return {Array<ToolCall>} The recovered calls, in text order.
+   */
+  getRecovered() {
+    const self = this;
+    return self._recovered.slice();
+  }
+
+  /**
+   * Get the text with the recovered blocks' markup stripped out.
+   *
+   * @return {string} The stripped text, trimmed.
+   */
+  getText() {
+    const self = this;
+    return self._stripped.join("").trim();
+  }
 }
 
 /**
@@ -386,51 +619,7 @@ class TextToolCallHelperStrategy {
    */
   constructor() {
     const self = this;
-    /**
-     * Owned key of this strategy in the per-turn state bag.
-     *
-     * @private
-     * @type {string}
-     */
-    self._stateKey = "textToolCall";
     Object.freeze(self);
-  }
-
-  /**
-   * Determine if one parsed block is a usable tool call description.
-   *
-   * @private
-   * @param {*} value The parsed block.
-   * @return {Object|undefined} The call-like object, or undefined when unusable.
-   */
-  _callLike(value) {
-    if (!isPlainObject(value)) {
-      return [];
-    }
-    if (typeof value.name !== "string" || value.name.trim() === "") {
-      return [];
-    }
-    return value;
-  }
-
-  /**
-   * Build one ToolCall from a call-like object.
-   *
-   * @private
-   * @param {Object} value The call-like object with name and arguments.
-   * @return {ToolCall} The new call with a synthetic id.
-   */
-  _makeCall(value) {
-    const raw = value.arguments;
-    let argumentsJson;
-    if (typeof raw === "string") {
-      argumentsJson = raw;
-    } else if (raw === undefined || raw === null) {
-      argumentsJson = "{}";
-    } else {
-      argumentsJson = JSON.stringify(raw);
-    }
-    return new ToolCall(helperCallCounter.next(), value.name, argumentsJson);
   }
 
   /**
@@ -449,40 +638,189 @@ class TextToolCallHelperStrategy {
       return [];
     }
     const text = content.getValue();
-    const markup = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
-    const calls = context.getToolCalls();
-    const recovered = [];
-    const stripped = [];
-    let lastIndex = 0;
-    let match;
-    while ((match = markup.exec(text)) !== null) {
-      const block = match[1];
-      let values = undefined;
-      const parsed = tryParseJson(block);
-      if (parsed.getIsValid()) {
-        const value = parsed.getValue();
-        values = Array.isArray(value) ? value : [value];
-      }
-      const usable = values === undefined ?
-        [] :
-        values.map((x) => self._callLike(x)).filter((x) => x !== undefined);
-      if (usable.length === 0) {
-        continue;
-      }
-      stripped.push(text.slice(lastIndex, match.index));
-      lastIndex = match.index + match[0].length;
-      for (const x of usable) {
-        recovered.push(self._makeCall(x));
-      }
-    }
+    const automaton = new TextToolCallAutomaton(text);
+    automaton.run();
+    const recovered = automaton.getRecovered();
     if (recovered.length === 0) {
       return [];
     }
-    stripped.push(text.slice(lastIndex));
+    const calls = context.getToolCalls();
     return [new RewriteValue(
-      makeOptionalOf(stripped.join("").trim()),
+      makeOptionalOf(automaton.getText()),
       makeOptionalOf([...calls, ...recovered]),
     )];
+  }
+
+  /**
+   * Stay silent at the tool-round seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onToolRound() {
+    return [];
+  }
+}
+
+/** States of the bracket-closing automaton. */
+const STATE_BRACKET_OUTSIDE = 0;
+const STATE_BRACKET_IN_STRING = 1;
+const STATE_BRACKET_ESCAPED = 2;
+
+/** Start of the error for an unrecognized bracket-closing automaton state. */
+const UNKNOWN_BRACKET_STATE = "Unknown bracket-closing automaton state: ";
+
+/**
+ * Automaton which tracks open brackets and braces in JSON text.
+ *
+ * Mirrors `RoundProcessor` in the agent: states, a handler per state and a run loop over the
+ * characters of the text. Strings and escapes are tracked so brackets inside them do not count;
+ * mismatched closers are left alone.
+ *
+ * @private
+ */
+class CloseOpenBracketsAutomaton {
+  /**
+   * @param {string} text The JSON text to scan.
+   */
+  constructor(text) {
+    const self = this;
+    /**
+     * The text being scanned.
+     *
+     * @private
+     * @type {string}
+     */
+    self._text = text;
+    /**
+     * Index of the next character to scan.
+     *
+     * @private
+     * @type {number}
+     */
+    self._index = 0;
+    /**
+     * The brackets and braces opened so far and not yet closed, in open order.
+     *
+     * @private
+     * @type {Array<string>}
+     */
+    self._open = [];
+    /**
+     * Current state of the automaton.
+     *
+     * @private
+     * @type {number}
+     */
+    self._automaton_state = STATE_BRACKET_OUTSIDE;
+    /**
+     * Handler per state.
+     *
+     * @private
+     * @type {Object<number, function(): number>}
+     */
+    self._handlers = {
+      [STATE_BRACKET_OUTSIDE]: () => self._processOutside(),
+      [STATE_BRACKET_IN_STRING]: () => self._processInString(),
+      [STATE_BRACKET_ESCAPED]: () => self._processEscaped(),
+    };
+  }
+
+  /**
+   * Determine if the automaton has settled.
+   *
+   * @return {boolean} True if the text has been fully scanned.
+   */
+  getIsDone() {
+    const self = this;
+    return self._index >= self._text.length;
+  }
+
+  /**
+   * Run the automaton until the text is scanned.
+   *
+   * @return {void}
+   */
+  run() {
+    const self = this;
+    while (!self.getIsDone()) {
+      const handler = self._handlers[self._automaton_state];
+      if (handler === undefined) {
+        const error = [UNKNOWN_BRACKET_STATE, self._automaton_state, "."].join("");
+        throw new Error(error);
+      }
+      self._automaton_state = handler();
+    }
+  }
+
+  /**
+   * Get the brackets and braces left open at the end of the text.
+   *
+   * @return {Array<string>} The open brackets, in open order.
+   */
+  getOpen() {
+    const self = this;
+    return self._open.slice();
+  }
+
+  /**
+   * Scan one character outside of strings.
+   *
+   * @private
+   * @return {number} The next state.
+   */
+  _processOutside() {
+    const self = this;
+    const char = self._text[self._index];
+    self._index += 1;
+    if (char === "\"") {
+      return STATE_BRACKET_IN_STRING;
+    } else if (char === "{" || char === "[") {
+      self._open.push(char);
+      return STATE_BRACKET_OUTSIDE;
+    } else if (char === "}") {
+      if (self._open[self._open.length - 1] === "{") {
+        self._open.pop();
+      }
+      return STATE_BRACKET_OUTSIDE;
+    } else if (char === "]") {
+      if (self._open[self._open.length - 1] === "[") {
+        self._open.pop();
+      }
+      return STATE_BRACKET_OUTSIDE;
+    } else {
+      return STATE_BRACKET_OUTSIDE;
+    }
+  }
+
+  /**
+   * Scan one character inside a string.
+   *
+   * @private
+   * @return {number} The next state.
+   */
+  _processInString() {
+    const self = this;
+    const char = self._text[self._index];
+    self._index += 1;
+    if (char === "\\") {
+      return STATE_BRACKET_ESCAPED;
+    } else if (char === "\"") {
+      return STATE_BRACKET_OUTSIDE;
+    } else {
+      return STATE_BRACKET_IN_STRING;
+    }
+  }
+
+  /**
+   * Scan one escaped character inside a string.
+   *
+   * @private
+   * @return {number} The next state.
+   */
+  _processEscaped() {
+    const self = this;
+    self._index += 1;
+    return STATE_BRACKET_IN_STRING;
   }
 }
 
@@ -512,7 +850,8 @@ class ArgumentRepairHelperStrategy {
    * @return {string} Valid JSON text: the original if already valid, a repair, or "{}".
    */
   _repair(raw) {
-    if (ArgumentRepairHelperStrategy._parses(raw)) {
+    const self = this;
+    if (self._parses(raw)) {
       return raw;
     }
     let text = raw.trim();
@@ -522,8 +861,8 @@ class ArgumentRepairHelperStrategy {
     }
     text = text.replace(/,(\s*[}\]])/g, "$1");
     text = text.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*:)/g, "$1\"$2\"$3");
-    text = ArgumentRepairHelperStrategy._closeOpenBrackets(text);
-    if (ArgumentRepairHelperStrategy._parses(text)) {
+    text = self._closeOpenBrackets(text);
+    if (self._parses(text)) {
       return text;
     }
     return "{}";
@@ -536,7 +875,7 @@ class ArgumentRepairHelperStrategy {
    * @param {string} text The text to try.
    * @return {boolean} True when the text parses to an object.
    */
-  static _parses(text) {
+  _parses(text) {
     const parsed = tryParseJson(text);
     return parsed.getIsValid() && isPlainObject(parsed.getValue());
   }
@@ -550,36 +889,18 @@ class ArgumentRepairHelperStrategy {
    * @param {string} text The text to balance.
    * @return {string} The text with closers appended as needed.
    */
-  static _closeOpenBrackets(text) {
-    let inString = false;
-    let escaped = false;
-    const open = [];
-    for (const char of text) {
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (char === "\\") {
-          escaped = true;
-        } else if (char === "\"") {
-          inString = false;
-        }
-      } else if (char === "\"") {
-        inString = true;
-      } else if (char === "{" || char === "[") {
-        open.push(char);
-      } else if (char === "}") {
-        if (open[open.length - 1] === "{") {
-          open.pop();
-        }
-      } else if (char === "]") {
-        if (open[open.length - 1] === "[") {
-          open.pop();
-        }
-      }
-    }
+  _closeOpenBrackets(text) {
+    const automaton = new CloseOpenBracketsAutomaton(text);
+    automaton.run();
+    const open = automaton.getOpen();
     let suffix = "";
     while (open.length > 0) {
-      suffix += open.pop() === "{" ? "}" : "]";
+      const top = open.pop();
+      if (top === "{") {
+        suffix += "}";
+      } else {
+        suffix += "]";
+      }
     }
     return text + suffix;
   }
@@ -602,10 +923,23 @@ class ArgumentRepairHelperStrategy {
       if (repaired !== x.getArguments()) {
         changed = true;
         return new ToolCall(x.getId(), x.getName(), repaired);
+      } else {
+        return x;
       }
-      return x;
     });
-    return changed ? [new RewriteValue(makeEmpty(), makeOptionalOf(rewritten))] : [];
+    if (!changed) {
+      return [];
+    }
+    return [new RewriteValue(makeEmpty(), makeOptionalOf(rewritten))];
+  }
+
+  /**
+   * Stay silent at the tool-round seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onToolRound() {
+    return [];
   }
 }
 
@@ -662,6 +996,15 @@ class AnnouncedCheckHelperStrategy {
     }
     state.reprompted = true;
     return [ANNOUNCED_CHECK_REPROMPT];
+  }
+
+  /**
+   * Stay silent at the tool-round seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onToolRound() {
+    return [];
   }
 }
 
@@ -737,6 +1080,15 @@ class StopOnFailedTurnsHelperStrategy {
       return [new CheckpointValue(makeOptionalOf(message))];
     }
   }
+
+  /**
+   * Stay silent at the model-response seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onModelResponse() {
+    return [];
+  }
 }
 
 /**
@@ -794,6 +1146,15 @@ class AllToolFailsNudgeHelperStrategy {
       return [];
     }
     return [self._message];
+  }
+
+  /**
+   * Stay silent at the model-response seam.
+   *
+   * @return {Array<*>} An empty array.
+   */
+  onModelResponse() {
+    return [];
   }
 }
 
