@@ -323,8 +323,8 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
 
 <section class="sec sec-alt" id="addall" aria-labelledby="addall-h">
   <div class="wrap">
-    <h2 id="addall-h">Agent with helper strategies</h2>
-    <p class="lede">The same agent with every pre-provided helper strategy stacked through <code>HelperStore().addAll()</code>: repaired tool-call arguments, recovered <code>&lt;tool_call&gt;</code> markup, re-asked empty replies, announced-check re-asks, repeated-lookup skips, the same-result stop, the all-fails nudge and the stop after two consecutive all-failed rounds. Helpers are guards for weaker or self-hosted models, which can fall into loops a capable model never would. Ask it the same question.</p>
+    <h2 id="addall-h">Helpers</h2>
+    <p class="lede">Some models may need a little nudge when they get stuck or confused. If you have behavior to offer a little boost, you can use the same agent strategies stacked. We offer some built in. Here, <code>HelperStore().addAll()</code> includes all available helpers: repaired tool-call arguments, recovered <code>&lt;tool_call&gt;</code> markup, re-asked empty replies, announced-check re-asks, repeated-lookup skips, same-result stop, all-fails nudge and stop after two consecutive all-failed rounds. Give it a try! Ask the same question below with helpers included.</p>
     <div class="split">
       <div>
         <p class="code-label">agent.js</p>
