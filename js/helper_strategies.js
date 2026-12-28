@@ -93,6 +93,17 @@ const EMPTY_REPLY_REPROMPT = "Your reply was empty and this turn cannot continue
 const ANNOUNCED_CHECK_REPROMPT = "You announced a check but did not run it. Please run it now, " +
   "or give your final answer without announcing it.";
 
+/**
+ * Nudge used when a round's tool calls all failed.
+ *
+ * Adaptation of the nudge GLEN ships for its repeated-failure short-circuit (glen#313):
+ * the original interpolated the failing round's error text; gai's nudge is static, so the
+ * error-specific clause is dropped and the wording kept otherwise.
+ */
+const ALL_TOOL_FAILS_NUDGE = "That tool call just failed with the same error as the previous " +
+  "attempt. Repeating the identical call will not help. Call it differently, use a different " +
+  "tool, or reply to the user in plain text explaining the problem.";
+
 /** Unbroken rounds of identical (call, result) after which the same-result strategy stops. */
 const SAME_RESULT_LIMIT = 8;
 
@@ -117,16 +128,249 @@ function entryArgsKey(entry) {
  *
  * @param {Map<string, *>} scratchpad The per-turn client scratchpad.
  * @param {string} key Owned key of this strategy.
+ * @param {function(): Object} makeState Make the slice to store under the key.
  * @return {Object} The strategy's slice, created fresh if absent.
  * @private
  */
-function scratchpadSlice(scratchpad, key) {
+function ownedScratchpadSlice(scratchpad, key, makeState) {
   let slice = scratchpad.get(key);
-  if (!isPlainObject(slice)) {
-    slice = {};
+  if (slice === undefined) {
+    slice = makeState();
     scratchpad.set(key, slice);
   }
   return slice;
+}
+
+/**
+ * Per-turn state of the repeated-lookup pair, shared by the answer strategy and the
+ * checkpoint strategy registered with it.
+ *
+ * Holds the keys of the lookups which succeeded earlier in the turn (a `Map`, since the
+ * key space is open) and how many lookups were answered with the synthetic skip so far.
+ *
+ * @private
+ */
+class RepeatedLookupHelperStrategyState {
+  /**
+   * Create the empty per-turn state.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * Successful lookup keys seen this turn.
+     *
+     * @private
+     * @type {Map<string, boolean>}
+     */
+    self._successes = new Map();
+    /**
+     * Number of lookups answered with the synthetic skip this turn.
+     *
+     * @private
+     * @type {number}
+     */
+    self._numSkips = 0;
+  }
+
+  /**
+   * Determine if an identical lookup succeeded earlier this turn.
+   *
+   * @param {string} key The lookup key.
+   * @return {boolean} True if a success was recorded for the key.
+   */
+  getSucceeded(key) {
+    const self = this;
+    return self._successes.get(key) === true;
+  }
+
+  /**
+   * Record a successful lookup of the key.
+   *
+   * @param {string} key The lookup key.
+   */
+  setSucceeded(key) {
+    const self = this;
+    self._successes.set(key, true);
+  }
+
+  /**
+   * Get the number of lookups skipped as repeats this turn.
+   *
+   * @return {number} The number of skipped lookups.
+   */
+  getNumSkips() {
+    const self = this;
+    return self._numSkips;
+  }
+
+  /**
+   * Add skips to the count for this turn.
+   *
+   * @param {number} count Number of skips to add.
+   */
+  addNumSkips(count) {
+    const self = this;
+    self._numSkips += count;
+  }
+}
+
+/**
+ * Per-turn state of the empty-reply strategy.
+ *
+ * @private
+ */
+class EmptyReplyHelperStrategyState {
+  /**
+   * Create the empty per-turn state.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * Whether the empty reply was already re-asked this turn.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._reprompted = false;
+  }
+
+  /**
+   * Determine if the empty reply was already re-asked this turn.
+   *
+   * @return {boolean} True if the model was already re-asked this turn.
+   */
+  getReprompted() {
+    const self = this;
+    return self._reprompted;
+  }
+
+  /**
+   * Set whether the empty reply was already re-asked this turn.
+   *
+   * @param {boolean} reprompted True once the model was re-asked.
+   */
+  setReprompted(reprompted) {
+    const self = this;
+    self._reprompted = reprompted;
+  }
+}
+
+/**
+ * Per-turn state of the announced-check strategy.
+ *
+ * @private
+ */
+class AnnouncedCheckHelperStrategyState {
+  /**
+   * Create the empty per-turn state.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * Whether the announced check was already re-asked this turn.
+     *
+     * @private
+     * @type {boolean}
+     */
+    self._reprompted = false;
+  }
+
+  /**
+   * Determine if the announced check was already re-asked this turn.
+   *
+   * @return {boolean} True if the model was already re-asked this turn.
+   */
+  getReprompted() {
+    const self = this;
+    return self._reprompted;
+  }
+
+  /**
+   * Set whether the announced check was already re-asked this turn.
+   *
+   * @param {boolean} reprompted True once the model was re-asked.
+   */
+  setReprompted(reprompted) {
+    const self = this;
+    self._reprompted = reprompted;
+  }
+}
+
+/**
+ * Per-turn state of the same-result strategy.
+ *
+ * @private
+ */
+class SameResultHelperStrategyState {
+  /**
+   * Create the empty per-turn state.
+   */
+  constructor() {
+    const self = this;
+    /**
+     * Round signature of the current streak, if any.
+     *
+     * @private
+     * @type {string|undefined}
+     */
+    self._key = undefined;
+    /**
+     * Number of consecutive rounds with the current signature.
+     *
+     * @private
+     * @type {number}
+     */
+    self._count = 0;
+  }
+
+  /**
+   * Get the round signature of the current streak.
+   *
+   * @return {string|undefined} The signature, or undefined when no streak is active.
+   */
+  getKey() {
+    const self = this;
+    return self._key;
+  }
+
+  /**
+   * Set the round signature of the current streak.
+   *
+   * @param {string|undefined} key The signature, or undefined to clear it.
+   */
+  setKey(key) {
+    const self = this;
+    self._key = key;
+  }
+
+  /**
+   * Get the number of consecutive rounds with the current signature.
+   *
+   * @return {number} The streak length, 0 for no streak.
+   */
+  getCount() {
+    const self = this;
+    return self._count;
+  }
+
+  /**
+   * Set the number of consecutive rounds with the current signature.
+   *
+   * @param {number} count The streak length.
+   */
+  setCount(count) {
+    const self = this;
+    self._count = count;
+  }
+
+  /**
+   * Forget the current streak.
+   */
+  reset() {
+    const self = this;
+    self._key = undefined;
+    self._count = 0;
+  }
 }
 
 /**
@@ -185,8 +429,8 @@ class RepeatedLookupHelperStrategy {
     if (context.getPlan().isFinal()) {
       return [];
     }
-    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
-    const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
+    const state = ownedScratchpadSlice(
+      context.getClientScratchpad(), self._stateKey, () => new RepeatedLookupHelperStrategyState());
     const isReadOnly = context.getTools().isReadOnly;
     const answers = context.getToolCalls().map((call) => {
       if (!isReadOnly(call.getName())) {
@@ -197,13 +441,13 @@ class RepeatedLookupHelperStrategy {
         return makeEmpty();
       }
       const key = [call.getName(), canonical].join(" ");
-      if (successes[key] !== true) {
+      if (!state.getSucceeded(key)) {
         return makeEmpty();
       }
       return makeOptionalOf(new AnswerValue(call.getId(), LOOKUP_SKIP_TEXT));
     });
     const skips = answers.filter((x) => x.getIsPresent());
-    state.numSkips = (state.numSkips === undefined ? 0 : state.numSkips) + skips.length;
+    state.addNumSkips(skips.length);
     return skips.map((x) => x.getValue());
   }
 
@@ -249,8 +493,9 @@ class RepeatedLookupCheckpointStrategy {
    */
   onModelResponse(context) {
     const self = this;
-    const root = context.getClientScratchpad().get(self._stateKey);
-    if (isPlainObject(root) && typeof root.numSkips === "number" && root.numSkips >= 2) {
+    const state = ownedScratchpadSlice(
+      context.getClientScratchpad(), self._stateKey, () => new RepeatedLookupHelperStrategyState());
+    if (state.getNumSkips() >= 2) {
       return [new CheckpointValue()];
     }
     return [];
@@ -264,13 +509,13 @@ class RepeatedLookupCheckpointStrategy {
    */
   onToolRound(context) {
     const self = this;
-    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
-    const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
+    const state = ownedScratchpadSlice(
+      context.getClientScratchpad(), self._stateKey, () => new RepeatedLookupHelperStrategyState());
     context.getEntries()
       .filter((x) => !x.error)
       .forEach((x) => {
         const canonical = entryArgsKey(x);
-        successes[[x.name, canonical].join(" ")] = true;
+        state.setSucceeded([x.name, canonical].join(" "));
       });
     return [];
   }
@@ -309,25 +554,25 @@ class SameResultHelperStrategy {
    */
   onToolRound(context) {
     const self = this;
-    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
+    const state = ownedScratchpadSlice(
+      context.getClientScratchpad(), self._stateKey, () => new SameResultHelperStrategyState());
     const entries = context.getEntries();
     if (!isAllSuccess(entries)) {
-      state.key = undefined;
-      state.count = 0;
+      state.reset();
       return [];
     }
     const key = entries
       .map((x) => [x.name, entryArgsKey(x), String(x.result)].join(" "))
       .sort()
       .join("\n");
-    if (key === state.key) {
-      state.count = (state.count === undefined ? 0 : state.count) + 1;
+    if (key === state.getKey()) {
+      state.setCount(state.getCount() + 1);
     } else {
-      state.key = key;
-      state.count = 1;
+      state.setKey(key);
+      state.setCount(1);
     }
-    if (state.count >= SAME_RESULT_LIMIT) {
-      state.count = 0;
+    if (state.getCount() >= SAME_RESULT_LIMIT) {
+      state.reset();
       return [new CheckpointValue()];
     }
     return [];
@@ -376,8 +621,9 @@ class EmptyReplyHelperStrategy {
     if (context.getPlan().isFinal()) {
       return [];
     }
-    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
-    if (state.reprompted === true) {
+    const state = ownedScratchpadSlice(
+      context.getClientScratchpad(), self._stateKey, () => new EmptyReplyHelperStrategyState());
+    if (state.getReprompted()) {
       return [];
     }
     const content = context.getContent();
@@ -385,7 +631,7 @@ class EmptyReplyHelperStrategy {
     if (hasText || context.getToolCalls().length > 0) {
       return [];
     }
-    state.reprompted = true;
+    state.setReprompted(true);
     return [EMPTY_REPLY_REPROMPT];
   }
 
@@ -980,8 +1226,10 @@ class AnnouncedCheckHelperStrategy {
     if (context.getToolCalls().length > 0) {
       return [];
     }
-    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
-    if (state.reprompted === true) {
+    const state = ownedScratchpadSlice(
+      context.getClientScratchpad(), self._stateKey,
+      () => new AnnouncedCheckHelperStrategyState());
+    if (state.getReprompted()) {
       return [];
     }
     const content = context.getContent();
@@ -993,7 +1241,7 @@ class AnnouncedCheckHelperStrategy {
     if (!announced) {
       return [];
     }
-    state.reprompted = true;
+    state.setReprompted(true);
     return [ANNOUNCED_CHECK_REPROMPT];
   }
 
@@ -1313,24 +1561,36 @@ class HelperStore {
   }
 
   /**
-   * Stack every pre-provided helper which needs no arguments.
+   * Stack every pre-provided helper.
    *
    * Registers `addArgumentRepair()`, `addTextToolCall()`, `addEmptyReply()`,
-   * `addAnnouncedCheck()`, `addRepeatedLookup()` and `addSameResult()`, in call order
-   * (repair -> detect -> stop). `addAllToolFailsNudge(message)` and
-   * `addStopOnFailedTurns(count, autoCheckpoint)` are not stacked: they require explicit
-   * configuration gai does not want to invent defaults for.
+   * `addAnnouncedCheck()`, `addRepeatedLookup()`, `addSameResult()`,
+   * `addAllToolFailsNudge(ALL_TOOL_FAILS_NUDGE)` and `addStopOnFailedTurns(count,
+   * autoCheckpoint)`, in call order (repair -> detect -> stop). The nudge and the stop match
+   * the defaults of GLEN's repeated-failure short-circuit (glen#313): a nudge once the streak
+   * starts, a resumable checkpoint after two consecutive all-failed rounds. Pass `count` and
+   * `autoCheckpoint` to override the stop; the nudge text is fixed.
    *
+   * @param {number} count Positive integer number of consecutive all-failed rounds which stop
+   *     the turn. Defaults to 2, matching GLEN's repeated-failure short-circuit.
+   * @param {boolean} autoCheckpoint True for a resumable checkpoint (GLEN's behavior), false to
+   *     reject the turn with an error. Defaults to true.
    * @return {HelperStore} The store, for chaining.
+   * @throws {Error} If the count is not a positive integer or the auto checkpoint is not a
+   *     boolean.
    */
-  addAll() {
+  addAll(count = 2, autoCheckpoint = true) {
     const self = this;
+    requirePositiveInteger(count, "Count");
+    requireBoolean(autoCheckpoint, "Auto checkpoint");
     self.addArgumentRepair()
       .addTextToolCall()
       .addEmptyReply()
       .addAnnouncedCheck()
       .addRepeatedLookup()
-      .addSameResult();
+      .addSameResult()
+      .addAllToolFailsNudge(ALL_TOOL_FAILS_NUDGE)
+      .addStopOnFailedTurns(count, autoCheckpoint);
     return self;
   }
 }
@@ -1340,10 +1600,14 @@ export {
   AnnouncedCheckHelperStrategy,
   ArgumentRepairHelperStrategy,
   EmptyReplyHelperStrategy,
+  EmptyReplyHelperStrategyState,
+  AnnouncedCheckHelperStrategyState,
   HelperStore,
   RepeatedLookupCheckpointStrategy,
   RepeatedLookupHelperStrategy,
+  RepeatedLookupHelperStrategyState,
   SameResultHelperStrategy,
+  SameResultHelperStrategyState,
   StopOnFailedTurnsHelperStrategy,
   TextToolCallHelperStrategy,
 };

@@ -263,7 +263,7 @@ helpers
 const agent = agentBuilder.build();
 ```
 
-Call order is stacking order — the recommended order is repair -> detect -> stop as shown (`addAll()` stacks the argument-free ones in that order). The built-in strategies:
+Call order is stacking order — the recommended order is repair -> detect -> stop as shown (`addAll()` stacks the full set in that order, with GLEN's nudge and stop defaults; pass `addAll(count, autoCheckpoint)` to override the stop). The built-in strategies:
 
 | Strategy (HelperStore method) | What it does |
 | --- | --- |
@@ -275,7 +275,7 @@ Call order is stacking order — the recommended order is repair -> detect -> st
 | `addSameResult()` | Ends the turn as a checkpoint after 8 unbroken rounds with the same call and the same result. Applies to all tools, including lookups. |
 | `addAllToolFailsNudge(message)` | Adds `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
 | `addStopOnFailedTurns(count, autoCheckpoint)` | Stops the turn after `count` consecutive all-failed rounds; `true` ends as a resumable checkpoint, `false` rejects with an error. |
-| `addAll()` | Stacks every argument-free helper (`addArgumentRepair` through `addSameResult`) in the recommended order; the nudge and stop helpers need explicit arguments and are left out. |
+| `addAll(count = 2, autoCheckpoint = true)` | Stacks the built-in helpers in the recommended order, including the all-fails nudge and the stop after two consecutive all-failed rounds with a resumable checkpoint (GLEN's defaults); pass `count` and `autoCheckpoint` to override the stop. |
 
 Custom strategies are plain objects which implement both `onModelResponse(context)` and `onToolRound(context)` (return an empty array to stay silent at a seam), registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. Hook methods must return an array of the phase's narrow values (possibly empty); `HookReturnValueBuilder` (exported from the entry point) builds it fluently. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
 </details>

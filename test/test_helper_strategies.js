@@ -25,6 +25,12 @@ import {
   makeMcpMock,
   makeToolCallBody,
 } from "test_helpers";
+import {
+  AnnouncedCheckHelperStrategyState,
+  EmptyReplyHelperStrategyState,
+  RepeatedLookupHelperStrategyState,
+  SameResultHelperStrategyState,
+} from "../js/helper_strategies.js";
 
 /**
  * Body for a plain assistant reply.
@@ -264,7 +270,7 @@ function buildHelperStrategyTests() {
         assert.strictEqual(builder.getHelperStrategies().length, 9);
       });
 
-    QUnit.test("HelperStore.addAll stacks the argument-free helpers",
+    QUnit.test("HelperStore.addAll stacks the pre-provided helpers",
       function (assert) {
         const builder = new AgentBuilder();
         const store = new HelperStore(builder);
@@ -278,10 +284,60 @@ function buildHelperStrategyTests() {
           "RepeatedLookupHelperStrategy",
           "EmptyReplyHelperStrategy",
           "AnnouncedCheckHelperStrategy",
+          "AllToolFailsNudgeHelperStrategy",
           "RepeatedLookupCheckpointStrategy",
           "SameResultHelperStrategy",
+          "StopOnFailedTurnsHelperStrategy",
         ]);
-        assert.strictEqual(builder.getHelperStrategies().length, 7);
+        assert.strictEqual(builder.getHelperStrategies().length, 9);
+      });
+
+    QUnit.test("the scratchpad state classes accumulate per turn", function (assert) {
+      const lookup = new RepeatedLookupHelperStrategyState();
+      assert.strictEqual(lookup.getNumSkips(), 0);
+      assert.strictEqual(lookup.getSucceeded("k"), false);
+      lookup.setSucceeded("k");
+      lookup.addNumSkips(1);
+      lookup.addNumSkips(1);
+      assert.strictEqual(lookup.getSucceeded("k"), true);
+      assert.strictEqual(lookup.getNumSkips(), 2);
+
+      const same = new SameResultHelperStrategyState();
+      assert.strictEqual(same.getKey(), undefined);
+      assert.strictEqual(same.getCount(), 0);
+      same.setKey("k");
+      same.setCount(3);
+      assert.strictEqual(same.getKey(), "k");
+      assert.strictEqual(same.getCount(), 3);
+      same.reset();
+      assert.strictEqual(same.getKey(), undefined);
+      assert.strictEqual(same.getCount(), 0);
+
+      const empty = new EmptyReplyHelperStrategyState();
+      assert.strictEqual(empty.getReprompted(), false);
+      empty.setReprompted(true);
+      assert.strictEqual(empty.getReprompted(), true);
+
+      const announced = new AnnouncedCheckHelperStrategyState();
+      assert.strictEqual(announced.getReprompted(), false);
+      announced.setReprompted(true);
+      assert.strictEqual(announced.getReprompted(), true);
+    });
+
+    QUnit.test("HelperStore.addAll takes optional count and autoCheckpoint overrides",
+      function (assert) {
+        const builder = new AgentBuilder();
+        const store = new HelperStore(builder);
+        assert.throws(() => store.addAll(0, true), /Count must be a positive integer/);
+        assert.throws(() => store.addAll(1.5, true), /Count must be a positive integer/);
+        assert.throws(() => store.addAll("2", true), /Count must be a positive integer/);
+        assert.throws(() => store.addAll(2, "yes"), /Auto checkpoint must be a boolean/);
+        assert.strictEqual(builder.getHelperStrategies().length, 0);
+        store.addAll(3, false);
+        const stop = builder.getHelperStrategies()
+          .find((x) => x.constructor.name === "StopOnFailedTurnsHelperStrategy");
+        assert.strictEqual(stop._count, 3);
+        assert.strictEqual(stop._autoCheckpoint, false);
       });
 
     QUnit.test("HelperStore needs an agent builder", function (assert) {
