@@ -163,20 +163,17 @@ function requireHookReturnArray(value, label, hook) {
 }
 
 /**
- * Require an Optional of an array of tool calls.
+ * Require an Optional whose present value is an array.
  *
  * @private
  * @param {*} value The value to require.
  * @param {string} name Name of the value, for error messages.
- * @return {Optional<Array<ToolCall>>} The Optional.
- * @throws {Error} If not an Optional of an array of ToolCall.
+ * @return {Optional<Array<*>>} The Optional.
+ * @throws {Error} If the present value is not an array.
  */
-function requireOptionalToolCalls(value, name) {
-  if (!(value instanceof Optional)) {
-    throw new Error(`${name} must be an Optional of an array of ToolCall.`);
-  }
+function requireOptionalArrayPresent(value, name) {
   if (value.getIsPresent() && !Array.isArray(value.getValue())) {
-    throw new Error(`${name} must be an Optional of an array of ToolCall.`);
+    throw new Error(`${name} must be an Optional of an array.`);
   }
   return value;
 }
@@ -350,7 +347,7 @@ class RewriteValue {
      * @private
      * @type {Optional<Array<ToolCall>>}
      */
-    self._toolCalls = requireOptionalToolCalls(toolCalls, "Tool calls");
+    self._toolCalls = requireOptionalArrayPresent(toolCalls, "Tool calls");
     Object.freeze(self);
   }
 
@@ -802,12 +799,12 @@ class HelperModelResponseContext {
      */
     self._isReadOnly = isReadOnly;
     /**
-     * Per-turn mutable bag for helper strategies.
+     * Per-turn client scratchpad for helper strategies.
      *
      * @private
-     * @type {Object}
+     * @type {Map<string, *>}
      */
-    self._state = state.getHelperState();
+    self._clientScratchpad = state.getClientScratchpad();
     /**
      * Frozen view of the read-only probe handed out to strategies.
      *
@@ -891,13 +888,16 @@ class HelperModelResponseContext {
   }
 
   /**
-   * Get the per-turn state bag.
+   * Get the per-turn client scratchpad.
    *
-   * @return {Object} The mutable bag, fresh for this turn.
+   * A fresh Map for the turn; never sent to the remote endpoint and never carried
+   * across `resume()`.
+   *
+   * @return {Map<string, *>} The scratchpad.
    */
-  getState() {
+  getClientScratchpad() {
     const self = this;
-    return self._state;
+    return self._clientScratchpad;
   }
 }
 
@@ -937,12 +937,12 @@ class HelperToolRoundContext {
      */
     self._budget = new HelperStrategyBudgetState(turnMaxTools, state);
     /**
-     * Per-turn mutable bag for helper strategies.
+     * Per-turn client scratchpad for helper strategies.
      *
      * @private
-     * @type {Object}
+     * @type {Map<string, *>}
      */
-    self._state = state.getHelperState();
+    self._clientScratchpad = state.getClientScratchpad();
     Object.freeze(self);
   }
 
@@ -982,13 +982,16 @@ class HelperToolRoundContext {
   }
 
   /**
-   * Get the per-turn state bag.
+   * Get the per-turn client scratchpad.
    *
-   * @return {Object} The mutable bag, fresh for this turn.
+   * A fresh Map for the turn; never sent to the remote endpoint and never carried
+   * across `resume()`.
+   *
+   * @return {Map<string, *>} The scratchpad.
    */
-  getState() {
+  getClientScratchpad() {
     const self = this;
-    return self._state;
+    return self._clientScratchpad;
   }
 }
 

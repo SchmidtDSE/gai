@@ -11,9 +11,9 @@
  * returning an empty array.
  *
  * The context carries `getContent()`, `getToolCalls()`, `getFinishReason()`, `getPlan()`,
- * `getRound()`, `getBudget()`, `getTools()` (model-response only) and `getState()`. `getState()`
- * is a fresh, mutable per-turn bag shared by every strategy of the turn; key your own slice of
- * it and delete nothing.
+ * `getRound()`, `getBudget()`, `getTools()` (model-response only) and `getClientScratchpad()`.
+ * `getClientScratchpad()` is a fresh, mutable `Map` per turn, shared by every strategy of the
+ * turn and never sent to the remote endpoint; key your own entries in it and delete nothing.
  *
  * Strategies never mutate the loop; they return an array of the narrow shapes documented
  * per seam (possibly empty). The phase order at the model-response seam is
@@ -113,18 +113,20 @@ function entryArgsKey(entry) {
 }
 
 /**
- * Required shape for a helper strategy state slice owned by one strategy.
+ * Get the scratchpad slice owned by one strategy, creating it if absent.
  *
- * @param {Object} state The per-turn state bag.
+ * @param {Map<string, *>} scratchpad The per-turn client scratchpad.
  * @param {string} key Owned key of this strategy.
  * @return {Object} The strategy's slice, created fresh if absent.
  * @private
  */
-function stateSlice(state, key) {
-  if (!isPlainObject(state[key])) {
-    state[key] = {};
+function scratchpadSlice(scratchpad, key) {
+  let slice = scratchpad.get(key);
+  if (!isPlainObject(slice)) {
+    slice = {};
+    scratchpad.set(key, slice);
   }
-  return state[key];
+  return slice;
 }
 
 /**
@@ -163,7 +165,7 @@ class RepeatedLookupHelperStrategy {
   constructor() {
     const self = this;
     /**
-     * Owned key of this strategy in the per-turn state bag.
+     * Owned key of this strategy in the per-turn client scratchpad.
      *
      * @private
      * @type {string}
@@ -183,9 +185,8 @@ class RepeatedLookupHelperStrategy {
     if (context.getPlan().isFinal()) {
       return [];
     }
-    const state = stateSlice(context.getState(), self._stateKey);
+    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
-    let skips = state.skips === undefined ? 0 : state.skips;
     const isReadOnly = context.getTools().isReadOnly;
     const answers = context.getToolCalls().map((call) => {
       if (!isReadOnly(call.getName())) {
@@ -199,13 +200,11 @@ class RepeatedLookupHelperStrategy {
       if (successes[key] !== true) {
         return makeEmpty();
       }
-      skips += 1;
       return makeOptionalOf(new AnswerValue(call.getId(), LOOKUP_SKIP_TEXT));
     });
-    state.skips = skips;
-    return answers
-      .filter((x) => x.getIsPresent())
-      .map((x) => x.getValue());
+    const skips = answers.filter((x) => x.getIsPresent());
+    state.numSkips = (state.numSkips === undefined ? 0 : state.numSkips) + skips.length;
+    return skips.map((x) => x.getValue());
   }
 
   /**
@@ -232,7 +231,7 @@ class RepeatedLookupCheckpointStrategy {
   constructor() {
     const self = this;
     /**
-     * Owned key of this strategy in the per-turn state bag.
+     * Owned key of this strategy in the per-turn client scratchpad.
      *
      * @private
      * @type {string}
@@ -250,8 +249,8 @@ class RepeatedLookupCheckpointStrategy {
    */
   onModelResponse(context) {
     const self = this;
-    const root = context.getState()[self._stateKey];
-    if (isPlainObject(root) && typeof root.skips === "number" && root.skips >= 2) {
+    const root = context.getClientScratchpad().get(self._stateKey);
+    if (isPlainObject(root) && typeof root.numSkips === "number" && root.numSkips >= 2) {
       return [new CheckpointValue()];
     }
     return [];
@@ -265,7 +264,7 @@ class RepeatedLookupCheckpointStrategy {
    */
   onToolRound(context) {
     const self = this;
-    const state = stateSlice(context.getState(), self._stateKey);
+    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
     const successes = state.successes === undefined ? (state.successes = {}) : state.successes;
     context.getEntries()
       .filter((x) => !x.error)
@@ -292,7 +291,7 @@ class SameResultHelperStrategy {
   constructor() {
     const self = this;
     /**
-     * Owned key of this strategy in the per-turn state bag.
+     * Owned key of this strategy in the per-turn client scratchpad.
      *
      * @private
      * @type {string}
@@ -310,7 +309,7 @@ class SameResultHelperStrategy {
    */
   onToolRound(context) {
     const self = this;
-    const state = stateSlice(context.getState(), self._stateKey);
+    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
     const entries = context.getEntries();
     if (!isAllSuccess(entries)) {
       state.key = undefined;
@@ -357,7 +356,7 @@ class EmptyReplyHelperStrategy {
   constructor() {
     const self = this;
     /**
-     * Owned key of this strategy in the per-turn state bag.
+     * Owned key of this strategy in the per-turn client scratchpad.
      *
      * @private
      * @type {string}
@@ -377,7 +376,7 @@ class EmptyReplyHelperStrategy {
     if (context.getPlan().isFinal()) {
       return [];
     }
-    const state = stateSlice(context.getState(), self._stateKey);
+    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
     if (state.reprompted === true) {
       return [];
     }
@@ -958,7 +957,7 @@ class AnnouncedCheckHelperStrategy {
   constructor() {
     const self = this;
     /**
-     * Owned key of this strategy in the per-turn state bag.
+     * Owned key of this strategy in the per-turn client scratchpad.
      *
      * @private
      * @type {string}
@@ -981,7 +980,7 @@ class AnnouncedCheckHelperStrategy {
     if (context.getToolCalls().length > 0) {
       return [];
     }
-    const state = stateSlice(context.getState(), self._stateKey);
+    const state = scratchpadSlice(context.getClientScratchpad(), self._stateKey);
     if (state.reprompted === true) {
       return [];
     }
@@ -1310,6 +1309,28 @@ class HelperStore {
   addAllToolFailsNudge(message) {
     const self = this;
     self._hooks.addAdditionStrategy(new AllToolFailsNudgeHelperStrategy(message));
+    return self;
+  }
+
+  /**
+   * Stack every pre-provided helper which needs no arguments.
+   *
+   * Registers `addArgumentRepair()`, `addTextToolCall()`, `addEmptyReply()`,
+   * `addAnnouncedCheck()`, `addRepeatedLookup()` and `addSameResult()`, in call order
+   * (repair -> detect -> stop). `addAllToolFailsNudge(message)` and
+   * `addStopOnFailedTurns(count, autoCheckpoint)` are not stacked: they require explicit
+   * configuration gai does not want to invent defaults for.
+   *
+   * @return {HelperStore} The store, for chaining.
+   */
+  addAll() {
+    const self = this;
+    self.addArgumentRepair()
+      .addTextToolCall()
+      .addEmptyReply()
+      .addAnnouncedCheck()
+      .addRepeatedLookup()
+      .addSameResult();
     return self;
   }
 }

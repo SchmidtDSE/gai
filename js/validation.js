@@ -218,10 +218,10 @@ function requireFiniteInRange(value, name, min, max, minExclusive) {
  * @param {*} value The value to require.
  * @param {string} name Name of the value, for error messages.
  * @return {Optional<string>} The Optional.
- * @throws {Error} If not an Optional of string.
+ * @throws {Error} If the present value is not a string.
  */
 function requireOptionalString(value, name) {
-  if (!(value instanceof Optional)) {
+  if (value.getIsPresent() && typeof value.getValue() !== "string") {
     throw new Error(`${name} must be an Optional of string.`);
   }
   return value;

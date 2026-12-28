@@ -189,7 +189,7 @@ new HelperStore(agentBuilder)
   .addStopOnFailedTurns(3, true);  // 3 consecutive all-failed rounds end the turn
 ```
 
-Phases run in a fixed order (repair -> detect -> stop as shown); call order only breaks ties within a phase. Lookups are marked with `ToolBuilder.setReadOnly(true)` (or MCP's `readOnlyHint`, which is picked up automatically). A failing streak adds the nudge once per streak and is never stored in the history, and the stop ends as a resumable checkpoint when `autoCheckpoint` is true, else with an error. Custom strategies are plain objects which implement both `onModelResponse(context)` and `onToolRound(context)` (return an empty array to stay silent at a seam); see [DEVELOPING.md](https://github.com/SchmidtDSE/gai/blob/main/DEVELOPING.md) for the contract.
+`addAll()` stacks every argument-free helper in the recommended order (the nudge and stop helpers need explicit arguments and are left out). Phases run in a fixed order (repair -> detect -> stop as shown); call order only breaks ties within a phase. Lookups are marked with `ToolBuilder.setReadOnly(true)` (or MCP's `readOnlyHint`, which is picked up automatically). A failing streak adds the nudge once per streak and is never stored in the history, and the stop ends as a resumable checkpoint when `autoCheckpoint` is true, else with an error. Custom strategies are plain objects which implement both `onModelResponse(context)` and `onToolRound(context)` (return an empty array to stay silent at a seam); see [DEVELOPING.md](https://github.com/SchmidtDSE/gai/blob/main/DEVELOPING.md) for the contract.
 
 If the model hits its output limit mid-answer, a text answer is kept with a note appended, and a response cut off inside a tool call is rejected without running anything.
 

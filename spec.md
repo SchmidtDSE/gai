@@ -510,12 +510,12 @@ No registration-time inspection happens in the adders; a strategy which does not
 - `getPlan(): RoundPlan` — wrap-up (final) round or not, and the round number.
 - `getBudget(): HelperStrategyBudgetState` — an immutable snapshot with `getToolCallsRemaining()` and `getFailedRoundStreak()`.
 - `getTools(): {isReadOnly(name): boolean}` — lookup marking below.
-- `getState(): object` — a fresh, mutable per-turn state bag (below).
+- `getClientScratchpad(): Map<string, *>` — a fresh, mutable per-turn client scratchpad (below); never sent to the remote endpoint.
 
 **Hook 2 — `onToolRound(context)`.** Fires at the end of a round in which at least one tool call was answered (where `_recordRoundOutcome` runs today), with:
 
 - `getEntries(): Array<{id, name, arguments, result, error, fromHelper}>` — the log entries `_makeEntry` builds, now exposed.
-- `getRound()`, `getBudget()`, `getState()`.
+- `getRound()`, `getBudget()`, `getClientScratchpad()`.
 
 **Return values.** A hook must return an array of its phase's narrow values (possibly empty), processed in registration order; helper strategies never mutate the loop directly. `HookReturnValueBuilder` (exported from the entry point) builds the array fluently for the common cases. Each phase has its own narrow contract:
 
@@ -527,7 +527,7 @@ No registration-time inspection happens in the adders; a strategy which does not
 
 **From-helper results in the log.** Log entries gain an additive frozen `fromHelper: boolean` field (default false). Entries produced by the `answer` phase carry `fromHelper: true`, so `getCompleteLog()` can distinguish "the tool ran" from "a helper strategy answered for it" — the log exists for debugging exactly these weak-model deployments. The `{role: "tool"}` message sent to the model is unchanged (no markers in the model's context); the flag is log-only.
 
-**Per-turn state.** The agent creates a fresh state object per turn (alongside `TurnState`) and passes it in every context as `getState()`. Helper strategies key their own slice of it; it is discarded when the turn settles and is *not* carried across `resume()` (matching the stop-policy counter, which recomputes from a clean slate on resume).
+**Per-turn client scratchpad.** The agent creates a fresh `Map<string, *>` per turn (alongside `TurnState`) and passes it in every context as `getClientScratchpad()`. Helper strategies key their own entries in it; it is discarded when the turn settles and is *not* carried across `resume()` (matching the stop-policy counter, which recomputes from a clean slate on resume). It never enters the messages sent to the endpoint.
 
 **Phase order.** The phases run in a fixed order per hook; registration order only breaks ties within a phase. At the model-response seam: repair (rewrites, composed in registration order — each sees the previous rewrite) -> answer (skips) -> reprompt (at most one takes effect per round, the first registered wins; ignored on the wrap-up round) -> addition (accumulates, all apply, in registration order) -> checkpoint (at most one per turn, the first registered wins). At the tool-round seam: addition -> checkpoint. The fixed order makes repair-before-skip-comparison structural, removing the misordering footgun of a raw caller-chosen stack. Return values are ignored once the turn is cancelled or denied; hooks never bypass those paths. Tie-break against `setTurnMaxTools`: the turn-max-tools checkpoint wins, as it does against the failed-turns stop today. Helper-strategy re-prompt rounds consume a round (they count toward neither the tool budget nor the failed-round streak); a strategy that wants an unbounded re-prompt is a bug in that strategy, not in the loop.
 

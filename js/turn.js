@@ -176,12 +176,12 @@ class TurnState {
      */
     self._additions = [];
     /**
-     * Fresh state bag for helper strategies, discarded with the turn.
+     * Fresh client scratchpad for helper strategies, discarded with the turn.
      *
      * @private
-     * @type {Object}
+     * @type {Map<string, *>}
      */
-    self._helperState = {};
+    self._clientScratchpad = new Map();
     /**
      * Whether a helper strategy asked the turn to wrap up and end as a checkpoint.
      *
@@ -402,16 +402,16 @@ class TurnState {
   }
 
   /**
-   * Get the per-turn state bag for helper strategies.
+   * Get the per-turn scratchpad for helper strategies.
    *
-   * A fresh object per turn; helper strategies key their own slice of it and it is never
-   * carried across resume().
+   * A fresh Map per turn; helper strategies key it however they like and it is never
+   * carried across resume() or sent to the remote endpoint.
    *
-   * @return {Object} The mutable state bag.
+   * @return {Map<string, *>} The client scratchpad.
    */
-  getHelperState() {
+  getClientScratchpad() {
     const self = this;
-    return self._helperState;
+    return self._clientScratchpad;
   }
 
   /**

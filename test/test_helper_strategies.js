@@ -264,6 +264,26 @@ function buildHelperStrategyTests() {
         assert.strictEqual(builder.getHelperStrategies().length, 9);
       });
 
+    QUnit.test("HelperStore.addAll stacks the argument-free helpers",
+      function (assert) {
+        const builder = new AgentBuilder();
+        const store = new HelperStore(builder);
+        assert.strictEqual(store.addAll(), store, "chaining returns the store");
+        const names = builder.getHelperStrategies().map((x) => x.constructor.name);
+        assert.deepEqual(names, [
+        // getHelperStrategies reports the fixed phase order: repair -> answer -> reprompt ->
+        // addition -> checkpoint.
+          "ArgumentRepairHelperStrategy",
+          "TextToolCallHelperStrategy",
+          "RepeatedLookupHelperStrategy",
+          "EmptyReplyHelperStrategy",
+          "AnnouncedCheckHelperStrategy",
+          "RepeatedLookupCheckpointStrategy",
+          "SameResultHelperStrategy",
+        ]);
+        assert.strictEqual(builder.getHelperStrategies().length, 7);
+      });
+
     QUnit.test("HelperStore needs an agent builder", function (assert) {
       assert.throws(() => new HelperStore(null), /HelperStore needs an AgentBuilder/);
       assert.throws(() => new HelperStore({}), /HelperStore needs an AgentBuilder/);
@@ -275,11 +295,11 @@ function buildHelperStrategyTests() {
           if (context.getPlan().isFinal()) {
             return [];
           }
-          const state = context.getState();
-          if (state.used === true) {
+          const scratchpad = context.getClientScratchpad();
+          if (scratchpad.get("oncePerTurnUsed") === true) {
             return [];
           }
-          state.used = true;
+          scratchpad.set("oncePerTurnUsed", true);
           return ["please try again"];
         },
         onToolRound() {
@@ -305,11 +325,11 @@ function buildHelperStrategyTests() {
     QUnit.test("a reprompt round stays out of the history", async function (assert) {
       const repromptOnce = {
         onModelResponse(context) {
-          const state = context.getState();
-          if (state.used === true || context.getPlan().isFinal()) {
+          const scratchpad = context.getClientScratchpad();
+          if (scratchpad.get("repromptOnceUsed") === true || context.getPlan().isFinal()) {
             return [];
           }
-          state.used = true;
+          scratchpad.set("repromptOnceUsed", true);
           return ["transient please"];
         },
         onToolRound() {
@@ -333,11 +353,11 @@ function buildHelperStrategyTests() {
           if (context.getEntries().length === 0) {
             return [];
           }
-          const state = context.getState();
-          if (state.used === true) {
+          const scratchpad = context.getClientScratchpad();
+          if (scratchpad.get("addOnceUsed") === true) {
             return [];
           }
-          state.used = true;
+          scratchpad.set("addOnceUsed", true);
           return ["nudge from helper"];
         },
         onModelResponse() {
@@ -743,10 +763,12 @@ function buildHelperStrategyTests() {
       assert.strictEqual(new CheckpointValue(makeOptionalOf("stop")).getError().getValue(),
         "stop");
 
-      assert.throws(() => new RewriteValue("content"),
+      assert.throws(() => new RewriteValue("content"), TypeError);
+      assert.throws(() => new RewriteValue(makeOptionalOf(42)),
         /Content must be an Optional of string/);
-      assert.throws(() => new RewriteValue(makeEmpty(), [1, 2]),
-        /Tool calls must be an Optional of an array of ToolCall/);
+      assert.throws(() => new RewriteValue(makeEmpty(), [1, 2]), TypeError);
+      assert.throws(() => new RewriteValue(makeEmpty(), makeOptionalOf("nope")),
+        /Tool calls must be an Optional of an array/);
       assert.strictEqual(new RewriteValue().getContent().getIsPresent(), false);
       assert.strictEqual(new RewriteValue(makeEmpty(), makeOptionalOf([]))
         .getToolCalls().getIsPresent(), true);
