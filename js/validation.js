@@ -212,6 +212,22 @@ function requireFiniteInRange(value, name, min, max, minExclusive) {
 }
 
 /**
+ * Require an Optional of string.
+ *
+ * @private
+ * @param {*} value The value to require.
+ * @param {string} name Name of the value, for error messages.
+ * @return {Optional<string>} The Optional.
+ * @throws {Error} If the present value is not a string.
+ */
+function requireOptionalString(value, name) {
+  if (value.getIsPresent() && typeof value.getValue() !== "string") {
+    throw new Error(`${name} must be an Optional of string.`);
+  }
+  return value;
+}
+
+/**
  * Check that a value is a function.
  *
  * @param {*} value The value to check.
@@ -581,6 +597,51 @@ function tryParseJson(text) {
 }
 
 /**
+ * Canonical JSON text for a JSON value, with object keys sorted recursively.
+ *
+ * Used to compare two tool calls for identical arguments, ignoring key order, so a model
+ * re-sending the same call compares equal to the original. Returns null for values which
+ * are not JSON (the caller treats null as "never matches").
+ *
+ * @param {*} value The parsed value.
+ * @return {string|null} Canonical text, or null when value is not JSON-serializable.
+ */
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    const parts = value.map(canonicalJson);
+    if (parts.includes(null)) {
+      return null;
+    }
+    return `[${parts.join(",")}]`;
+  } else if (isPlainObject(value)) {
+    const parts = [];
+    for (const key of Object.keys(value).sort()) {
+      const part = canonicalJson(value[key]);
+      if (part === null) {
+        return null;
+      }
+      parts.push(`${JSON.stringify(key)}:${part}`);
+    }
+    return `{${parts.join(",")}}`;
+  } else if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+    return JSON.stringify(value);
+  } else {
+    return null;
+  }
+}
+
+/**
+ * Get the canonical arguments text for a raw JSON arguments string.
+ *
+ * @param {string} raw Raw JSON text of the arguments.
+ * @return {string|null} Canonical text, or null when the arguments are not valid JSON.
+ */
+function getCanonicalArguments(raw) {
+  const parsed = tryParseJson(getStringOrDefault(raw, "{}", false));
+  return parsed.getIsValid() ? canonicalJson(parsed.getValue()) : null;
+}
+
+/**
  * Parse JSON text, falling back to a default value if it is not valid JSON.
  *
  * @example
@@ -914,6 +975,8 @@ function raceAbort(promise, signal) {
 
 export {
   AgentToolChoice,
+  getCanonicalArguments,
+  canonicalJson,
 
   DEFAULT_TIMER,
   JsonParseResult,
@@ -934,6 +997,7 @@ export {
   parseJsonOrDefault,
   getJsonTextOrDefault,
   requireNonEmptyString,
+  requireOptionalString,
   requireString,
   getIfNoneOrDefault,
   getStringOrDefault,

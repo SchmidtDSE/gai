@@ -101,7 +101,7 @@
 <section class="sec sec-alt" id="demos" aria-labelledby="demos-h">
   <div class="wrap">
     <h2 id="demos-h">Try it in your browser</h2>
-    <p class="lede">The two demos below call an OpenAI-compatible endpoint directly from this page. Enter your credentials to enable them. Your key never leaves this tab and is never sent anywhere except your endpoint.</p>
+    <p class="lede">The three demos below call an OpenAI-compatible endpoint directly from this page. Enter your credentials to enable them. Your key never leaves this tab and is never sent anywhere except your endpoint.</p>
     <form class="cred-card" id="demo-form">
       <div class="cred-grid">
         <div class="field full">
@@ -309,14 +309,70 @@ agentBuilder.setOnToolProposal((turn, request) =&gt; {
             <tr><td><code>getTools()</code></td><td><code>[]</code></td><td>The tools, in the order added.</td></tr>
             <tr><td><code>setTurnMaxTools(n)</code> / <code>clearTurnMaxTools()</code></td><td>unset</td><td>Positive integer cap on tool calls per turn. At the limit the turn wraps up with a summary and <code>Turn.isCheckpoint()</code> is true.</td></tr>
             <tr><td><code>setMaxToolResultChars(n)</code> / <code>clearMaxToolResultChars()</code></td><td>unset</td><td>Cap a tool result to <code>n</code> Unicode characters; longer results are truncated with an omitted-characters marker (affects the tool message, the log and the stored history).</td></tr>
-            <tr><td><code>setStopOnFailedTurns(count, autoCheckpoint)</code> / <code>disableStopOnFailedTurns()</code></td><td>unset</td><td>Stop the turn after <code>count</code> consecutive rounds where every tool call failed; <code>true</code> ends as a resumable checkpoint, <code>false</code> rejects with an error.</td></tr>
-            <tr><td><code>setMessageOnAllToolFails(text)</code> / <code>disableMessageOnAllToolFails()</code></td><td>unset</td><td>Inject a nudge message once per failing streak; visible for the rest of the turn, never stored in the history.</td></tr>
+            <tr><td><code>getHooks()</code></td><td>none</td><td>Get the agent's <code>HookSet</code> to stack helper strategies via typed adders (<code>addRewriteStrategy</code>, <code>addAnswerStrategy</code>, <code>addRepromptStrategy</code>, <code>addAdditionStrategy</code>, <code>addCheckpointStrategy</code>). A strategy observes the turn at two seams (after the model responds, before tools run; and after each round of tool results) and may rewrite the reply, answer a call without running it, ask the model again, add a transient message or end the turn as a resumable checkpoint. The pre-provided strategies are registered with <code>HelperStore</code> — see <a href="#more-information">More information</a>.</td></tr>
             <tr><td><code>setToolChoice(choice)</code></td><td><code>"auto"</code></td><td><code>"auto"</code>, <code>"required"</code> (first round only) or <code>"none"</code>. Sent only when tools exist. Never sent by the Model layer.</td></tr>
             <tr><td><code>setAutoApprove(flag)</code></td><td><code>true</code></td><td><code>false</code> routes every call through <code>onToolProposal</code>.</td></tr>
           </tbody>
         </table>
         <p>Callbacks (each takes the <code>Turn</code>, except where noted): <code>setOnThinkingStart</code>, <code>setOnThinkingEnd</code>, <code>setOnReasoning</code>, <code>setOnToolProposal(turn, request)</code>, <code>setOnToolExecuting(turn, request)</code>, <code>setOnToolResults</code>, <code>setOnResponse</code>, <code>setOnError</code>, <code>setOnRetry</code>, and <code>setOnCheckpoint</code> (fires once, after <code>onResponse</code>, when the turn resolves at the tool-call limit).</p>
-        <p>The built <code>Agent</code> is immutable and has getters for these values. <code>agent.send(message)</code> returns a <code>Turn</code> immediately. A <code>Turn</code> has <code>cancel()</code>, <code>isCancelled()</code>, <code>isCheckpoint()</code>, <code>isResumable()</code>, <code>getConversation()</code>, <code>getChatId()</code>, <code>getUserMessage()</code>, <code>getResponses()</code>, <code>getError()</code>, <code>getRetryCount()</code> and <code>getCompleteLog(): Promise&lt;TurnResponse[]&gt;</code>. Each <code>TurnResponse</code> has <code>getType()</code> (<code>"reasoning"</code>, <code>"chat"</code> or <code>"toolCall"</code>) and <code>getPayload()</code> (for <code>"toolCall"</code>, a JSON string <code>{id, name, arguments, result, error}</code>). A turn that resolved at the tool limit can be continued with <code>agent.resume(turn, "message")</code>.</p>
+        <p>The built <code>Agent</code> is immutable and has getters for these values. <code>agent.send(message)</code> returns a <code>Turn</code> immediately. A <code>Turn</code> has <code>cancel()</code>, <code>isCancelled()</code>, <code>isCheckpoint()</code>, <code>isResumable()</code>, <code>getConversation()</code>, <code>getChatId()</code>, <code>getUserMessage()</code>, <code>getResponses()</code>, <code>getError()</code>, <code>getRetryCount()</code> and <code>getCompleteLog(): Promise&lt;TurnResponse[]&gt;</code>. Each <code>TurnResponse</code> has <code>getType()</code> (<code>"reasoning"</code>, <code>"chat"</code> or <code>"toolCall"</code>) and <code>getPayload()</code> (for <code>"toolCall"</code>, a JSON string <code>{id, name, arguments, result, error, fromHelper}</code> where <code>fromHelper</code> marks a result a helper strategy answered without running the tool). A turn that resolved at the tool limit can be continued with <code>agent.resume(turn, "message")</code>.</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section class="sec sec-alt" id="addall" aria-labelledby="addall-h">
+  <div class="wrap">
+    <h2 id="addall-h">Agent with helper strategies</h2>
+    <p class="lede">The same agent with every pre-provided helper strategy stacked through <code>HelperStore().addAll()</code>: repaired tool-call arguments, recovered <code>&lt;tool_call&gt;</code> markup, re-asked empty replies, announced-check re-asks, repeated-lookup skips, the same-result stop, the all-fails nudge and the stop after two consecutive all-failed rounds. Helpers are guards for weaker or self-hosted models, which can fall into loops a capable model never would. Ask it the same question.</p>
+    <div class="split">
+      <div>
+        <p class="code-label">agent.js</p>
+<pre class="language-javascript"><code class="language-javascript">import {AgentBuilder, HelperStore} from "./gai.min.js";
+
+const agentBuilder = new AgentBuilder();
+agentBuilder.setModel(model);
+agentBuilder.addTool(kalkerTool);
+new HelperStore(agentBuilder).addAll();
+
+const agent = agentBuilder.build();
+const turn = agent.send("What is 5 + 5? Please use Kalker.");
+const log = await turn.getCompleteLog();</code></pre>
+      </div>
+      <div class="demo" id="helpers-demo">
+        <div class="bar"><i></i><i></i><i></i><span>Live demo · agent + helper strategies</span></div>
+        <div class="demo-body">
+          <div class="transcript" id="helpers-transcript" role="log" aria-live="polite" aria-label="Agent with helper strategies transcript"></div>
+          <form class="demo-form" id="helpers-form">
+            <input type="text" id="helpers-input" placeholder="What is 5 + 5? Please use Kalker." autocomplete="off" aria-label="Message" disabled>
+            <button class="btn btn-main" type="submit" id="helpers-send" disabled>Send</button>
+          </form>
+          <div class="demo-overlay" id="helpers-overlay"><span><strong>Demos are disabled.</strong><br>Enter your credentials above and press <em>Enable demos</em>.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="more-information" aria-labelledby="more-information-h">
+  <div class="wrap">
+    <p class="eyebrow">Reference</p>
+    <h2 id="more-information-h">More information</h2>
+<details>
+      <summary>Optional: how unsettable values are represented</summary>
+      <div class="details-body">
+        <p>Getters for values which may be unset return an <code>Optional</code> instead of null. Check <code>getIsPresent()</code> and read the value with <code>getValue()</code> (throws when empty), or fall back with <code>getValueOrDefault(defaultValue)</code> / <code>getValueOrDo(callback)</code>. Setters take plain values, and there is no <code>null</code>/<code>undefined</code> ambiguity to guess at: an absent value is an absent <code>Optional</code>. <code>Optional</code>, <code>makeEmpty()</code> and <code>makeOptionalOf(value)</code> are exported from the entry point like everything else.</p>
+        <pre><code class="language-javascript">const turnMax = agent.getTurnMaxTools();
+if (turnMax.getIsPresent()) {
+  console.log("capped at", turnMax.getValue());
+}
+const includeReasoning = model.getHistoryIncludeReasoning();  // boolean, not optional</code></pre>
+      </div>
+    </details>
+    <details>
+      <summary>Making new helper strategies</summary>
+      <div class="details-body">
+        <p>Helper strategies are plain objects which observe a turn at two seams: <code>onModelResponse(context)</code>, after the reply is parsed and before anything is logged or run, and <code>onToolRound(context)</code>, after each round of tool results. Both callbacks are required — return an empty array to stay silent at a seam. Strategies are stacked with the adders on the <code>HookSet</code> returned by <code>agentBuilder.getHooks()</code> (<code>addRewriteStrategy</code>, <code>addAnswerStrategy</code>, <code>addRepromptStrategy</code>, <code>addAdditionStrategy</code>, <code>addCheckpointStrategy</code>) and return arrays of the phase's narrow value classes (<code>RewriteValue</code>, <code>AnswerValue</code>, <code>CheckpointValue</code>, or message strings); a strategy which throws or returns an invalid value fails the turn with a descriptive error naming the strategy. <code>HelperStore#addAll()</code> stacks the full set in the recommended order (repair -&gt; detect -&gt; stop), including the all-fails nudge and the stop after two consecutive all-failed rounds with a resumable checkpoint (GLEN's defaults); pass <code>addAll(count, autoCheckpoint)</code> to override the stop. See <a href="https://github.com/SchmidtDSE/gai/blob/main/DEVELOPING.md">DEVELOPING.md</a> for the full contract. Tool-call log entries (<code>getCompleteLog()</code>) carry <code>fromHelper: true</code> for calls a helper answered without running.</p>
       </div>
     </details>
   </div>

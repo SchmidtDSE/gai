@@ -90,7 +90,7 @@ class GaiRunner {
   }
 }
 
-/** Drives the landing page demos: the credentials form and the two live demos. */
+/** Drives the landing page demos: the credentials form and the live demos. */
 class LandingPresenter {
   /**
    * Looks up the elements the demos need and wires the event listeners.
@@ -115,6 +115,9 @@ class LandingPresenter {
     });
     document.getElementById("agent-form").addEventListener("submit", (event) => {
       self._sendAgent(event);
+    });
+    document.getElementById("helpers-form").addEventListener("submit", (event) => {
+      self._sendAgentHelpers(event);
     });
   }
 
@@ -191,17 +194,41 @@ class LandingPresenter {
   }
 
   /**
-   * Sends the agent message, renders tool call lines as they complete, and
-   * renders the final reply.
+   * Sends the agent message without helper strategies.
    *
    * @param {Event} event The form submit event.
    */
   async _sendAgent(event) {
     const self = this;
+    return self._runAgentDemo(event, "agent-input", "agent-send", "agent-transcript", false);
+  }
+
+  /**
+   * Sends the agent message with every argument-free helper strategy stacked.
+   *
+   * @param {Event} event The form submit event.
+   */
+  async _sendAgentHelpers(event) {
+    const self = this;
+    return self._runAgentDemo(event, "helpers-input", "helpers-send", "helpers-transcript", true);
+  }
+
+  /**
+   * Sends the agent message, renders tool call lines as they complete, and
+   * renders the final reply.
+   *
+   * @param {Event} event The form submit event.
+   * @param {string} inputId Id of the input element.
+   * @param {string} sendId Id of the send button.
+   * @param {string} transcriptId Id of the transcript element.
+   * @param {boolean} withHelpers True to stack the argument-free helper strategies.
+   */
+  async _runAgentDemo(event, inputId, sendId, transcriptId, withHelpers) {
+    const self = this;
     event.preventDefault();
-    const input = document.getElementById("agent-input");
-    const send = document.getElementById("agent-send");
-    const transcript = document.getElementById("agent-transcript");
+    const input = document.getElementById(inputId);
+    const send = document.getElementById(sendId);
+    const transcript = document.getElementById(transcriptId);
     const text = input.value.trim();
     if (!text) {
       return;
@@ -242,6 +269,9 @@ class LandingPresenter {
       const agentBuilder = new gai.AgentBuilder();
       agentBuilder.setModel(model);
       agentBuilder.addTool(kalkerTool);
+      if (withHelpers) {
+        new gai.HelperStore(agentBuilder).addAll();
+      }
       agentBuilder.setOnToolResults((turn) => {
         self._handleToolResults(turn, transcript);
       });
@@ -380,7 +410,7 @@ class LandingPresenter {
    */
   _setDemoEnabled(enabled) {
     const self = this;
-    for (const id of ["chat", "agent"]) {
+    for (const id of ["chat", "agent", "helpers"]) {
       document.getElementById(id + "-overlay").hidden = enabled;
       document.getElementById(id + "-input").disabled = !enabled;
       document.getElementById(id + "-send").disabled = !enabled;

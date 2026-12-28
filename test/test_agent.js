@@ -17,6 +17,7 @@ import {
   makeMock,
   makeMockModel,
   makeRecordingTool,
+  makeSlowTool,
   makeModel,
   makeToolCallBody,
   getRejection,
@@ -47,6 +48,16 @@ function makeToolAgent(model, tools) {
   builder.setModel(model);
   tools.forEach((x) => builder.addTool(x));
   return builder.build();
+}
+
+/**
+ * Build a real model over a mocked transport with scripted reply bodies.
+ *
+ * @param {Array<string>} bodies Bodies, one per call (the last repeats).
+ * @return {Object} The model.
+ */
+function makeScriptedModel(bodies) {
+  return makeModel(makeMock(bodies.map((body) => async () => body)));
 }
 
 /** Reply asking for the calculate tool with 5 + 5. */
@@ -220,11 +231,12 @@ function buildAgentTests() {
         arguments: {expression: "5 + 5"},
         result: kalkerJson,
         error: false,
+        fromHelper: false,
       });
       assert.strictEqual(log[1].getPayload(), "5 + 5 = 10");
     });
 
-    QUnit.test("reasoning, text and tool call are in order", async function (assert) {
+    QUnit.test("reasoning, tool call and chat are in order", async function (assert) {
       const model = makeMockModel([
         {content: "Let me check.", reasoning: "Need math.", ...ASK_CALCULATE},
         {content: "10", reasoning: "Done."},
@@ -232,9 +244,9 @@ function buildAgentTests() {
       const log = await makeToolAgent(model, [makeKalkerTool()]).send("hi").getCompleteLog();
       assert.deepEqual(
         log.map((x) => x.getType()),
-        ["reasoning", "chat", "toolCall", "reasoning", "chat"],
+        ["reasoning", "toolCall", "reasoning", "chat"],
       );
-      assert.strictEqual(log[1].getPayload(), "Let me check.");
+      assert.strictEqual(log[3].getPayload(), "10");
       assert.strictEqual(model.conversations[1].messages[1].content, "Let me check.");
     });
 
@@ -586,7 +598,7 @@ function buildAgentTests() {
       assert.strictEqual(turn.getError().getValue(), error);
       assert.deepEqual(
         turn.getResponses().map((x) => x.getType()),
-        ["toolCall", "toolCall", "chat"],
+        ["toolCall", "toolCall"],
       );
       assert.strictEqual(model.conversations.length, 3);
       assert.strictEqual(seen.length, 2);
@@ -722,16 +734,11 @@ function buildAgentTests() {
     });
 
     QUnit.test("an internal failure rejects the turn instead of hanging", async function (assert) {
-      let reads = 0;
       const brokenPrompt = {
         getCompleteResponse: async () => "text",
         getReasoning: () => makeEmpty(),
         getToolCalls: () => {
-          reads += 1;
-          if (reads > 1) {
-            throw new Error("broken prompt");
-          }
-          return [];
+          throw new Error("broken prompt");
         },
         getFinishReason: () => makeOptionalOf("stop"),
         cancel: () => {},
@@ -807,6 +814,267 @@ function buildAgentTests() {
       assert.notOk(turn.isCancelled());
       assert.strictEqual(turn.getError().getIsPresent(), false);
     });
+  });
+
+  QUnit.module("Agent cancel", function () {
+    QUnit.test("cancel before the first microtask makes no model call", async function (assert) {
+      const model = makeMockModel([{content: "x"}]);
+      const {agent, events} = makeEventAgent(model, []);
+      const turn = agent.send("hi");
+      turn.cancel();
+      const error = await getRejection(turn.getCompleteLog());
+      assert.strictEqual(error.name, "AbortError");
+      assert.strictEqual(model.conversations.length, 0);
+      assert.deepEqual(events, []);
+      assert.ok(turn.isCancelled());
+    });
+
+    QUnit.test("cancel in the model call cancels the prompt", async function (assert) {
+      const model = makeMockModel([{hold: true}]);
+      const {agent, events} = makeEventAgent(model, []);
+      const turn = agent.send("hi");
+      await tick();
+      turn.cancel();
+      const error = await getRejection(turn.getCompleteLog());
+      await tick();
+
+      assert.strictEqual(error.name, "AbortError");
+      assert.strictEqual(model.cancelCount, 1);
+      assert.deepEqual(events, ["thinkingStart", "thinkingEnd"]);
+      assert.ok(turn.isCancelled());
+      assert.strictEqual(turn.getError().getIsPresent(), false);
+    });
+
+    QUnit.test("a model which ignores cancel still cancels", async function (assert) {
+      const model = makeMockModel([{hold: true, ignoreCancel: true}]);
+      const {agent, events} = makeEventAgent(model, []);
+      const turn = agent.send("hi");
+      await tick();
+      turn.cancel();
+      const error = await getRejection(turn.getCompleteLog());
+      assert.strictEqual(error.name, "AbortError");
+      assert.deepEqual(events, ["thinkingStart", "thinkingEnd"]);
+      model.release();
+    });
+
+    QUnit.test("cancel while awaiting approval", async function (assert) {
+      const seen = [];
+      const model = makeMockModel([makeAsk([["a", {n: 1}], ["a", {n: 2}]]), {content: "x"}]);
+      const {agent, requests, events} = makeEventAgent(
+        model,
+        [makeRecordingTool("a", seen)],
+        (b) => b.setAutoApprove(false),
+      );
+      const turn = agent.send("hi");
+      await tick();
+      assert.strictEqual(requests.length, 2);
+      turn.cancel();
+      const error = await getRejection(turn.getCompleteLog());
+      await tick();
+
+      assert.strictEqual(error.name, "AbortError");
+      assert.deepEqual(seen, []);
+      assert.strictEqual(model.conversations.length, 1);
+      assert.deepEqual(requests.map((x) => x.getStatus()), ["denied", "denied"]);
+      assert.deepEqual(
+        events.filter((x) => !x.startsWith("toolProposal") && !x.startsWith("thinking")),
+        [],
+      );
+      assert.strictEqual(turn.getResponses().length, 0);
+    });
+
+    QUnit.test("a request cannot be approved after cancel", async function (assert) {
+      const seen = [];
+      const model = makeMockModel([makeAsk([["a", {n: 1}]]), {content: "x"}]);
+      const {agent, requests} = makeEventAgent(
+        model,
+        [makeRecordingTool("a", seen)],
+        (b) => b.setAutoApprove(false),
+      );
+      const turn = agent.send("hi");
+      await tick();
+      turn.cancel();
+      requests[0].approve();
+      await getRejection(turn.getCompleteLog());
+      assert.strictEqual(requests[0].getStatus(), "denied");
+      assert.deepEqual(seen, []);
+    });
+
+    QUnit.test("cancel during a running tool aborts it and skips the rest", async function (
+      assert,
+    ) {
+      const seen = [];
+      const releases = [];
+      const signals = [];
+      const model = makeMockModel([
+        makeAsk([["slow", {}], ["slow", {}]]),
+        {content: "never"},
+      ]);
+      const {agent, events} = makeEventAgent(
+        model,
+        [makeSlowTool("slow", seen, releases, signals)],
+      );
+      const turn = agent.send("hi");
+      await tick();
+      assert.deepEqual(seen, ["slow:start"]);
+      assert.notOk(signals[0].aborted);
+
+      turn.cancel();
+      const error = await getRejection(turn.getCompleteLog());
+      await tick();
+
+      assert.strictEqual(error.name, "AbortError");
+      assert.ok(signals[0].aborted);
+      assert.deepEqual(seen, ["slow:start"]);
+      assert.strictEqual(model.conversations.length, 1);
+      const responses = turn.getResponses();
+      assert.deepEqual(responses.map((x) => x.getType()), ["toolCall"]);
+      const entry = JSON.parse(responses[0].getPayload());
+      assert.ok(entry.error);
+      assert.strictEqual(JSON.parse(entry.result).error, "Request was cancelled.");
+      assert.notOk(events.includes("toolResults"));
+      assert.notOk(events.includes("checkpoint"));
+      releases.forEach((x) => x());
+    });
+
+    QUnit.test("cancel after the turn settled does nothing", async function (assert) {
+      const model = makeMockModel([{content: "10"}]);
+      const {agent} = makeEventAgent(model, []);
+      const turn = agent.send("hi");
+      const log = await turn.getCompleteLog();
+      turn.cancel();
+      assert.notOk(turn.isCancelled());
+      assert.strictEqual(model.cancelCount, 0);
+      assert.strictEqual(turn.getResponses().length, log.length);
+    });
+
+    QUnit.test("cancel is idempotent", async function (assert) {
+      const model = makeMockModel([{hold: true}]);
+      const {agent} = makeEventAgent(model, []);
+      const turn = agent.send("hi");
+      await tick();
+      turn.cancel();
+      turn.cancel();
+      await getRejection(turn.getCompleteLog());
+      turn.cancel();
+      assert.strictEqual(model.cancelCount, 1);
+      assert.ok(turn.isCancelled());
+    });
+
+    QUnit.test("responses so far are kept after a cancel", async function (assert) {
+      const model = makeMockModel([
+        {reasoning: "Need math.", content: "Let me check.", ...makeAsk([["calculate", {
+          expression: "1 + 1",
+        }]])},
+        {hold: true},
+      ]);
+      const {agent} = makeEventAgent(model, [makeKalkerTool()]);
+      const turn = agent.send("hi");
+      await tick();
+      turn.cancel();
+      await getRejection(turn.getCompleteLog());
+      assert.deepEqual(
+        turn.getResponses().map((x) => x.getType()),
+        ["reasoning", "toolCall"],
+      );
+    });
+
+    QUnit.test("a turn is not cancelled by default", async function (assert) {
+      const {agent} = makeEventAgent(makeMockModel([{content: "x"}]), []);
+      const turn = agent.send("hi");
+      assert.notOk(turn.isCancelled());
+      await turn.getCompleteLog();
+      assert.notOk(turn.isCancelled());
+    });
+  });
+
+  QUnit.module("Agent finish reason", function () {
+    QUnit.test("finish_reason length with tool calls rejects", async function (assert) {
+      const executions = [];
+      const tool = new ToolBuilder();
+      tool.setName("echo");
+      tool.setDescription("Records calls.");
+      tool.setExecute(async () => {
+        executions.push(1);
+        return "ok";
+      });
+      const model = makeMockModel([
+        {toolCalls: [{id: "call_1", name: "echo", arguments: {}}], finishReason: "length"},
+      ]);
+      const errors = [];
+      const builder = new AgentBuilder();
+      builder.setModel(model);
+      builder.addTool(tool.build());
+      builder.setOnError((turn) => errors.push(turn.getError()));
+      const agent = builder.build();
+      const error = await getRejection(agent.send("go").getCompleteLog());
+      assert.strictEqual(executions.length, 0, "no tool ran");
+      assert.strictEqual(errors.length, 1, "onError fired once");
+      assert.true(/output limit/.test(error.message));
+    });
+
+    QUnit.test("finish_reason length with text marks the answer", async function (assert) {
+      const model = makeMockModel([{content: "The answer is cut", finishReason: "length"}]);
+      const agent = makeToolAgent(model, []);
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.strictEqual(
+        chat.getPayload(),
+        "The answer is cut\n\n*(This answer was cut off at the model's output limit.)*");
+    });
+
+    QUnit.test("finish_reason length is recorded with the marker", async function (assert) {
+      const model = makeScriptedModel([
+        JSON.stringify({
+          choices: [{message: {role: "assistant", content: "Cut short"}, finish_reason: "length"}],
+        }),
+      ]);
+      const agent = makeToolAgent(model, []);
+      await agent.send("go").getCompleteLog();
+      const history = model.getHistory();
+      assert.strictEqual(history.length, 2);
+      assert.ok(history[1].content.endsWith(
+        "*(This answer was cut off at the model's output limit.)*"));
+    });
+
+    QUnit.test("a missing finish_reason behaves as before", async function (assert) {
+      const body = JSON.stringify({choices: [{message: {role: "assistant", content: "Plain"}}]});
+      const model = makeScriptedModel([body]);
+      const agent = makeToolAgent(model, []);
+      const log = await agent.send("go").getCompleteLog();
+      const chat = log.find((x) => x.getType() === "chat");
+      assert.strictEqual(chat.getPayload(), "Plain");
+    });
+
+    QUnit.test("a length finish on a tool-call response rejects the turn and runs nothing",
+      async function (assert) {
+        const executed = [];
+        const tool = new ToolBuilder();
+        tool.setName("echo");
+        tool.setDescription("Records calls.");
+        tool.setExecute(async () => {
+          executed.push(1);
+          return "ok";
+        });
+        const body = JSON.stringify({
+          choices: [{
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {id: "call_1", type: "function", function: {name: "echo", arguments: "{\"a\":"}},
+              ],
+            },
+            finish_reason: "length",
+          }],
+        });
+        const model = makeScriptedModel([body]);
+        const agent = makeToolAgent(model, [tool.build()]);
+        const error = await getRejection(agent.send("go").getCompleteLog());
+        assert.strictEqual(executed.length, 0);
+        assert.true(/output limit/.test(error.message));
+        assert.deepEqual(model.getHistory(), []);
+      });
   });
 }
 
