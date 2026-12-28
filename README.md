@@ -221,14 +221,6 @@ Callbacks (each takes the `Turn`, except where noted): `setOnThinkingStart`, `se
 The built `Agent` is immutable and has getters for these values. `agent.send(message)` returns a `Turn` immediately. A `Turn` has `cancel()`, `isCancelled()`, `isCheckpoint()`, `isResumable()`, `getConversation()`, `getChatId()`, `getUserMessage()`, `getResponses()`, `getError()`, `getRetryCount()` and `getCompleteLog(): Promise<TurnResponse[]>`. Each `TurnResponse` has `getType()` (`"reasoning"`, `"chat"` or `"toolCall"`) and `getPayload()` (for `"toolCall"`, a JSON string `{id, name, arguments, result, error, fromHelper}` where `fromHelper` marks a result a helper strategy answered without running the tool). A turn that resolved at the tool limit can be continued with `agent.resume(turn, "message")`.
 </details>
 
-<br>
-
-## Building
-Convinced? Interested in contributing to Gai or putting Gai into your own projects?
-
-### Developing
-Gai is pure JS in the [js directory](https://github.com/SchmidtDSE/gai/tree/main/js). See [DEVELOPING.md](DEVELOPING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
-
 ### Optional and helper strategies
 
 <details>
@@ -284,8 +276,16 @@ Call order is stacking order — the recommended order is repair -> detect -> st
 | `addAllToolFailsNudge(message)` | Adds `message` as a transient user message once per streak of all-failing rounds; never recorded in history. |
 | `addStopOnFailedTurns(count, autoCheckpoint)` | Stops the turn after `count` consecutive all-failed rounds; `true` ends as a resumable checkpoint, `false` rejects with an error. |
 
-Custom strategies are plain objects with an `onModelResponse(context)` and/or an `onToolRound(context)` method, registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. Hook methods must return an array of the phase's narrow values (possibly empty); `HookReturnValueBuilder` (exported from the entry point) builds it fluently. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
+Custom strategies are plain objects which implement both `onModelResponse(context)` and `onToolRound(context)` (return an empty array to stay silent at a seam), registered on the `HookSet` from `agentBuilder.getHooks()` with the phase's adder; `onModelResponse` runs after the reply is parsed and before any tool runs, `onToolRound` after each round of results. Hook methods must return an array of the phase's narrow values (possibly empty); `HookReturnValueBuilder` (exported from the entry point) builds it fluently. See [DEVELOPING.md](DEVELOPING.md) for the full contract, and the tool-call log entries (`getCompleteLog()`) carry `fromHelper: true` for calls a helper answered without running.
 </details>
+
+<br>
+
+## Building
+Convinced? Interested in contributing to Gai or putting Gai into your own projects?
+
+### Developing
+Gai is pure JS in the [js directory](https://github.com/SchmidtDSE/gai/tree/main/js). See [DEVELOPING.md](DEVELOPING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Open Source
 Uses open source:
