@@ -501,10 +501,23 @@ class McpToolDefinition {
      * @private
      * @type {Optional<Object>}
      */
-    self._annotations = isObject(annotations) ?
-      makeOptionalOf(deepFreezeJsonCopy(annotations, "Annotations")) :
-      makeEmpty();
+    self._annotations = self._prepareAnnotations(annotations);
     Object.freeze(self);
+  }
+
+  /**
+   * Prepare the annotations of the tool.
+   *
+   * @private
+   * @param {*} annotations The annotations the server gave, if any.
+   * @return {Optional<Object>} The deep frozen annotations, or empty when not an object.
+   */
+  _prepareAnnotations(annotations) {
+    if (isObject(annotations)) {
+      return makeOptionalOf(deepFreezeJsonCopy(annotations, "Annotations"));
+    } else {
+      return makeEmpty();
+    }
   }
 
   /**
@@ -729,8 +742,12 @@ class ToolEnumerator {
         throw new McpError("Server listed a tool without a name.");
       } else {
         self._definitions.push(
-          new McpToolDefinition(entry.name, entry.description, entry.inputSchema,
-            entry.annotations),
+          new McpToolDefinition(
+            entry.name,
+            entry.description,
+            entry.inputSchema,
+            entry.annotations,
+          ),
         );
       }
     });
